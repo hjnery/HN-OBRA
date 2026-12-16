@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+.pytest_cache/
+build/
+dist/
+interface/node_modules/
+interface/dist/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.tsbuildinfo

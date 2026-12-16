@@ -1,0 +1,16 @@
+*,*::before,*::after{box-sizing:border-box}
+html,body,#raiz{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.5 var(--hn-f-texto)}
+
+.topo{padding:var(--hn-e5) var(--hn-e6) var(--hn-e6)}
+.topo-linha{display:flex;align-items:center;justify-content:space-between;gap:var(--hn-e5)}
+.logo{height:48px;width:auto;display:block}
+.nome-empresa{font:600 .95rem var(--hn-f-titulo);color:var(--hn-on-dark);letter-spacing:.02em}
+.topo-rotulo{color:var(--hn-sig)}
+.topo h1{margin:var(--hn-e6) 0 0;font-size:2.6rem}
+
+.conteudo{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:var(--hn-e5);
+  padding:var(--hn-e6);max-width:var(--hn-largura-max)}
+.painel{padding:var(--hn-e5);display:flex;flex-direction:column;gap:var(--hn-e4)}
+.vazio{display:flex;align-items:center;gap:var(--hn-e2);color:var(--muted);margin:0}
+.hn-tabela td svg{vertical-align:-3px;margin-right:6px;color:var(--muted)}
