@@ -12,11 +12,13 @@ Valores decimais são gravados como texto, para não perder precisão.
 import hashlib
 import sqlite3
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 from hnobra.dados.banco import agora, novo_id
 from hnobra.importadores.conferencia import Conferencia, conferir
 from hnobra.importadores.sinapi import LAYOUT, REGIMES, PacoteSinapi, _sem_acento
+from hnobra.nucleo.orcamento import repartir
 
 
 def normalizar(texto: str) -> str:
@@ -202,3 +204,106 @@ def itens_composicao(con: sqlite3.Connection, codigo: int, uf: str, regime: str,
              WHERE ci.pacote_id=? AND ci.composicao=? ORDER BY ci.rowid"""
     chaves = ("tipo", "codigo", "descricao", "unidade", "coeficiente", "preco", "atribuido_sp")
     return [dict(zip(chaves, l)) for l in con.execute(sql, (ref_id, ref_id, pacote_id, codigo))]
+
+
+# ---------------------------------------------------------------- consultas para o orçamento
+
+def _referencia(con: sqlite3.Connection, base: str, uf: str, regime: str, mes: str) -> tuple[str, str] | None:
+    """(id da referência, id do pacote) ou None se o mês/UF/regime não foi importado."""
+    return con.execute("""SELECT r.id, p.id FROM referencia r JOIN pacote p ON p.id=r.pacote_id
+                          WHERE p.base=? AND p.mes=? AND r.uf=? AND r.regime=? AND r.excluido_em IS NULL""",
+                       (base, mes, uf, regime)).fetchone()
+
+
+def classe_insumo(classificacao: str | None) -> str:
+    """Classe de custo do insumo pela classificação do SINAPI."""
+    c = normalizar(classificacao or "")
+    if c.startswith("mao de obra") or c.startswith("encargos complementares"):
+        return "mao_obra"
+    if c.startswith("equipamento"):
+        return "equipamento"
+    return "material"
+
+
+def explodir(con: sqlite3.Connection, base: str, uf: str, regime: str, mes: str, codigo: int) -> dict[int, Decimal]:
+    """Insumos de uma composição, descendo pelas auxiliares: código do insumo -> coeficiente total."""
+    ref = _referencia(con, base, uf, regime, mes)
+    if not ref:
+        return {}
+    pacote_id = ref[1]
+    memo: dict[int, dict[int, Decimal]] = {}
+
+    def descer(comp: int, caminho: tuple[int, ...]) -> dict[int, Decimal]:
+        if comp in memo:
+            return memo[comp]
+        if comp in caminho:
+            raise ValueError(f"composição {comp} depende dela mesma")
+        total: dict[int, Decimal] = {}
+        for tipo, item, coef in con.execute(
+                "SELECT tipo, item, coeficiente FROM composicao_item WHERE pacote_id=? AND composicao=?",
+                (pacote_id, comp)).fetchall():
+            coef = Decimal(coef)
+            parcela = {item: Decimal(1)} if tipo == "INSUMO" else descer(item, caminho + (comp,))
+            for insumo, c in parcela.items():
+                total[insumo] = total.get(insumo, Decimal(0)) + coef * c
+        memo[comp] = total
+        return total
+
+    return descer(codigo, ())
+
+
+def insumos_da_referencia(con: sqlite3.Connection, base: str, uf: str, regime: str, mes: str,
+                          codigos: set[int]) -> dict[int, dict]:
+    """Descrição, unidade, classe e preço dos insumos pedidos."""
+    ref = _referencia(con, base, uf, regime, mes)
+    if not ref or not codigos:
+        return {}
+    marcas = ",".join("?" * len(codigos))
+    sql = f"""SELECT i.codigo, i.descricao, i.unidade, i.classificacao, ip.preco FROM insumo i
+              LEFT JOIN insumo_preco ip ON ip.codigo=i.codigo AND ip.referencia_id=?
+              WHERE i.pacote_id=? AND i.codigo IN ({marcas})"""
+    return {c: {"descricao": d, "unidade": u, "classe": classe_insumo(cl), "preco": None if p is None else Decimal(p)}
+            for c, d, u, cl, p in con.execute(sql, (ref[0], ref[1], *codigos))}
+
+
+def servico(con: sqlite3.Connection, base: str, uf: str, regime: str, mes: str, tipo: str, codigo: int) -> dict | None:
+    """Composição ou insumo pronto para entrar num orçamento: descrição, unidade e custo unitário repartido.
+
+    Devolve None se o código não existe na referência; `custos` é None quando não há preço publicado.
+    """
+    ref = _referencia(con, base, uf, regime, mes)
+    if not ref:
+        return None
+    if tipo == "INSUMO":
+        achado = insumos_da_referencia(con, base, uf, regime, mes, {codigo}).get(codigo)
+        if not achado:
+            return None
+        custos = None if achado["preco"] is None else repartir(achado["preco"], {achado["classe"]: Decimal(1)})
+        return {"descricao": achado["descricao"], "unidade": achado["unidade"], "custos": custos}
+    linha = con.execute("""SELECT c.descricao, c.unidade, cc.custo FROM composicao c
+                           LEFT JOIN composicao_custo cc ON cc.codigo=c.codigo AND cc.referencia_id=?
+                           WHERE c.pacote_id=? AND c.codigo=?""", (ref[0], ref[1], codigo)).fetchone()
+    if not linha:
+        return None
+    descricao, unidade, custo = linha
+    if not custo or Decimal(custo) == 0:
+        return {"descricao": descricao, "unidade": unidade, "custos": None}
+    coeficientes = explodir(con, base, uf, regime, mes, codigo)
+    insumos = insumos_da_referencia(con, base, uf, regime, mes, set(coeficientes))
+    brutos: dict[str, Decimal] = {}
+    for cod, coef in coeficientes.items():
+        dado = insumos.get(cod)
+        if dado and dado["preco"] is not None:
+            brutos[dado["classe"]] = brutos.get(dado["classe"], Decimal(0)) + coef * dado["preco"]
+    return {"descricao": descricao, "unidade": unidade, "custos": repartir(Decimal(custo), brutos)}
+
+
+def custo_unitario(con: sqlite3.Connection, base: str, uf: str, regime: str, mes: str, tipo: str,
+                   codigo: int) -> Decimal | None:
+    """Só o custo publicado (composição) ou o preço (insumo); None se não houver."""
+    ref = _referencia(con, base, uf, regime, mes)
+    if not ref:
+        return None
+    tabela, coluna = ("insumo_preco", "preco") if tipo == "INSUMO" else ("composicao_custo", "custo")
+    linha = con.execute(f"SELECT {coluna} FROM {tabela} WHERE referencia_id=? AND codigo=?", (ref[0], codigo)).fetchone()
+    return Decimal(linha[0]) if linha and linha[0] and Decimal(linha[0]) != 0 else None

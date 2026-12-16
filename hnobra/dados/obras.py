@@ -1,0 +1,819 @@
+"""Obras e orçamentos em obras.sqlite.
+
+Estrutura (Fase 2):
+  obra / local                      cadastro e locais (pavimento, bloco, unidade) com repetição
+  orcamento / bdi                   orçamento de venda, data-base congelada e BDI (geral e diferenciado)
+  item_eap / item_orcamento         árvore da EAP e o serviço de cada item, com a origem do preço
+  quantidade_local                  quantidade do item distribuída pelos locais
+  revisao                           cópia congelada (R00, R01…) em JSON
+  historico_alteracao               o que mudou, de quanto para quanto
+
+As contas ficam em `hnobra.nucleo`; aqui só se lê, grava e monta a entrada do cálculo.
+Valores decimais são gravados como texto. A numeração da EAP nunca é gravada: é calculada ao ler.
+"""
+
+import json
+import sqlite3
+from dataclasses import asdict
+from decimal import Decimal, InvalidOperation
+
+from hnobra.dados import bases
+from hnobra.dados.banco import agora, novo_id
+from hnobra.nucleo import abc, eap, revisao
+from hnobra.nucleo.bdi import CAMPOS as CAMPOS_BDI
+from hnobra.nucleo.bdi import FAIXAS, ComponentesBDI, alertas, calcular_bdi
+from hnobra.nucleo.dinheiro import Modo, para_decimal
+from hnobra.nucleo.orcamento import BDI_TIPOS, Custos, Linha, calcular
+
+_P = "id TEXT PRIMARY KEY, criado_em TEXT NOT NULL, alterado_em TEXT NOT NULL, excluido_em TEXT"
+
+ESQUEMA = f"""
+CREATE TABLE IF NOT EXISTS obra ({_P}, nome TEXT NOT NULL, cliente TEXT, endereco TEXT, municipio TEXT, uf TEXT NOT NULL,
+    tipologia TEXT NOT NULL, modo TEXT NOT NULL, situacao TEXT NOT NULL, area TEXT, pavimentos INTEGER, unidades INTEGER);
+CREATE TABLE IF NOT EXISTS local ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), nome TEXT NOT NULL, tipo TEXT NOT NULL,
+    ordem INTEGER NOT NULL, repeticao INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS orcamento ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), tipo TEXT NOT NULL,
+    base TEXT NOT NULL, uf TEXT NOT NULL, mes TEXT NOT NULL, regime TEXT NOT NULL, arredondamento TEXT NOT NULL,
+    encargos_horista TEXT, encargos_mensalista TEXT, pendente_revisao INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS bdi ({_P}, orcamento_id TEXT NOT NULL REFERENCES orcamento(id), tipo TEXT NOT NULL,
+    adm_central TEXT NOT NULL, seguro_garantia TEXT NOT NULL, risco TEXT NOT NULL, despesas_financeiras TEXT NOT NULL,
+    lucro TEXT NOT NULL, pis TEXT NOT NULL, cofins TEXT NOT NULL, iss TEXT NOT NULL, cprb TEXT NOT NULL,
+    UNIQUE (orcamento_id, tipo));
+CREATE TABLE IF NOT EXISTS item_eap ({_P}, orcamento_id TEXT NOT NULL REFERENCES orcamento(id),
+    pai_id TEXT REFERENCES item_eap(id), ordem INTEGER NOT NULL, tipo TEXT NOT NULL, descricao TEXT NOT NULL,
+    multiplicador TEXT NOT NULL DEFAULT '1');
+CREATE TABLE IF NOT EXISTS item_orcamento ({_P}, item_eap_id TEXT NOT NULL UNIQUE REFERENCES item_eap(id),
+    origem_tipo TEXT NOT NULL, base TEXT NOT NULL, uf TEXT NOT NULL, mes TEXT NOT NULL, regime TEXT NOT NULL,
+    codigo INTEGER NOT NULL, unidade TEXT NOT NULL, quantidade TEXT NOT NULL, memoria TEXT,
+    custo_material TEXT NOT NULL, custo_mao_obra TEXT NOT NULL, custo_equipamento TEXT NOT NULL,
+    bdi_tipo TEXT NOT NULL DEFAULT 'geral', item_venda_id TEXT);
+CREATE TABLE IF NOT EXISTS quantidade_local ({_P}, item_orcamento_id TEXT NOT NULL REFERENCES item_orcamento(id),
+    local_id TEXT NOT NULL REFERENCES local(id), quantidade TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS revisao ({_P}, orcamento_id TEXT NOT NULL REFERENCES orcamento(id), numero INTEGER NOT NULL,
+    data TEXT NOT NULL, motivo TEXT NOT NULL, custo_total TEXT NOT NULL, preco_total TEXT NOT NULL, copia TEXT NOT NULL,
+    UNIQUE (orcamento_id, numero));
+CREATE TABLE IF NOT EXISTS historico_alteracao ({_P}, orcamento_id TEXT NOT NULL REFERENCES orcamento(id),
+    entidade TEXT NOT NULL, entidade_id TEXT, descricao TEXT, campo TEXT NOT NULL, antes TEXT, depois TEXT, motivo TEXT);
+CREATE INDEX IF NOT EXISTS ix_eap_orc ON item_eap (orcamento_id);
+CREATE INDEX IF NOT EXISTS ix_hist_orc ON historico_alteracao (orcamento_id);
+"""
+
+TIPOLOGIAS = ("residencial", "comercial", "galpao", "reforma", "pavimentacao", "outra")
+MODOS = ("privado", "licitacao")
+SITUACOES = ("em_orcamento", "contratada", "em_execucao", "encerrada")
+TIPOS_LOCAL = ("pavimento", "bloco", "unidade")
+REGIMES = ("SD", "CD", "SE")
+
+# BDI inicial: valores médios do Acórdão TCU 2622/2013; tributos são da empresa e do município (ISS e CPRB a preencher)
+_BDI_INICIAL = {
+    "edificios": dict(adm_central="4.00", seguro_garantia="0.80", risco="1.27", despesas_financeiras="1.23", lucro="7.40"),
+    "rodovias": dict(adm_central="4.01", seguro_garantia="0.40", risco="0.56", despesas_financeiras="1.11", lucro="7.30"),
+    "fornecimento": dict(adm_central="3.45", seguro_garantia="0.48", risco="0.85", despesas_financeiras="0.85", lucro="5.11"),
+}
+_TRIBUTOS_INICIAIS = dict(pis="0.65", cofins="3.00", iss="0", cprb="0")
+
+
+class Invalido(ValueError):
+    """Dado recusado; a mensagem vai para o usuário (HTTP 422)."""
+
+
+class NaoEncontrado(LookupError):
+    """Registro não existe ou foi excluído (HTTP 404)."""
+
+
+def criar_esquema(con: sqlite3.Connection) -> None:
+    con.executescript(ESQUEMA)
+
+
+# ---------------------------------------------------------------- utilidades
+
+def _decimal(valor, campo: str, minimo: Decimal | None = Decimal(0)) -> Decimal:
+    try:
+        d = para_decimal(valor if isinstance(valor, (int, Decimal)) else str(valor))
+    except (InvalidOperation, ValueError, TypeError) as erro:
+        raise Invalido(f"{campo}: “{valor}” não é um número") from erro
+    if not d.is_finite() or (minimo is not None and d < minimo):
+        raise Invalido(f"{campo}: valor inválido ({valor})")
+    return d
+
+
+def _texto(d: Decimal) -> str:
+    """Decimal em texto simples, sem notação científica nem zeros sobrando à direita da vírgula digitada."""
+    return format(d, "f")
+
+
+def _escolha(valor: str, opcoes: tuple[str, ...], campo: str) -> str:
+    if valor not in opcoes:
+        raise Invalido(f"{campo}: use um de {', '.join(opcoes)}")
+    return valor
+
+
+def _inserir(con: sqlite3.Connection, tabela: str, **campos) -> str:
+    id, momento = novo_id(), agora()
+    colunas = ("id", "criado_em", "alterado_em", *campos)
+    con.execute(f"INSERT INTO {tabela} ({', '.join(colunas)}) VALUES ({', '.join('?' * len(colunas))})",
+                (id, momento, momento, *campos.values()))
+    return id
+
+
+def _atualizar(con: sqlite3.Connection, tabela: str, id: str, **campos) -> None:
+    if campos:
+        con.execute(f"UPDATE {tabela} SET {', '.join(f'{c}=?' for c in campos)}, alterado_em=? WHERE id=?",
+                    (*campos.values(), agora(), id))
+
+
+def _excluir(con: sqlite3.Connection, tabela: str, onde: str, *params) -> None:
+    momento = agora()
+    con.execute(f"UPDATE {tabela} SET excluido_em=?, alterado_em=? WHERE excluido_em IS NULL AND {onde}",
+                (momento, momento, *params))
+
+
+def _linha(con: sqlite3.Connection, sql: str, *params) -> dict:
+    cursor = con.execute(sql, params)
+    linha = cursor.fetchone()
+    if linha is None:
+        raise NaoEncontrado("registro não encontrado")
+    return dict(zip((c[0] for c in cursor.description), linha))
+
+
+def _linhas(con: sqlite3.Connection, sql: str, *params) -> list[dict]:
+    cursor = con.execute(sql, params)
+    nomes = [c[0] for c in cursor.description]
+    return [dict(zip(nomes, l)) for l in cursor.fetchall()]
+
+
+def _historico(con, orc_id: str, entidade: str, entidade_id: str | None, descricao: str, campo: str,
+               antes, depois, motivo: str | None = None) -> None:
+    _inserir(con, "historico_alteracao", orcamento_id=orc_id, entidade=entidade, entidade_id=entidade_id,
+             descricao=descricao, campo=campo, antes=None if antes is None else str(antes),
+             depois=None if depois is None else str(depois), motivo=motivo)
+    _atualizar(con, "orcamento", orc_id, pendente_revisao=1)
+
+
+# ---------------------------------------------------------------- obra e locais
+
+_CAMPOS_OBRA = ("nome", "cliente", "endereco", "municipio", "uf", "tipologia", "modo", "situacao", "area",
+                "pavimentos", "unidades")
+
+
+def _validar_obra(dados: dict) -> dict:
+    limpo = {c: dados[c] for c in _CAMPOS_OBRA if c in dados}
+    if "nome" in limpo and not str(limpo["nome"] or "").strip():
+        raise Invalido("informe o nome da obra")
+    if "uf" in limpo:
+        limpo["uf"] = str(limpo["uf"]).upper()
+    for campo, opcoes in (("tipologia", TIPOLOGIAS), ("modo", MODOS), ("situacao", SITUACOES)):
+        if campo in limpo:
+            _escolha(limpo[campo], opcoes, campo)
+    if limpo.get("area") not in (None, ""):
+        limpo["area"] = _texto(_decimal(limpo["area"], "área"))
+    elif "area" in limpo:
+        limpo["area"] = None
+    return limpo
+
+
+def criar_obra(con: sqlite3.Connection, con_bases: sqlite3.Connection, dados: dict) -> str:
+    obra = {"tipologia": "residencial", "modo": "privado", "situacao": "em_orcamento"} | _validar_obra(dados)
+    if not obra.get("nome") or not obra.get("uf"):
+        raise Invalido("informe o nome e a UF da obra")
+    base, mes = dados.get("base", "SINAPI"), dados.get("mes") or ""
+    regime = _escolha(dados.get("regime", "SD"), REGIMES, "regime")
+    if not bases._referencia(con_bases, base, obra["uf"], regime, mes):
+        raise Invalido(f"{base} {mes} {obra['uf']} não foi importado; importe a base antes de criar a obra")
+    with con:
+        obra_id = _inserir(con, "obra", **obra)
+        orc_id = _inserir(con, "orcamento", obra_id=obra_id, tipo="venda", base=base, uf=obra["uf"], mes=mes,
+                          regime=regime, arredondamento=Modo.ARREDONDAR.value)
+        perfil = _perfil_bdi(obra["tipologia"])
+        for tipo, p in (("geral", perfil), ("diferenciado", "fornecimento")):
+            _inserir(con, "bdi", orcamento_id=orc_id, tipo=tipo, **_BDI_INICIAL[p], **_TRIBUTOS_INICIAIS)
+    return obra_id
+
+
+def _perfil_bdi(tipologia: str) -> str:
+    return "rodovias" if tipologia == "pavimentacao" else "edificios"
+
+
+def obter_obra(con: sqlite3.Connection, obra_id: str) -> dict:
+    obra = _linha(con, f"SELECT id, {', '.join(_CAMPOS_OBRA)}, criado_em, alterado_em FROM obra "
+                       "WHERE id=? AND excluido_em IS NULL", obra_id)
+    obra["locais"] = _linhas(con, "SELECT id, nome, tipo, repeticao FROM local WHERE obra_id=? AND excluido_em IS NULL "
+                                  "ORDER BY ordem", obra_id)
+    obra["orcamentos"] = _linhas(con, "SELECT id, tipo, base, uf, mes, regime FROM orcamento WHERE obra_id=? "
+                                      "AND excluido_em IS NULL ORDER BY tipo DESC", obra_id)
+    return obra
+
+
+def listar_obras(con: sqlite3.Connection) -> list[dict]:
+    obras = _linhas(con, "SELECT id FROM obra WHERE excluido_em IS NULL ORDER BY alterado_em DESC, nome")
+    saida = []
+    for o in obras:
+        obra = obter_obra(con, o["id"])
+        venda = next((x for x in obra["orcamentos"] if x["tipo"] == "venda"), None)
+        if venda:
+            orc = montar(con, venda["id"])
+            obra |= {"preco_total": orc["totais"]["preco_total"], "revisao": orc["revisao"],
+                     "pendente_revisao": orc["pendente_revisao"]}
+        saida.append(obra)
+    return saida
+
+
+def atualizar_obra(con: sqlite3.Connection, obra_id: str, dados: dict) -> dict:
+    obter_obra(con, obra_id)
+    with con:
+        _atualizar(con, "obra", obra_id, **_validar_obra(dados))
+    return obter_obra(con, obra_id)
+
+
+def excluir_obra(con: sqlite3.Connection, obra_id: str) -> None:
+    obter_obra(con, obra_id)
+    with con:
+        _excluir(con, "obra", "id=?", obra_id)
+        _excluir(con, "orcamento", "obra_id=?", obra_id)
+
+
+def salvar_locais(con: sqlite3.Connection, obra_id: str, locais: list[dict]) -> dict:
+    """Substitui a lista de locais (quem vem sem id é novo; quem não vem é excluído) e refaz as quantidades."""
+    atuais = {l["id"] for l in obter_obra(con, obra_id)["locais"]}
+    with con:
+        mantidos = set()
+        for ordem, l in enumerate(locais):
+            nome = str(l.get("nome") or "").strip()
+            if not nome:
+                raise Invalido("todo local precisa de nome")
+            campos = dict(nome=nome, tipo=_escolha(l.get("tipo", "pavimento"), TIPOS_LOCAL, "tipo do local"), ordem=ordem,
+                          repeticao=int(_decimal(l.get("repeticao", 1), "repetição", Decimal(1))))
+            if l.get("id") in atuais:
+                _atualizar(con, "local", l["id"], **campos)
+                mantidos.add(l["id"])
+            else:
+                _inserir(con, "local", obra_id=obra_id, **campos)
+        for id in atuais - mantidos:
+            _excluir(con, "local", "id=?", id)
+            _excluir(con, "quantidade_local", "local_id=?", id)
+        for item in _linhas(con, """SELECT DISTINCT i.id, i.item_eap_id, e.orcamento_id, e.descricao, i.quantidade
+                                    FROM quantidade_local q JOIN item_orcamento i ON i.id=q.item_orcamento_id
+                                    JOIN item_eap e ON e.id=i.item_eap_id JOIN orcamento o ON o.id=e.orcamento_id
+                                    WHERE o.obra_id=? AND e.excluido_em IS NULL""", obra_id):
+            nova = _soma_locais(con, item["id"])
+            if nova is not None and nova != Decimal(item["quantidade"]):
+                _atualizar(con, "item_orcamento", item["id"], quantidade=_texto(nova))
+                _historico(con, item["orcamento_id"], "item", item["item_eap_id"], item["descricao"], "quantidade",
+                           item["quantidade"], _texto(nova), "locais alterados")
+    return obter_obra(con, obra_id)
+
+
+def _soma_locais(con: sqlite3.Connection, item_orcamento_id: str) -> Decimal | None:
+    """Soma de quantidade × repetição do local; None se o item não está distribuído por locais."""
+    partes = con.execute("""SELECT q.quantidade, l.repeticao FROM quantidade_local q JOIN local l ON l.id=q.local_id
+                            WHERE q.item_orcamento_id=? AND q.excluido_em IS NULL AND l.excluido_em IS NULL""",
+                         (item_orcamento_id,)).fetchall()
+    return sum((Decimal(q) * r for q, r in partes), Decimal(0)) if partes else None
+
+
+# ---------------------------------------------------------------- BDI
+
+def _componentes(con: sqlite3.Connection, orc_id: str) -> dict[str, ComponentesBDI]:
+    linhas = _linhas(con, f"SELECT tipo, {', '.join(CAMPOS_BDI)} FROM bdi WHERE orcamento_id=? AND excluido_em IS NULL",
+                     orc_id)
+    return {l["tipo"]: ComponentesBDI(**{c: Decimal(l[c]) for c in CAMPOS_BDI}) for l in linhas}
+
+
+def _bdi_dict(componentes: dict[str, ComponentesBDI], perfil_geral: str) -> dict:
+    saida = {}
+    for tipo, c in componentes.items():
+        perfil = perfil_geral if tipo == "geral" else "fornecimento"
+        saida[tipo] = {campo: _texto(getattr(c, campo)) for campo in CAMPOS_BDI} | {
+            "tributos": _texto(c.tributos), "bdi": _texto(calcular_bdi(c)), "perfil": perfil,
+            "alertas": [{k: (_texto(v) if isinstance(v, Decimal) else v) for k, v in asdict(a).items()}
+                        for a in alertas(c, perfil)],
+            "faixas": {nome: [_texto(v) for v in f] for nome, f in FAIXAS[perfil].items()}}
+    return saida
+
+
+def obter_bdi(con: sqlite3.Connection, orc_id: str) -> dict:
+    orc = _orcamento(con, orc_id)
+    return _bdi_dict(_componentes(con, orc_id), _perfil_bdi(orc["tipologia"]))
+
+
+def salvar_bdi(con: sqlite3.Connection, orc_id: str, dados: dict) -> dict:
+    """`dados`: {"geral": {componentes}, "diferenciado": {componentes}}; só o que vier é alterado."""
+    _orcamento(con, orc_id)
+    atuais = _componentes(con, orc_id)
+    with con:
+        for tipo, valores in dados.items():
+            if tipo not in atuais or not valores:
+                continue
+            novo = {c: _decimal(valores[c], c) for c in CAMPOS_BDI if c in valores}
+            componentes = ComponentesBDI(**(asdict(atuais[tipo]) | novo))
+            try:
+                calcular_bdi(componentes)
+            except ValueError as erro:
+                raise Invalido(str(erro)) from erro
+            for campo, valor in novo.items():
+                antes = getattr(atuais[tipo], campo)
+                if antes != valor:
+                    con.execute(f"UPDATE bdi SET {campo}=?, alterado_em=? WHERE orcamento_id=? AND tipo=?",
+                                (_texto(valor), agora(), orc_id, tipo))
+                    _historico(con, orc_id, "bdi", None, f"BDI {tipo}", campo, _texto(antes), _texto(valor))
+    return montar(con, orc_id)
+
+
+# ---------------------------------------------------------------- orçamento: leitura e cálculo
+
+def _orcamento(con: sqlite3.Connection, orc_id: str) -> dict:
+    return _linha(con, """SELECT o.*, ob.tipologia, ob.nome AS obra_nome FROM orcamento o JOIN obra ob ON ob.id=o.obra_id
+                          WHERE o.id=? AND o.excluido_em IS NULL""", orc_id)
+
+
+def _nos_do_banco(con: sqlite3.Connection, orc_id: str) -> list[dict]:
+    return _linhas(con, """SELECT e.id, e.pai_id, e.ordem, e.tipo, e.descricao, e.multiplicador,
+                                  i.id AS item_id, i.origem_tipo, i.base, i.uf, i.mes, i.regime, i.codigo, i.unidade,
+                                  i.quantidade, i.memoria, i.custo_material, i.custo_mao_obra, i.custo_equipamento, i.bdi_tipo
+                           FROM item_eap e LEFT JOIN item_orcamento i ON i.item_eap_id=e.id AND i.excluido_em IS NULL
+                           WHERE e.orcamento_id=? AND e.excluido_em IS NULL""", orc_id)
+
+
+def _eap(nos: list[dict]) -> list[eap.No]:
+    return [eap.No(n["id"], n["pai_id"], n["ordem"], n["tipo"]) for n in nos]
+
+
+def _entrada(nos: list[dict], custos: dict[str, Custos] | None = None) -> list[Linha]:
+    """Linhas para o núcleo; `custos` troca o custo unitário de alguns itens (comparação entre regimes)."""
+    saida = []
+    for n in nos:
+        if n["tipo"] == "grupo":
+            saida.append(Linha(n["id"], n["pai_id"], n["ordem"], "grupo", multiplicador=Decimal(n["multiplicador"])))
+        else:
+            c = (custos or {}).get(n["id"]) or Custos(Decimal(n["custo_material"]), Decimal(n["custo_mao_obra"]),
+                                                      Decimal(n["custo_equipamento"]))
+            saida.append(Linha(n["id"], n["pai_id"], n["ordem"], "item", quantidade=Decimal(n["quantidade"]), custos=c,
+                               bdi_tipo=n["bdi_tipo"]))
+    return saida
+
+
+def montar(con: sqlite3.Connection, orc_id: str) -> dict:
+    """Orçamento completo e calculado, pronto para a interface, os relatórios e a cópia da revisão."""
+    orc = _orcamento(con, orc_id)
+    nos = _nos_do_banco(con, orc_id)
+    componentes = _componentes(con, orc_id)
+    resultado = calcular(_entrada(nos), {t: calcular_bdi(c) for t, c in componentes.items()}, Modo(orc["arredondamento"]))
+    por_local: dict[str, list[dict]] = {}
+    for q in _linhas(con, """SELECT i.item_eap_id, q.local_id, q.quantidade FROM quantidade_local q
+                             JOIN item_orcamento i ON i.id=q.item_orcamento_id JOIN item_eap e ON e.id=i.item_eap_id
+                             JOIN local l ON l.id=q.local_id
+                             WHERE e.orcamento_id=? AND q.excluido_em IS NULL AND l.excluido_em IS NULL
+                             ORDER BY l.ordem""", orc_id):
+        por_local.setdefault(q["item_eap_id"], []).append({"local_id": q["local_id"], "quantidade": q["quantidade"]})
+
+    dados = {n["id"]: n for n in nos}
+    linhas = []
+    for c in resultado.linhas:
+        n = dados[c.id]
+        linha = {"id": c.id, "pai": c.pai, "tipo": c.tipo, "numero": c.numero, "nivel": c.nivel,
+                 "descricao": n["descricao"], "multiplicador": n["multiplicador"],
+                 "custo_total": _texto(c.custo_total), "preco_total": _texto(c.preco_total),
+                 "preco_total_mao_obra": _texto(c.preco_total_mao_obra),
+                 "preco_total_material": _texto(c.preco_total_material)}
+        if c.tipo == "item":
+            linha |= {
+                "origem": {"tipo": n["origem_tipo"], "base": n["base"], "uf": n["uf"], "mes": n["mes"],
+                           "regime": n["regime"], "codigo": n["codigo"]},
+                "unidade": n["unidade"], "quantidade": n["quantidade"], "memoria": n["memoria"] or "",
+                "bdi_tipo": c.bdi_tipo, "bdi": _texto(c.bdi), "custo_material": n["custo_material"],
+                "custo_mao_obra": n["custo_mao_obra"], "custo_equipamento": n["custo_equipamento"],
+                "custo_unitario": _texto(c.custo_unitario), "preco_unitario": _texto(c.preco_unitario),
+                "preco_unitario_mao_obra": _texto(c.preco_unitario_mao_obra),
+                "quantidades_local": por_local.get(c.id, [])}
+        linhas.append(linha)
+
+    revisoes = con.execute("SELECT COUNT(*) FROM revisao WHERE orcamento_id=? AND excluido_em IS NULL",
+                           (orc_id,)).fetchone()[0]
+    return {
+        "id": orc_id, "obra_id": orc["obra_id"], "obra_nome": orc["obra_nome"], "tipo": orc["tipo"],
+        "base": orc["base"], "uf": orc["uf"], "mes": orc["mes"], "regime": orc["regime"],
+        "arredondamento": orc["arredondamento"], "encargos_horista": orc["encargos_horista"] or "",
+        "encargos_mensalista": orc["encargos_mensalista"] or "",
+        "revisao": f"R{revisoes - 1:02d}" if revisoes else None,
+        "pendente_revisao": bool(orc["pendente_revisao"]) or (revisoes == 0 and bool(linhas)),
+        "bdi": _bdi_dict(componentes, _perfil_bdi(orc["tipologia"])),
+        "linhas": linhas,
+        "totais": {"custo_total": _texto(resultado.custo_total), "valor_bdi": _texto(resultado.valor_bdi),
+                   "preco_total": _texto(resultado.preco_total),
+                   "preco_total_mao_obra": _texto(resultado.preco_total_mao_obra),
+                   "preco_total_material": _texto(resultado.preco_total_material)},
+    }
+
+
+def atualizar_orcamento(con: sqlite3.Connection, orc_id: str, dados: dict) -> dict:
+    """Arredondamento do orçamento e encargos sociais informados (aparecem nos relatórios)."""
+    orc = _orcamento(con, orc_id)
+    with con:
+        if "arredondamento" in dados and dados["arredondamento"] != orc["arredondamento"]:
+            novo = _escolha(dados["arredondamento"], tuple(m.value for m in Modo), "arredondamento")
+            _atualizar(con, "orcamento", orc_id, arredondamento=novo)
+            _historico(con, orc_id, "orcamento", orc_id, "Orçamento", "arredondamento", orc["arredondamento"], novo)
+        for campo in ("encargos_horista", "encargos_mensalista"):
+            if campo in dados:
+                valor = dados[campo]
+                _atualizar(con, "orcamento", orc_id,
+                           **{campo: None if valor in (None, "") else _texto(_decimal(valor, "encargos"))})
+    return montar(con, orc_id)
+
+
+# ---------------------------------------------------------------- orçamento: edição da EAP
+
+def _gravar_estrutura(con: sqlite3.Connection, antes: list[eap.No], depois: list[eap.No]) -> None:
+    velhos = {n.id: n for n in antes}
+    for n in depois:
+        v = velhos.get(n.id)
+        if v and (v.pai, v.ordem) != (n.pai, n.ordem):
+            _atualizar(con, "item_eap", n.id, pai_id=n.pai, ordem=n.ordem)
+
+
+def _servico(con_bases: sqlite3.Connection, base: str, uf: str, regime: str, mes: str, tipo: str, codigo) -> dict:
+    tipo = _escolha(str(tipo).upper(), ("COMPOSICAO", "INSUMO"), "tipo da origem")
+    achado = bases.servico(con_bases, base, uf, regime, mes, tipo, int(codigo))
+    if achado is None:
+        raise NaoEncontrado(f"{tipo.lower()} {codigo} não existe em {base} {mes} {uf}")
+    if achado["custos"] is None:
+        raise Invalido(f"{tipo.lower()} {codigo} está sem preço em {base} {mes} {uf} ({regime}); "
+                       "falta preço de algum insumo no estado")
+    return achado | {"tipo": tipo}
+
+
+def inserir_no(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, dados: dict) -> dict:
+    """Nova etapa/grupo (`tipo: grupo`, `descricao`) ou novo item (`tipo: item`, `origem: {tipo, codigo}`)."""
+    orc = _orcamento(con, orc_id)
+    tipo = _escolha(dados.get("tipo", ""), ("grupo", "item"), "tipo")
+    nos = _eap(_nos_do_banco(con, orc_id))
+    id = novo_id()
+    depois = eap.inserir(nos, id, dados.get("pai_id"), tipo, dados.get("posicao"))
+    ordem = next(n.ordem for n in depois if n.id == id)
+    momento = agora()
+    with con:
+        if tipo == "grupo":
+            descricao = str(dados.get("descricao") or "").strip() or "Nova etapa"
+        else:
+            origem = dados.get("origem") or {}
+            s = _servico(con_bases, orc["base"], orc["uf"], orc["regime"], orc["mes"], origem.get("tipo", "COMPOSICAO"),
+                         origem.get("codigo", 0))
+            descricao = str(dados.get("descricao") or "").strip() or s["descricao"]
+        con.execute("INSERT INTO item_eap (id, criado_em, alterado_em, orcamento_id, pai_id, ordem, tipo, descricao) "
+                    "VALUES (?,?,?,?,?,?,?,?)", (id, momento, momento, orc_id, dados.get("pai_id"), ordem, tipo, descricao))
+        if tipo == "item":
+            c: Custos = s["custos"]
+            _inserir(con, "item_orcamento", item_eap_id=id, origem_tipo=s["tipo"], base=orc["base"], uf=orc["uf"],
+                     mes=orc["mes"], regime=orc["regime"], codigo=int(origem["codigo"]), unidade=s["unidade"],
+                     quantidade=_texto(_decimal(dados.get("quantidade", "0"), "quantidade")),
+                     memoria=dados.get("memoria"), custo_material=_texto(c.material), custo_mao_obra=_texto(c.mao_obra),
+                     custo_equipamento=_texto(c.equipamento),
+                     bdi_tipo=_escolha(dados.get("bdi_tipo", "geral"), BDI_TIPOS, "BDI do item"))
+        _gravar_estrutura(con, nos, depois)
+        _historico(con, orc_id, tipo, id, descricao, "incluido", None, descricao)
+    return montar(con, orc_id) | {"novo_id": id}
+
+
+def _no(con: sqlite3.Connection, no_id: str) -> dict:
+    return _linha(con, """SELECT e.*, i.id AS item_id, i.quantidade, i.memoria, i.bdi_tipo FROM item_eap e
+                          LEFT JOIN item_orcamento i ON i.item_eap_id=e.id AND i.excluido_em IS NULL
+                          WHERE e.id=? AND e.excluido_em IS NULL""", no_id)
+
+
+def atualizar_no(con: sqlite3.Connection, no_id: str, dados: dict) -> dict:
+    no = _no(con, no_id)
+    orc_id = no["orcamento_id"]
+
+    def mudar(tabela: str, id: str, campo: str, novo, entidade: str) -> None:
+        if (no[campo] or "") != (novo or ""):
+            _atualizar(con, tabela, id, **{campo: novo})
+            _historico(con, orc_id, entidade, no_id, no["descricao"], campo, no[campo], novo)
+
+    with con:
+        if "descricao" in dados:
+            descricao = str(dados["descricao"] or "").strip()
+            if not descricao:
+                raise Invalido("a descrição não pode ficar vazia")
+            mudar("item_eap", no_id, "descricao", descricao, no["tipo"])
+        if no["tipo"] == "grupo":
+            if "multiplicador" in dados:
+                m = _decimal(dados["multiplicador"], "multiplicador")
+                if m <= 0:
+                    raise Invalido("o multiplicador da etapa precisa ser maior que zero")
+                mudar("item_eap", no_id, "multiplicador", _texto(m), "grupo")
+        else:
+            if "quantidades_local" in dados:
+                _excluir(con, "quantidade_local", "item_orcamento_id=?", no["item_id"])
+                for q in dados["quantidades_local"] or []:
+                    if not con.execute("SELECT 1 FROM local WHERE id=? AND excluido_em IS NULL", (q["local_id"],)).fetchone():
+                        raise Invalido("local não encontrado")
+                    valor = _decimal(q["quantidade"], "quantidade do local")
+                    if valor:
+                        _inserir(con, "quantidade_local", item_orcamento_id=no["item_id"], local_id=q["local_id"],
+                                 quantidade=_texto(valor))
+                soma = _soma_locais(con, no["item_id"])
+                if soma is not None:
+                    dados = dados | {"quantidade": soma}
+            if "quantidade" in dados:
+                mudar("item_orcamento", no["item_id"], "quantidade", _texto(_decimal(dados["quantidade"], "quantidade")), "item")
+            if "memoria" in dados:
+                mudar("item_orcamento", no["item_id"], "memoria", str(dados["memoria"] or ""), "item")
+            if "bdi_tipo" in dados:
+                mudar("item_orcamento", no["item_id"], "bdi_tipo", _escolha(dados["bdi_tipo"], BDI_TIPOS, "BDI do item"), "item")
+    return montar(con, orc_id)
+
+
+def mover_no(con: sqlite3.Connection, no_id: str, pai_id: str | None, posicao: int | None) -> dict:
+    no = _no(con, no_id)
+    nos = _eap(_nos_do_banco(con, no["orcamento_id"]))
+    numeros = eap.numerar(nos)
+    depois = eap.mover(nos, no_id, pai_id, posicao)
+    with con:
+        _gravar_estrutura(con, nos, depois)
+        _historico(con, no["orcamento_id"], no["tipo"], no_id, no["descricao"], "posicao", numeros[no_id],
+                   eap.numerar(depois)[no_id])
+    return montar(con, no["orcamento_id"])
+
+
+def excluir_no(con: sqlite3.Connection, no_id: str) -> dict:
+    no = _no(con, no_id)
+    nos = _eap(_nos_do_banco(con, no["orcamento_id"]))
+    depois = eap.excluir(nos, no_id)
+    fora = {n.id for n in nos} - {n.id for n in depois}
+    with con:
+        for id in fora:
+            _excluir(con, "item_eap", "id=?", id)
+            _excluir(con, "item_orcamento", "item_eap_id=?", id)
+        _gravar_estrutura(con, nos, depois)
+        _historico(con, no["orcamento_id"], no["tipo"], no_id, no["descricao"], "excluido", no["descricao"], None)
+    return montar(con, no["orcamento_id"])
+
+
+def duplicar_no(con: sqlite3.Connection, no_id: str) -> dict:
+    """Copia o item (ou a etapa com tudo dentro) logo abaixo do original."""
+    no = _no(con, no_id)
+    orc_id = no["orcamento_id"]
+    nos = _eap(_nos_do_banco(con, orc_id))
+    estrutura = eap.inserir(nos, "novo", no["pai_id"], no["tipo"], no["ordem"] + 1)  # valida e abre o espaço
+    momento = agora()
+
+    def copiar(origem: str, pai: str | None, ordem: int) -> str:
+        id = novo_id()
+        con.execute("""INSERT INTO item_eap (id, criado_em, alterado_em, orcamento_id, pai_id, ordem, tipo, descricao, multiplicador)
+                       SELECT ?, ?, ?, orcamento_id, ?, ?, tipo, descricao, multiplicador FROM item_eap WHERE id=?""",
+                    (id, momento, momento, pai, ordem, origem))
+        item = con.execute("SELECT id FROM item_orcamento WHERE item_eap_id=? AND excluido_em IS NULL", (origem,)).fetchone()
+        if item:
+            item_id = novo_id()
+            con.execute("""INSERT INTO item_orcamento SELECT ?, ?, ?, NULL, ?, origem_tipo, base, uf, mes, regime, codigo,
+                           unidade, quantidade, memoria, custo_material, custo_mao_obra, custo_equipamento, bdi_tipo, NULL
+                           FROM item_orcamento WHERE id=?""", (item_id, momento, momento, id, item[0]))
+            for local_id, quantidade in con.execute(
+                    "SELECT local_id, quantidade FROM quantidade_local WHERE item_orcamento_id=? AND excluido_em IS NULL",
+                    (item[0],)).fetchall():
+                _inserir(con, "quantidade_local", item_orcamento_id=item_id, local_id=local_id, quantidade=quantidade)
+        for filho in sorted((n for n in nos if n.pai == origem), key=lambda n: n.ordem):
+            copiar(filho.id, id, filho.ordem)
+        return id
+
+    with con:
+        _gravar_estrutura(con, nos, [n for n in estrutura if n.id != "novo"])
+        id = copiar(no_id, no["pai_id"], no["ordem"] + 1)
+        _historico(con, orc_id, no["tipo"], id, no["descricao"], "incluido", None, f"cópia de {no['descricao']}")
+    return montar(con, orc_id) | {"novo_id": id}
+
+
+def analitico_do_item(con: sqlite3.Connection, con_bases: sqlite3.Connection, no_id: str) -> list[dict]:
+    """Composição aberta do item, com os preços da referência em que o item foi orçado."""
+    i = _linha(con, """SELECT i.* FROM item_orcamento i JOIN item_eap e ON e.id=i.item_eap_id
+                       WHERE e.id=? AND e.excluido_em IS NULL AND i.excluido_em IS NULL""", no_id)
+    return _analitico(con_bases, i["origem_tipo"], i["codigo"], i["uf"], i["regime"], i["mes"], i["unidade"],
+                      Decimal(i["custo_material"]) + Decimal(i["custo_mao_obra"]) + Decimal(i["custo_equipamento"]))
+
+
+def _analitico(con_bases, tipo: str, codigo: int, uf: str, regime: str, mes: str, unidade: str, custo: Decimal) -> list[dict]:
+    if tipo == "COMPOSICAO":
+        return bases.itens_composicao(con_bases, codigo, uf, regime, mes)
+    return [{"tipo": "INSUMO", "codigo": codigo, "descricao": "(o próprio insumo)", "unidade": unidade,
+             "coeficiente": "1", "preco": _texto(custo), "atribuido_sp": 0}]
+
+
+def analiticos(con_bases: sqlite3.Connection, orcamento: dict) -> dict[str, list[dict]]:
+    """Composição aberta de todos os itens de um orçamento montado (para o Excel analítico)."""
+    cache: dict[tuple, list[dict]] = {}
+    saida = {}
+    for l in orcamento["linhas"]:
+        if l["tipo"] == "item":
+            o = l["origem"]
+            chave = (o["tipo"], o["codigo"], o["uf"], o["regime"], o["mes"])
+            if chave not in cache:
+                cache[chave] = _analitico(con_bases, *chave, l["unidade"], Decimal(l["custo_unitario"]))
+            saida[l["id"]] = cache[chave]
+    return saida
+
+
+# ---------------------------------------------------------------- revisões
+
+def _rotulo(numero: int) -> str:
+    return f"R{numero:02d}"
+
+
+def _revisao_dict(r: dict) -> dict:
+    return {"numero": r["numero"], "rotulo": _rotulo(r["numero"]), "data": r["data"], "motivo": r["motivo"],
+            "custo_total": r["custo_total"], "preco_total": r["preco_total"]}
+
+
+def listar_revisoes(con: sqlite3.Connection, orc_id: str) -> list[dict]:
+    _orcamento(con, orc_id)
+    return [_revisao_dict(r) for r in _linhas(
+        con, "SELECT numero, data, motivo, custo_total, preco_total FROM revisao WHERE orcamento_id=? "
+             "AND excluido_em IS NULL ORDER BY numero", orc_id)]
+
+
+def _emitir(con: sqlite3.Connection, orc_id: str, motivo: str) -> dict:
+    """Grava a cópia congelada. Quem chama abre a transação."""
+    numero = con.execute("SELECT COUNT(*) FROM revisao WHERE orcamento_id=?", (orc_id,)).fetchone()[0]
+    copia = montar(con, orc_id) | {"revisao": _rotulo(numero), "pendente_revisao": False}
+    _inserir(con, "revisao", orcamento_id=orc_id, numero=numero, data=agora(), motivo=motivo,
+             custo_total=copia["totais"]["custo_total"], preco_total=copia["totais"]["preco_total"],
+             copia=json.dumps(copia, ensure_ascii=False))
+    _atualizar(con, "orcamento", orc_id, pendente_revisao=0)
+    return _revisao_dict(_linha(con, "SELECT * FROM revisao WHERE orcamento_id=? AND numero=?", orc_id, numero))
+
+
+def emitir_revisao(con: sqlite3.Connection, orc_id: str, motivo: str) -> dict:
+    _orcamento(con, orc_id)
+    motivo = (motivo or "").strip()
+    if not motivo:
+        raise Invalido("informe o motivo da revisão")
+    with con:
+        return _emitir(con, orc_id, motivo)
+
+
+def copia_da_revisao(con: sqlite3.Connection, orc_id: str, numero: int) -> dict:
+    r = _linha(con, "SELECT copia FROM revisao WHERE orcamento_id=? AND numero=? AND excluido_em IS NULL", orc_id, numero)
+    return json.loads(r["copia"])
+
+
+def comparativo(con: sqlite3.Connection, orc_id: str, de: str, para: str) -> dict:
+    """Diferenças item a item entre duas revisões, ou entre uma revisão e a situação atual (`atual`)."""
+    def situacao(qual: str) -> dict:
+        if qual == "atual":
+            return montar(con, orc_id)
+        if not qual.isdigit():
+            raise Invalido("revisão inválida")
+        return copia_da_revisao(con, orc_id, int(qual))
+
+    a, d = situacao(de), situacao(para)
+    motivo = None
+    if para != "atual":
+        motivo = _linha(con, "SELECT motivo FROM revisao WHERE orcamento_id=? AND numero=?", orc_id, int(para))["motivo"]
+    diferencas = [{"id": x.id, "situacao": x.situacao, "antes": x.antes, "depois": x.depois,
+                   "dif_quantidade": _texto(x.dif_quantidade), "dif_preco": _texto(x.dif_preco),
+                   "dif_total": _texto(x.dif_total)} for x in revisao.comparar(a["linhas"], d["linhas"])]
+    return {"de": de, "para": para, "motivo": motivo, "diferencas": diferencas,
+            "total_de": a["totais"]["preco_total"], "total_para": d["totais"]["preco_total"],
+            "dif_total": _texto(Decimal(d["totais"]["preco_total"]) - Decimal(a["totais"]["preco_total"]))}
+
+
+def historico(con: sqlite3.Connection, orc_id: str, limite: int = 300) -> list[dict]:
+    _orcamento(con, orc_id)
+    return _linhas(con, """SELECT criado_em AS data, entidade, descricao, campo, antes, depois, motivo
+                           FROM historico_alteracao WHERE orcamento_id=? AND excluido_em IS NULL
+                           ORDER BY rowid DESC LIMIT ?""", orc_id, limite)
+
+
+def reajustar(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, mes: str, regime: str,
+              motivo: str) -> dict:
+    """Leva o orçamento para outra data-base (mês e/ou regime). Sempre gera revisão nova; a anterior fica intacta.
+
+    Item sem preço na nova referência mantém o preço e a origem antigos e é devolvido em `sem_preco`.
+    """
+    orc = _orcamento(con, orc_id)
+    motivo = (motivo or "").strip()
+    regime = _escolha(regime, REGIMES, "regime")
+    if not motivo:
+        raise Invalido("informe o motivo da mudança de data-base")
+    if (mes, regime) == (orc["mes"], orc["regime"]):
+        raise Invalido("o orçamento já está nessa data-base")
+    if not bases._referencia(con_bases, orc["base"], orc["uf"], regime, mes):
+        raise Invalido(f"{orc['base']} {mes} {orc['uf']} não foi importado")
+    sem_preco = []
+    with con:
+        atual = montar(con, orc_id)
+        if atual["pendente_revisao"] or atual["revisao"] is None:
+            _emitir(con, orc_id, f"Situação antes de mudar a data-base para {mes} ({regime})")
+        cache: dict[tuple, dict | None] = {}
+        for l in atual["linhas"]:
+            if l["tipo"] != "item":
+                continue
+            chave = (l["origem"]["tipo"], l["origem"]["codigo"])
+            if chave not in cache:
+                cache[chave] = bases.servico(con_bases, orc["base"], orc["uf"], regime, mes, *chave)
+            s = cache[chave]
+            if not s or s["custos"] is None:
+                sem_preco.append({"numero": l["numero"], "codigo": l["origem"]["codigo"], "descricao": l["descricao"]})
+                continue
+            c: Custos = s["custos"]
+            con.execute("""UPDATE item_orcamento SET mes=?, regime=?, custo_material=?, custo_mao_obra=?,
+                           custo_equipamento=?, alterado_em=? WHERE item_eap_id=? AND excluido_em IS NULL""",
+                        (mes, regime, _texto(c.material), _texto(c.mao_obra), _texto(c.equipamento), agora(), l["id"]))
+        _atualizar(con, "orcamento", orc_id, mes=mes, regime=regime)
+        _historico(con, orc_id, "orcamento", orc_id, "Orçamento", "data_base", f"{orc['mes']} {orc['regime']}",
+                   f"{mes} {regime}", motivo)
+        _emitir(con, orc_id, motivo)
+    return {"orcamento": montar(con, orc_id), "sem_preco": sem_preco}
+
+
+def comparar_regimes(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str) -> dict:
+    """Total do orçamento com e sem desoneração, no mês da data-base. Item sem preço no outro regime mantém o atual."""
+    orc = _orcamento(con, orc_id)
+    nos = _nos_do_banco(con, orc_id)
+    bdi = {t: calcular_bdi(c) for t, c in _componentes(con, orc_id).items()}
+    saida = {}
+    for regime in ("SD", "CD"):
+        custos, sem_preco, cache = {}, 0, {}
+        if regime != orc["regime"]:
+            for n in nos:
+                if n["tipo"] != "item":
+                    continue
+                chave = (n["origem_tipo"], n["codigo"])
+                if chave not in cache:
+                    cache[chave] = bases.custo_unitario(con_bases, orc["base"], orc["uf"], regime, orc["mes"], *chave)
+                if cache[chave] is None:
+                    sem_preco += 1
+                else:
+                    custos[n["id"]] = Custos(material=cache[chave])
+        r = calcular(_entrada(nos, custos), bdi, Modo(orc["arredondamento"]))
+        saida[regime] = {"custo_total": _texto(r.custo_total), "preco_total": _texto(r.preco_total),
+                         "sem_preco": sem_preco, "atual": regime == orc["regime"],
+                         "importado": bool(bases._referencia(con_bases, orc["base"], orc["uf"], regime, orc["mes"]))}
+    return saida
+
+
+# ---------------------------------------------------------------- curva ABC
+
+def _fatores(orcamento: dict) -> dict[str, Decimal]:
+    """Para cada linha, o produto dos multiplicadores das etapas acima dela."""
+    fator: dict[str, Decimal] = {}
+    for l in orcamento["linhas"]:  # pai sempre vem antes dos filhos
+        acima = fator[l["pai"]] if l["pai"] else Decimal(1)
+        fator[l["id"]] = acima * (Decimal(l["multiplicador"]) if l["tipo"] == "grupo" else 1)
+    return fator
+
+
+def _abc(itens: dict, limite_a: Decimal, limite_b: Decimal) -> dict:
+    """`itens`: chave -> {valor: Decimal, quantidade: Decimal, ...campos de exibição}."""
+    classificado = abc.classificar([(k, v["valor"].quantize(Decimal("0.01"))) for k, v in itens.items()], limite_a, limite_b)
+    linhas = [{k: v for k, v in itens[l.chave].items() if k not in ("valor", "quantidade")} | {
+        "quantidade": _texto(itens[l.chave]["quantidade"].quantize(Decimal("0.0001")).normalize()),
+        "valor": _texto(l.valor), "percentual": _texto(l.percentual), "acumulado": _texto(l.acumulado),
+        "faixa": l.faixa} for l in classificado]
+    return {"total": _texto(sum((l.valor for l in classificado), Decimal("0.00"))), "linhas": linhas,
+            "limite_a": _texto(limite_a), "limite_b": _texto(limite_b)}
+
+
+def curva_abc(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, tipo: str,
+              limite_a: Decimal = Decimal(80), limite_b: Decimal = Decimal(95)) -> dict:
+    """`servicos`: pelo preço de venda de cada serviço. `insumos`: pelo custo, abrindo as composições até os insumos."""
+    orcamento = montar(con, orc_id)
+    fator = _fatores(orcamento)
+    itens: dict = {}
+    if _escolha(tipo, ("servicos", "insumos"), "tipo") == "servicos":
+        for l in orcamento["linhas"]:
+            if l["tipo"] == "item":
+                chave = (l["origem"]["tipo"], l["origem"]["codigo"], l["descricao"], l["bdi_tipo"])
+                x = itens.setdefault(chave, {"codigo": l["origem"]["codigo"], "descricao": l["descricao"],
+                                             "unidade": l["unidade"], "valor": Decimal(0), "quantidade": Decimal(0)})
+                x["valor"] += Decimal(l["preco_total"]) * fator[l["id"]]
+                x["quantidade"] += Decimal(l["quantidade"]) * fator[l["id"]]
+        return _abc(itens, limite_a, limite_b)
+
+    quantidades: dict[tuple, Decimal] = {}  # (uf, regime, mes, insumo) -> quantidade
+    cache: dict[tuple, dict[int, Decimal]] = {}
+    for l in orcamento["linhas"]:
+        if l["tipo"] != "item":
+            continue
+        o = l["origem"]
+        ref = (o["uf"], o["regime"], o["mes"])
+        if o["tipo"] == "INSUMO":
+            coeficientes = {o["codigo"]: Decimal(1)}
+        else:
+            if (ref, o["codigo"]) not in cache:
+                cache[(ref, o["codigo"])] = bases.explodir(con_bases, o["base"], *ref, o["codigo"])
+            coeficientes = cache[(ref, o["codigo"])]
+        for insumo, coef in coeficientes.items():
+            chave = (*ref, insumo)
+            quantidades[chave] = quantidades.get(chave, Decimal(0)) + coef * Decimal(l["quantidade"]) * fator[l["id"]]
+    por_ref: dict[tuple, set[int]] = {}
+    for uf, regime, mes, insumo in quantidades:
+        por_ref.setdefault((uf, regime, mes), set()).add(insumo)
+    for ref, codigos in por_ref.items():
+        dados = bases.insumos_da_referencia(con_bases, orcamento["base"], *ref, codigos)
+        for insumo in codigos:
+            d, q = dados.get(insumo), quantidades[(*ref, insumo)]
+            if d and d["preco"] is not None:
+                itens[(*ref, insumo)] = {"codigo": insumo, "descricao": d["descricao"], "unidade": d["unidade"],
+                                         "classe": d["classe"], "preco": _texto(d["preco"]), "valor": q * d["preco"],
+                                         "quantidade": q}
+    return _abc(itens, limite_a, limite_b)
