@@ -1,0 +1,61 @@
+{
+  "versao": 1,
+  "autor": "Assistente HN OBRA (Claude)",
+  "dicas": [
+    {
+      "tela": "geral",
+      "titulo": "Venda e meta são orçamentos diferentes",
+      "texto": "O orçamento de venda é o preço de referência (base oficial + BDI). O meta é o que a HN vai gastar de fato. Compras e controle sempre pelo meta; senão você compara a obra com médias nacionais."
+    },
+    {
+      "tela": "geral",
+      "titulo": "Data-base congelada",
+      "texto": "Cada orçamento fica preso ao mês da base em que foi feito. Atualizar para um mês novo gera nova revisão (R01, R02…) e preserva a anterior para comparação."
+    },
+    {
+      "tela": "geral",
+      "titulo": "Curva A primeiro",
+      "texto": "Uns 20% dos itens fazem cerca de 80% do custo. Revise quantidades, composições e cotações desses itens antes de qualquer outro."
+    },
+    {
+      "tela": "geral",
+      "titulo": "Lance avanço e notas toda semana",
+      "texto": "O cronograma físico-financeiro e a previsão de compras só ficam bons se o real entrar com frequência. Dez minutos por semana valem mais que uma tarde por mês."
+    },
+    {
+      "tela": "inicio",
+      "titulo": "Comece pela base",
+      "texto": "Antes de orçar, confira se o mês do SINAPI importado é o que o cliente ou o edital exige. Edital costuma fixar a data-base."
+    },
+    {
+      "tela": "bases",
+      "titulo": "Desonerado ou não?",
+      "texto": "Para cada obra, compare o total nos dois regimes. Em licitação, use o que o edital pede; em obra privada, o regime da HN no momento da execução define o custo real."
+    },
+    {
+      "tela": "bases",
+      "titulo": "Regra de cálculo do SINAPI",
+      "texto": "Cada item da composição é coeficiente × preço truncado em 2 casas; o custo é a soma. O app usa exatamente essa regra e confere todas as composições ao importar."
+    },
+    {
+      "tela": "bases",
+      "titulo": "Composição com %AS",
+      "texto": "Quando falta coleta de um insumo no estado, a Caixa usa o preço de São Paulo (o app marca com “SP”). O %AS mostra quanto do custo veio daí. Nesses itens, vale cotar no mercado local."
+    },
+    {
+      "tela": "bases",
+      "titulo": "Leia o caderno técnico",
+      "texto": "Antes de usar uma composição, confira no caderno técnico o critério de medição e o que está incluído (ex.: se a alvenaria já considera o encunhamento). Evita contar duas vezes ou deixar de fora."
+    },
+    {
+      "tela": "bases",
+      "titulo": "Composição sem custo",
+      "texto": "Composições marcadas como sem custo dependem de insumo sem preço no estado. Se precisar dela, crie uma composição própria HN com o insumo cotado e registre a fonte."
+    },
+    {
+      "tela": "bases",
+      "titulo": "Obra em outro estado",
+      "texto": "Use “+ estado” no mês desejado. O app reaproveita o pacote já baixado e confere tudo de novo para a UF nova."
+    }
+  ]
+}

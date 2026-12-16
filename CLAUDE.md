@@ -24,13 +24,15 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 7. Parâmetros aprendidos só passam a valer com aprovação do usuário.
 8. Toda tabela do banco tem `id` (UUID texto), `criado_em`, `alterado_em` e `excluido_em` (exclusão lógica).
 
-## Padrão visual
+## Interface
 
-- Tokens em `interface/src/estilos/hn-tokens.css` (HN Sistema v3.3). Nenhuma cor ou fonte fora deles.
-- Programa gratuito/interno: cor de sinal petróleo. Topo sempre escuro, com a faixa HN.
-- Archivo nos títulos, IBM Plex Sans no texto, IBM Plex Mono tabular nos números.
+- O usuário liberou a interface do padrão visual HN (16/12/2026): escolha o que for melhor para uso intenso
+  em tabelas. Estilo atual em `interface/src/app.css` (fontes do sistema, funciona offline).
+- Só tema claro; não criar modo escuro.
 - Estados sempre com cor + forma (verde círculo, amarelo triângulo, vermelho quadrado).
-- Logo: só os arquivos oficiais em `interface/public/marca/` (positivo e negativo). Nunca redesenhar.
+- A aba "Dicas do assistente" fica sempre presente (recolhível). Dicas em `hnobra/dicas.json` e, as enviadas
+  pelo assistente, em `dicas.json` na pasta de dados. Toda tela nova ganha dicas próprias.
+- Relatórios em PDF para o cliente continuam no padrão HN (tokens v3.3 do Google Drive).
 - Nome nos textos: "HN Engenharia". Lajes nervuradas = "lajes treliçadas".
 - Testes de interface no Google Chrome.
 
@@ -43,6 +45,8 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 - `hnobra/relatorios/` Excel e PDF
 - `hnobra/desktop.py` janela desktop (pywebview)
 - `interface/` React + TypeScript + Vite
+- `assistente/skills/` skill do assistente (orçamentista e planejador) usada no Projeto "HN OBRA" do Claude
+- `ferramentas/` scripts de apoio (ex.: gerar a amostra de testes do SINAPI)
 - `tests/` pytest
 
 ## Comandos
@@ -53,6 +57,7 @@ pip install -e ".[desktop]"      # janela desktop (Windows)
 npm --prefix interface install
 npm --prefix interface run build # gera interface/dist, servida pela API
 pytest
+HNOBRA_SINAPI_ZIP=<pacote real.zip> pytest -k completo   # confere o pacote inteiro da Caixa
 python -m hnobra.desktop         # abre o programa
 npm --prefix interface run dev   # interface em modo desenvolvimento (abrir no Chrome)
 ```
