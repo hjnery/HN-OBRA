@@ -7,7 +7,7 @@ e estados sempre com cor + forma. Logo e fontes ficam em `recursos/` (o logo é 
 """
 
 import logging
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -476,4 +476,118 @@ def conferencia(orcamento: dict, obra: dict, dados: dict) -> bytes:
                                     dinheiro(l["custo_oficial"]), dinheiro(l["diferenca"]), ROTULO_CONFERENCIA[l["situacao"]],
                                     l["motivo"]],
                         "estados": {7: ESTADO_CONFERENCIA[l["situacao"]]}} for l in dados["linhas"]])
+    return r.bytes()
+
+
+def _gantt(r: Relatorio, plano: dict) -> None:
+    """Gantt simples: uma linha por tarefa, barra do início ao término; crítico em vermelho com contorno."""
+    prazo = plano["prazo"]
+    inicio, termino = date.fromisoformat(prazo["inicio"]), date.fromisoformat(prazo["termino"])
+    dias = max((termino - inicio).days + 1, 1)
+    rotulo, alto = 88.0, 4.6
+    x0, largura = MARGEM + rotulo, r.util - rotulo
+
+    def x(dia: date) -> float:
+        return x0 + largura * (dia - inicio).days / dias
+
+    def escala() -> None:
+        y = r.get_y()
+        r.set_font("num", "", 6)
+        r.set_text_color(*MUTED)
+        r.set_draw_color(*LINE2)
+        r.set_line_width(0.15)
+        mes = inicio.replace(day=1)
+        while mes <= termino:
+            xm = max(x(mes), x0)
+            r.line(xm, y, xm, y + 4)
+            r.set_xy(xm + 0.8, y)
+            r.cell(18, 4, f"{mes:%m/%Y}")
+            mes = (mes.replace(day=28) + timedelta(days=4)).replace(day=1)
+        r.line(MARGEM, y + 4, r.w - MARGEM, y + 4)
+        r.set_y(y + 5)
+
+    r._garantir(20)
+    escala()
+    for n, t in enumerate(plano["tarefas"]):
+        if r.get_y() + alto > r.fundo:
+            r.add_page()
+            escala()
+        y = r.get_y()
+        if n % 2:
+            r.set_fill_color(*ZEBRA)
+            r.rect(MARGEM, y, r.util, alto, style="F")
+        resumo = t["tipo"] == "resumo"
+        r.set_font("texto", "B" if resumo else "", 6.8)
+        r.set_text_color(*INK)
+        r.set_xy(MARGEM + 1.5 * (t["nivel"] - 1), y)
+        r.cell(rotulo - 2, alto, r._cabe(f"{t['numero']}  {t['nome']}", rotulo - 2 - 1.5 * (t["nivel"] - 1)))
+        if t["inicio"]:
+            a = x(date.fromisoformat(t["inicio"]))
+            b = x(date.fromisoformat(t["termino"]) + timedelta(days=1))
+            if resumo:
+                r.set_fill_color(*INK)
+                r.rect(a, y + 1.6, max(b - a, 0.6), 1.2, style="F")
+            elif t["tipo"] == "marco":
+                r.set_fill_color(*(CRIT if t["critica"] else INK))
+                r.polygon([(b, y + 0.7), (b + 1.6, y + alto / 2), (b, y + alto - 0.7), (b - 1.6, y + alto / 2)], style="F")
+            else:
+                r.set_fill_color(*(CRIT if t["critica"] else OK))
+                r.rect(a, y + 1, max(b - a, 0.6), alto - 2, style="F")
+                if t["critica"]:  # cor + forma: o crítico leva contorno escuro
+                    r.set_draw_color(*INK)
+                    r.set_line_width(0.25)
+                    r.rect(a, y + 1, max(b - a, 0.6), alto - 2)
+        r.set_y(y + alto)
+    r.ln(2)
+    r.nota("Barra vermelha com contorno: tarefa crítica (sem folga). Barra verde: tarefa com folga. Linha escura: etapa. "
+           "Losango: marco.")
+
+
+def cronograma(orcamento: dict, obra: dict, plano: dict, fisico: dict) -> bytes:
+    """Cronograma para o cliente: datas, Gantt e físico-financeiro pelo preço de venda (o custo meta é interno)."""
+    r = Relatorio("Cronograma da obra", "cronograma físico-financeiro", orcamento, obra, paisagem=True)
+    r.ficha()
+    prazo = plano["prazo"]
+    if not prazo:
+        r.nota("Esta obra ainda não tem cronograma.")
+        return r.bytes()
+    r.indicadores([("Início", _dia(prazo["inicio"]), None), ("Término", _dia(prazo["termino"]), None),
+                   ("Prazo", f"{prazo['dias_corridos']} dias corridos", None),
+                   ("Valor programado", f"R$ {dinheiro(fisico['venda']['total'])}", None)])
+    r.secao("Cronograma")
+    colunas = [Coluna("Item", 9, fonte="num"), Coluna("Tarefa", 78), Coluna("Dias", 8, "R", "num"),
+               Coluna("Início", 15, "R", "num"), Coluna("Término", 15, "R", "num"), Coluna("Predecessoras", 20, fonte="num"),
+               Coluna("Folga", 9, "R", "num"), Coluna("Crítica", 11)]
+    r.tabela(colunas, [{"celulas": [t["numero"], t["nome"], str(t["duracao"]), _dia(t["inicio"]), _dia(t["termino"]),
+                                    t["predecessoras"], "" if t["folga_total"] is None else str(t["folga_total"]),
+                                    "crítica" if t["critica"] and t["tipo"] != "resumo" else ""],
+                        "estilo": "etapa" if t["tipo"] == "resumo" else None,
+                        "estados": {7: "erro"} if t["critica"] and t["tipo"] != "resumo" else None} for t in plano["tarefas"]])
+    r.nota("Duração em dias de trabalho e folga em dias úteis, pelo calendário da obra (feriados e jornada). "
+           "Tarefa crítica: qualquer atraso nela atrasa o término da obra.")
+    r.add_page()
+    r.secao("Gráfico de Gantt")
+    _gantt(r, plano)
+
+    r.add_page()
+    r.secao("Físico-financeiro — faturamento previsto")
+    periodos, venda = fisico["periodos"], fisico["venda"]
+    bloco = 7
+    for i in range(0, len(periodos), bloco):
+        fatia = slice(i, i + bloco)
+        ultimo = i + bloco >= len(periodos)
+        colunas = [Coluna("Item", 8, fonte="num"), Coluna("Etapa", 46)] + [
+            Coluna(p["rotulo"], 22, "R", "num") for p in periodos[fatia]] + ([Coluna("Total", 24, "R", "num")] if ultimo else [])
+        linhas = [{"celulas": [e["numero"], e["nome"]] + [dinheiro(v) if Decimal(v) else "—" for v in e["venda"][fatia]]
+                               + ([dinheiro(e["venda_total"])] if ultimo else [])} for e in fisico["etapas"]]
+        for rotulo, valores, formato, total in (("Total do período", venda["periodos"], dinheiro, dinheiro(venda["total"])),
+                                                ("% do período", venda["pct"], pct, "100,00%"),
+                                                ("Acumulado", venda["acumulado"], dinheiro, ""),
+                                                ("% acumulado", venda["acumulado_pct"], pct, "")):
+            linhas.append({"celulas": ["", rotulo] + [formato(v) for v in valores[fatia]] + ([total] if ultimo else []),
+                           "estilo": "total"})
+        r.tabela(colunas, linhas)
+    sem = fisico["nao_programado"]
+    if sem["itens"]:
+        r.nota(f"{sem['itens']} item(ns) do orçamento ainda sem tarefa (R$ {dinheiro(sem['venda'])}) não entram neste quadro.")
     return r.bytes()

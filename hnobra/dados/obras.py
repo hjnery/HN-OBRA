@@ -10,6 +10,7 @@ Estrutura:
   composicao_hn / composicao_hn_item  composições próprias HN (criadas ou copiadas de uma oficial)
   substituicao_preco                preço de insumo trocado num orçamento, com a fonte (troca em lote)
   fornecedor / preco_mercado / cub  base própria de preços de mercado (ver `hnobra.dados.mercado`)
+  calendario / feriado / tarefa / tarefa_item / dependencia / linha_base   cronograma (ver `hnobra.dados.planejamento`)
 
 O orçamento meta é outro `orcamento` da mesma obra (tipo "meta"), sem BDI; cada linha aponta a linha de venda
 de que nasceu em `item_eap.venda_id`. Composições HN e trocas de preço ficam em `hnobra.dados.precos`.
@@ -73,6 +74,21 @@ CREATE TABLE IF NOT EXISTS preco_mercado ({_P}, insumo INTEGER, descricao TEXT N
     preco TEXT NOT NULL, fonte_tipo TEXT NOT NULL, fornecedor_id TEXT REFERENCES fornecedor(id), fornecedor TEXT,
     cidade TEXT, data TEXT NOT NULL, documento TEXT, link TEXT, obra_id TEXT REFERENCES obra(id));
 CREATE TABLE IF NOT EXISTS cub ({_P}, uf TEXT NOT NULL, mes TEXT NOT NULL, projeto TEXT NOT NULL, valor TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS calendario ({_P}, obra_id TEXT NOT NULL UNIQUE REFERENCES obra(id), inicio TEXT NOT NULL,
+    jornada TEXT NOT NULL, chuva_meses TEXT NOT NULL, chuva_fator TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS feriado ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), data TEXT NOT NULL, nome TEXT NOT NULL,
+    trabalha INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS tarefa ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), pai_id TEXT, ordem INTEGER NOT NULL,
+    tipo TEXT NOT NULL, nome TEXT NOT NULL, duracao INTEGER NOT NULL, equipe INTEGER NOT NULL DEFAULT 1, horas TEXT,
+    memoria TEXT, externa INTEGER NOT NULL DEFAULT 0, curva TEXT NOT NULL DEFAULT 'linear', nao_antes TEXT, limite TEXT,
+    local_id TEXT);
+CREATE TABLE IF NOT EXISTS tarefa_item ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), tarefa_id TEXT NOT NULL,
+    item_eap_id TEXT NOT NULL, fracao TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS dependencia ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), predecessora_id TEXT NOT NULL,
+    sucessora_id TEXT NOT NULL, tipo TEXT NOT NULL, defasagem INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS linha_base ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), nome TEXT NOT NULL, data TEXT NOT NULL,
+    copia TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_tarefa_obra ON tarefa (obra_id);
 CREATE INDEX IF NOT EXISTS ix_pm_insumo ON preco_mercado (insumo);
 CREATE INDEX IF NOT EXISTS ix_eap_orc ON item_eap (orcamento_id);
 CREATE INDEX IF NOT EXISTS ix_hist_orc ON historico_alteracao (orcamento_id);

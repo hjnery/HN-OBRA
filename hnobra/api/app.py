@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from hnobra import config
 from hnobra.api import obras as rotas_obras
+from hnobra.api import planejamento as rotas_planejamento
 from hnobra.dados import bases
 from hnobra.dados.banco import BANCOS, abrir
 from hnobra.importadores import download, sicro
@@ -189,6 +190,7 @@ def criar_app(pasta_dados: Path | None = None, pasta_interface: Path | None = No
         return aberta
 
     rotas_obras.registrar(app, pasta_dados)
+    rotas_planejamento.registrar(app, pasta_dados)
 
     if (pasta_interface / "index.html").exists():
         app.mount("/", StaticFiles(directory=pasta_interface, html=True), name="interface")

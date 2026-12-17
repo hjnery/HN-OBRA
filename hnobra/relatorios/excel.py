@@ -503,3 +503,78 @@ def conferencia(orcamento: dict, obra: dict, dados: dict) -> bytes:
         ws.cell(r, 8, rotulos[l["situacao"]])
         ws.cell(r, 9, l["motivo"]).alignment = Alignment(wrap_text=True, vertical="top")
     return _salvar(wb)
+
+
+def _data(iso: str | None):
+    from datetime import date
+    return date.fromisoformat(iso) if iso else None
+
+
+def cronograma(orcamento: dict, obra: dict, plano: dict, fisico: dict) -> bytes:
+    """Cronograma (datas, folgas, predecessoras) e físico-financeiro de venda e de meta, com totais em fórmula."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Cronograma"
+    topo = _cabecalho(ws, "Cronograma da obra — caminho crítico", orcamento, obra)
+    prazo = plano["prazo"]
+    if prazo:
+        ws.cell(topo - 1, 1, f"Início {prazo['inicio'][8:]}/{prazo['inicio'][5:7]}/{prazo['inicio'][:4]} · término "
+                             f"{prazo['termino'][8:]}/{prazo['termino'][5:7]}/{prazo['termino'][:4]} · {prazo['dias_uteis']} dias "
+                             f"úteis · {prazo['dias_corridos']} dias corridos. Duração em dias de trabalho; folga em dias úteis.")
+    _titulos(ws, topo, [("Item", 9), ("Tarefa", 60), ("Duração (dias)", 11), ("Início", 12), ("Término", 12),
+                        ("Predecessoras", 18), ("Folga total", 10), ("Crítica", 9), ("Venda (R$)", 16), ("Meta (R$)", 16)])
+    r = topo
+    for t in plano["tarefas"]:
+        r += 1
+        ws.cell(r, 1, t["numero"])
+        ws.cell(r, 2, t["nome"]).alignment = Alignment(wrap_text=True, vertical="top", indent=max(t["nivel"] - 1, 0))
+        ws.cell(r, 3, t["duracao"])
+        for col, campo in ((4, "inicio"), (5, "termino")):
+            ws.cell(r, col, _data(t[campo])).number_format = "DD/MM/YYYY"
+        ws.cell(r, 6, t["predecessoras"])
+        ws.cell(r, 7, t["folga_total"])
+        ws.cell(r, 8, "sim" if t["critica"] else "")
+        _moeda(ws, r, 9, t["valor_venda"])
+        _moeda(ws, r, 10, t["custo_meta"])
+        if t["tipo"] == "resumo":
+            for col in range(1, 11):
+                ws.cell(r, col).font = _NEGRITO
+                ws.cell(r, col).fill = _NIVEL.get(t["nivel"], _NIVEL[3])
+    ws.freeze_panes = ws.cell(topo + 1, 3)
+
+    periodos = fisico["periodos"]
+    n = len(periodos)
+    for visao, titulo, descricao in (("venda", "Físico-financeiro venda", "faturamento previsto ao cliente (preço de venda)"),
+                                     ("meta", "Físico-financeiro meta", "desembolso previsto da HN (custo meta)")):
+        ws = wb.create_sheet(titulo)
+        topo = _cabecalho(ws, f"Cronograma físico-financeiro — {descricao}", orcamento, obra)
+        sem = fisico["nao_programado"]
+        if sem["itens"]:
+            ws.cell(topo - 1, 1, f"Atenção: {sem['itens']} item(ns) do orçamento sem tarefa ficam fora desta planilha.")
+        _titulos(ws, topo, [("Item", 9), ("Etapa", 44)] + [(p["rotulo"], 16) for p in periodos] + [("Total (R$)", 17)])
+        r = primeira = topo + 1
+        ultima_col = get_column_letter(2 + n)
+        for e in fisico["etapas"]:
+            ws.cell(r, 1, e["numero"])
+            ws.cell(r, 2, e["nome"])
+            for i, valor in enumerate(e[visao]):
+                _moeda(ws, r, 3 + i, valor)
+            _moeda(ws, r, 3 + n, f"=SUM(C{r}:{ultima_col}{r})" if n else 0)
+            r += 1
+        ultima = r - 1
+        total, pct, acum, acum_pct = r + 1, r + 2, r + 3, r + 4
+        col_total = get_column_letter(3 + n)
+        for linha, rotulo in ((total, "Total do período"), (pct, "% do período"), (acum, "Acumulado"), (acum_pct, "% acumulado")):
+            ws.cell(linha, 2, rotulo).font = _NEGRITO
+        for i in range(n + 1):
+            letra = get_column_letter(3 + i)
+            _moeda(ws, total, 3 + i, f"=SUM({letra}{primeira}:{letra}{ultima})" if ultima >= primeira else 0)
+            ws.cell(total, 3 + i).font = _NEGRITO
+            if i < n:
+                ws[f"{letra}{pct}"] = f'=IF(${col_total}${total}=0,"",{letra}{total}/${col_total}${total})'
+                ws[f"{letra}{pct}"].number_format = _PCT
+                _moeda(ws, acum, 3 + i, f"=SUM($C{total}:{letra}{total})")
+                ws[f"{letra}{acum_pct}"] = f'=IF(${col_total}${total}=0,"",{letra}{acum}/${col_total}${total})'
+                ws[f"{letra}{acum_pct}"].number_format = _PCT
+        ws.freeze_panes = ws.cell(topo + 1, 3)
+    return _salvar(wb)
