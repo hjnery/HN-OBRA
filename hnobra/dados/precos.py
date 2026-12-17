@@ -315,7 +315,8 @@ def exigir_justificativa(con: sqlite3.Connection, orc: dict, hn: dict) -> None:
 def _referencia_padrao(con_bases: sqlite3.Connection) -> Arvore:
     """Referência mais recente importada, para dar preço a uma composição HN fora de um orçamento."""
     linha = con_bases.execute("""SELECT p.base, r.uf, r.regime, p.mes FROM referencia r JOIN pacote p ON p.id=r.pacote_id
-                                 WHERE r.excluido_em IS NULL ORDER BY p.mes DESC, r.regime DESC, r.uf LIMIT 1""").fetchone()
+                                 WHERE r.excluido_em IS NULL
+                                 ORDER BY p.mes DESC, CASE r.regime WHEN 'SD' THEN 0 WHEN 'CD' THEN 1 ELSE 2 END, r.uf LIMIT 1""").fetchone()
     if not linha:
         raise obras.Invalido("importe uma base de preços antes de criar composições")
     return Arvore(con_bases, *linha)

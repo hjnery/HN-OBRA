@@ -221,3 +221,73 @@ kbd { font: 600 11px var(--mono); padding: 1px 5px; border: 1px solid var(--linh
 .lancado input { padding: 10px 12px; font-size: 18px; border: 2px solid var(--acento); border-radius: 8px; outline: 0; width: 200px; text-align: right; background: #fff; }
 .lancado .acoes { align-items: center; flex-wrap: wrap; }
 .vazio-grande p { max-width: 520px; }
+
+/* ---------- Fase 3: meta, mercado, composições HN ---------- */
+.positivo { color: var(--ok); } .negativo { color: var(--erro); }
+.rodape-totais b.positivo { color: #7ee2a0; } .rodape-totais b.negativo { color: #ff9aa2; }
+.rodape-totais .separado { padding-left: 28px; border-left: 1px solid #323c39; }
+.chip.licitacao { background: #fdf3e1; color: #8a5a0b; border-color: #f0d9a8; cursor: help; }
+.chip.uso { background: var(--acento); color: #fff; font-size: 11px; margin-right: 4px; }
+.ponto-novo { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--acento); margin-left: 6px; vertical-align: 2px; }
+.seletor-orc { display: flex; align-items: center; gap: 10px; padding: 14px 24px 0; font-size: 13px; }
+.seletor-orc.sem-margem { padding: 0; } .seletor-orc .normal { margin-left: 0; }
+.cartao.intro { max-width: 760px; } .cartao.intro p { margin: 0 0 10px; }
+.lista-simples { margin: 0 0 14px; padding-left: 20px; color: var(--texto-2); } .lista-simples li { margin: 3px 0; }
+.tag.troca { background: #fdf3e1; color: #8a5a0b; margin-left: 4px; }
+.planilha .c-margem { width: 84px; } .planilha td.c-margem { font-weight: 600; color: var(--ok); } .planilha td.c-margem.negativo { color: var(--erro); }
+.orc > .faixa.info { font-size: 13px; padding: 7px 14px; }
+.link { border: 0; background: none; color: var(--acento); cursor: pointer; padding: 0; margin-left: 10px; text-decoration: underline; font: inherit; }
+td.clicavel { cursor: pointer; } td.clicavel svg { vertical-align: -2px; color: var(--mudo); }
+
+/* painel largo: editor de composição HN */
+.painel-lateral.largo { width: min(920px, 96vw); z-index: 20; padding-bottom: 0; }
+.secao { display: flex; align-items: center; gap: 10px; } .secao .direita { margin-left: auto; text-transform: none; letter-spacing: 0; }
+.form.caixa { background: var(--fundo); border: 1px solid var(--linha); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+.form-linha > label { flex: 0 0 auto; } .form-linha > label.cresce, .form-linha > .cresce { flex: 1 1 auto; min-width: 0; }
+.form-linha > label .curto { width: 110px; } .form label .segmentado { display: flex; width: max-content; margin-top: 2px; } .form label .segmentado button { padding: 7px 12px; }
+.editor-hn .c-coef { width: 120px; } .editor-hn .c-preco { width: 120px; } .editor-hn .c-total { width: 100px; } .editor-hn .c-acao { width: 34px; }
+.editor-hn td { vertical-align: top; } .editor-hn .celula-num { width: 100px; }
+.editor-hn .livre { display: grid; gap: 6px; } .editor-hn .livre input, .editor-hn .livre select { padding: 5px 8px; border: 1px solid var(--linha-2); border-radius: 6px; background: #fffdf2; font-size: 13px; width: 100%; }
+.editor-hn .livre .form-linha { align-items: center; gap: 6px; } .editor-hn .livre .mini { flex: 0 0 60px; width: 60px; } .editor-hn .livre select { flex: 0 0 130px; width: 130px; }
+.editor-hn tfoot td { border-top: 2px solid var(--linha-2); padding-top: 10px; } .total-hn { font-size: 16px; color: var(--acento); }
+.incluir-hn { margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--linha-2); border-radius: 10px; } .incluir-hn .filtros { margin-bottom: 8px; }
+.incluir-hn .barra-busca input { padding: 8px 0; font-size: 14px; }
+.acoes.fixas { position: sticky; bottom: 0; background: var(--painel); padding: 12px 0 16px; margin-top: 16px; border-top: 1px solid var(--linha); }
+.acoes.centro { justify-content: center; margin-top: 12px; flex-wrap: wrap; }
+
+/* mercado */
+.mercado { max-width: none; }
+.barra-mercado { display: flex; align-items: center; gap: 18px; margin-bottom: 14px; flex-wrap: wrap; }
+.indicadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.indicadores > div { background: var(--painel); border: 1px solid var(--linha); border-top: 3px solid var(--acento); border-radius: 10px; padding: 10px 14px; display: grid; gap: 1px; }
+.indicadores span { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--mudo); } .indicadores b { font-size: 19px; font-weight: 600; } .indicadores small { font-size: 12px; }
+.barra-ferramentas.solta { padding: 0 0 10px; border: 0; background: none; gap: 10px; }
+.barra-busca.curta { padding: 0 10px; background: var(--painel); } .barra-busca.curta input { padding: 6px 0; font-size: 13px; width: 190px; flex: none; }
+.barra-busca.direita { margin-left: auto; }
+.tabela-mercado { background: var(--painel); border: 1px solid var(--linha); border-radius: 10px; }
+.tabela-mercado .c-check { width: 30px; text-align: center; } .tabela-mercado input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--acento); cursor: pointer; }
+.tabela-mercado input[type=checkbox]:disabled { cursor: not-allowed; opacity: .35; }
+.tabela-mercado tr.em-uso td { background: #f3faf8; } .tabela-mercado .riscado { text-decoration: line-through; color: var(--mudo); }
+.tabela-mercado .direita-acoes { text-align: right; } .tabela-mercado .tag-texto { margin-right: 4px; }
+.detalhe-fontes > td { background: var(--fundo); padding: 8px 14px 12px 60px !important; } .detalhe-fontes .tabela td { border-bottom-color: var(--linha-2); }
+.legenda { margin-top: 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.previa-totais { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px; }
+.previa-totais div { background: var(--fundo); border-radius: 8px; padding: 8px 12px; display: grid; } .previa-totais span { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--mudo); } .previa-totais b { font-size: 16px; }
+.abas.soltas { padding: 0; margin-bottom: 16px; } .abas.soltas button { display: inline-flex; align-items: center; gap: 6px; padding: 9px 12px; }
+.grade-mercado { display: grid; grid-template-columns: minmax(300px, 360px) 1fr; gap: 16px; align-items: start; } .grade-mercado > .cartao { margin-top: 0; min-width: 0; }
+@media (max-width: 1100px) { .grade-mercado { grid-template-columns: 1fr; } }
+.alvo-preco { background: var(--acento-suave); border-radius: 8px; padding: 8px 12px; margin-bottom: 4px; }
+.form-preco .tabela-rolagem.baixa { max-height: 220px; border: 1px solid var(--linha); border-radius: 8px; }
+.form-preco .barra-busca input { border: 0; box-shadow: none; padding: 8px 0; }
+
+/* relatórios */
+.relatorio { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--linha); } .relatorio:last-child { border-bottom: 0; }
+.relatorio > span:first-child { flex: 1; } .relatorio .pares { display: flex; gap: 6px; } .relatorio.inativo > span:first-child { color: var(--mudo); }
+.resumo-conf { display: flex; gap: 6px; }
+.form-preco .form-linha { flex-wrap: wrap; } .alvo-preco { overflow-wrap: anywhere; }
+.tabela-mercado td, .tabela-mercado th { padding-left: 7px; padding-right: 7px; } .tabela-mercado td:nth-child(4) { min-width: 200px; }
+.mercado > .tabela-mercado, .mercado > table.tabela { display: table; }
+.form-preco .form-linha { align-items: flex-end; }
+.planilha td.c-cod { white-space: nowrap; } .planilha.meta .c-cod, .planilha .c-cod { width: 86px; }
+.painel-lateral.largo > .faixa.info { margin-top: 12px; font-size: 13px; }
+.tabela td.mono { white-space: nowrap; }

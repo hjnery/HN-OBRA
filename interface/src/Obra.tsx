@@ -1,41 +1,65 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft } from "lucide-react";
-import { brl, estabilizar, mesBR, MODOS, obrasApi, pct, REGIMES, type Obra, type Orcamento } from "./api";
+import { ChevronLeft, Target } from "lucide-react";
+import { brl, estabilizar, mesBR, MODOS, obrasApi, pct, REGIMES, type Margem, type Obra, type Orcamento } from "./api";
 import Estado from "./Estado";
 import Bdi from "./obra/Bdi";
 import Dados from "./obra/Dados";
+import Mercado from "./obra/Mercado";
 import OrcamentoGrade from "./obra/Orcamento";
 import Relatorios from "./obra/Relatorios";
 import Revisoes from "./obra/Revisoes";
 
 export const ABAS: { id: string; rotulo: string; fase?: string }[] = [
-  { id: "orcamento", rotulo: "Orçamento de venda" }, { id: "dados", rotulo: "Dados da obra" },
-  { id: "meta", rotulo: "Orçamento meta", fase: "Fase 3" }, { id: "mercado", rotulo: "Mercado", fase: "Fase 3" },
-  { id: "bdi", rotulo: "BDI e encargos" }, { id: "planejamento", rotulo: "Planejamento", fase: "Fase 5" },
-  { id: "fisico", rotulo: "Físico-financeiro", fase: "Fase 5" }, { id: "suprimentos", rotulo: "Suprimentos", fase: "Fase 6" },
-  { id: "revisoes", rotulo: "Revisões" }, { id: "relatorios", rotulo: "Relatórios" },
+  { id: "orcamento", rotulo: "Orçamento de venda" }, { id: "meta", rotulo: "Orçamento meta" }, { id: "mercado", rotulo: "Mercado" },
+  { id: "bdi", rotulo: "BDI e encargos" }, { id: "revisoes", rotulo: "Revisões" }, { id: "relatorios", rotulo: "Relatórios" },
+  { id: "dados", rotulo: "Dados da obra" },
+  { id: "planejamento", rotulo: "Planejamento", fase: "Fase 5" }, { id: "fisico", rotulo: "Físico-financeiro", fase: "Fase 5" },
+  { id: "suprimentos", rotulo: "Suprimentos", fase: "Fase 6" },
 ];
 
 export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir: (destino: string) => void }) {
   const [obra, setObra] = useState<Obra | null>(null);
   const [orc, definirOrc] = useState<Orcamento | null>(null);
+  const [meta, definirMeta] = useState<Orcamento | null>(null);
+  const [margem, setMargem] = useState<Margem | null>(null);
+  const [qual, setQual] = useState<"venda" | "meta">("venda"); // orçamento mostrado em Revisões e Relatórios
   const setOrc = useCallback((o: Orcamento | null) => definirOrc((antes) => (o ? estabilizar(antes, o) : null)), []);
+  const setMeta = useCallback((o: Orcamento | null) => definirMeta((antes) => (o ? estabilizar(antes, o) : null)), []);
   const [erro, setErro] = useState<string | null>(null);
+  const [criando, setCriando] = useState(false);
 
   const carregar = useCallback(async () => {
     try {
       const o = await obrasApi.obter(id);
       setObra(o);
-      const venda = o.orcamentos.find((x) => x.tipo === "venda");
+      const venda = o.orcamentos.find((x) => x.tipo === "venda"), m = o.orcamentos.find((x) => x.tipo === "meta");
       if (venda) setOrc(await obrasApi.orcamento(venda.id));
+      setMeta(m ? await obrasApi.orcamento(m.id) : null);
     } catch (e) { setErro((e as Error).message); }
-  }, [id]);
-  useEffect(() => { setObra(null); setOrc(null); carregar(); }, [carregar]);
+  }, [id, setOrc, setMeta]);
+  useEffect(() => { setObra(null); setOrc(null); setMeta(null); setMargem(null); carregar(); }, [carregar, setOrc, setMeta]);
+  // a margem acompanha qualquer mudança na venda ou no meta
+  useEffect(() => { if (meta && orc) obrasApi.margem(id).then(setMargem).catch(() => setMargem(null)); else setMargem(null); }, [id, orc, meta]);
+
+  async function criarMeta() {
+    setCriando(true);
+    try { await obrasApi.criarMeta(id); await carregar(); } catch (e) { setErro((e as Error).message); } finally { setCriando(false); }
+  }
 
   if (erro) return <div className="pagina"><div className="faixa erro">{erro}</div><button className="btn" onClick={() => ir("obras")}>Voltar para Obras</button></div>;
   if (!obra || !orc) return <div className="pagina mudo">Abrindo a obra…</div>;
   const t = orc.totais;
   const area = obra.area ? Number(obra.area) : 0;
+  const escolhido = qual === "meta" && meta ? meta : orc;
+  const seletor = meta && (
+    <div className="seletor-orc">
+      <span className="mudo">Orçamento:</span>
+      <span className="segmentado normal">
+        <button className={escolhido === orc ? "ativo" : ""} onClick={() => setQual("venda")}>Venda</button>
+        <button className={escolhido === meta ? "ativo" : ""} onClick={() => setQual("meta")}>Meta</button>
+      </span>
+    </div>
+  );
 
   return (
     <div className="obra">
@@ -44,18 +68,19 @@ export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir:
         <div className="obra-titulo">
           <h1>{obra.nome}</h1>
           <div className="obra-meta">
-            <span className="chip">{MODOS[obra.modo]}</span>
+            <span className={`chip ${obra.modo === "licitacao" ? "licitacao" : ""}`} title={obra.modo === "licitacao" ? "Preço de referência pela base oficial (art. 23, § 2º, Lei 14.133/2021)" : undefined}>{MODOS[obra.modo]}</span>
             <span className="mono">{orc.base} {mesBR(orc.mes)} · {orc.uf} · {REGIMES[orc.regime]}</span>
             {orc.revisao && <span className="mono forte">{orc.revisao}</span>}
             {orc.pendente_revisao
-              ? <button className="estado atencao clicavel" title="Ir para Revisões e emitir" onClick={() => ir(`obra/${id}/revisoes`)}>{orc.revisao ? "alterações não emitidas" : "revisão ainda não emitida"}</button>
+              ? <button className="estado atencao clicavel" title="Ir para Revisões e emitir" onClick={() => { setQual("venda"); ir(`obra/${id}/revisoes`); }}>{orc.revisao ? "alterações não emitidas" : "revisão ainda não emitida"}</button>
               : orc.revisao && <Estado tipo="ok">emitida</Estado>}
           </div>
         </div>
       </header>
       <nav className="abas">
         {ABAS.filter((a) => !a.fase).map((a) => (
-          <button key={a.id} className={aba === a.id ? "ativo" : ""} onClick={() => ir(`obra/${id}/${a.id}`)}>{a.rotulo}</button>
+          <button key={a.id} className={aba === a.id ? "ativo" : ""} onClick={() => ir(`obra/${id}/${a.id}`)}>
+            {a.rotulo}{a.id === "meta" && !meta && <span className="ponto-novo" title="Ainda não criado" />}</button>
         ))}
         <span className="abas-futuras" title={ABAS.filter((a) => a.fase).map((a) => `${a.rotulo} (${a.fase})`).join(" · ")}>
           + {ABAS.filter((a) => a.fase).length} abas nas próximas fases</span>
@@ -63,16 +88,39 @@ export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir:
       <div className="obra-corpo">
         {aba === "dados" && <Dados obra={obra} setObra={setObra} recarregar={carregar} sair={() => ir("obras")} />}
         {aba === "orcamento" && <OrcamentoGrade orc={orc} setOrc={setOrc} obra={obra} />}
+        {aba === "meta" && (meta
+          ? <OrcamentoGrade orc={meta} setOrc={setMeta} obra={obra} margem={margem} />
+          : (
+            <div className="pagina-aba">
+              <section className="cartao intro">
+                <div className="cartao-titulo"><Target size={16} /> Orçamento meta: o custo que a HN pretende gastar de fato</div>
+                <p>O orçamento de venda é o preço para o cliente (base oficial + BDI). O <b>meta</b> nasce como cópia dele, sem BDI, e recebe os ajustes da HN:
+                  preço de mercado dos insumos, perdas e produtividades próprias, quantidades de compra. É o meta que vai comandar compras, cronograma e controle.</p>
+                <ul className="lista-simples">
+                  <li>Mexer no meta <b>nunca altera</b> o orçamento de venda.</li>
+                  <li>A margem (venda − meta) aparece por item, por etapa e no rodapé.</li>
+                  <li>Crie quando a venda estiver razoavelmente fechada: itens lançados na venda depois disso precisam ser lançados também no meta.</li>
+                </ul>
+                <div className="acoes">
+                  <button className="btn primario" disabled={criando || orc.linhas.length === 0} onClick={criarMeta}>{criando ? "Criando…" : "Criar orçamento meta a partir da venda"}</button>
+                  {orc.linhas.length === 0 && <span className="mudo pequeno">Lance primeiro os itens do orçamento de venda.</span>}
+                </div>
+              </section>
+            </div>
+          ))}
+        {aba === "mercado" && <Mercado obra={obra} venda={orc} meta={meta} setVenda={setOrc} setMeta={setMeta} />}
         {aba === "bdi" && <Bdi orc={orc} setOrc={setOrc} obra={obra} />}
-        {aba === "revisoes" && <Revisoes orc={orc} setOrc={setOrc} />}
-        {aba === "relatorios" && <Relatorios orc={orc} />}
+        {aba === "revisoes" && <>{seletor}<Revisoes key={escolhido.id} orc={escolhido} setOrc={escolhido === orc ? setOrc : setMeta} /></>}
+        {aba === "relatorios" && <>{seletor}<Relatorios key={escolhido.id} orc={escolhido} temMeta={!!meta} /></>}
       </div>
       <footer className="rodape-totais">
         <div><span>Custo direto</span><b className="mono">{brl(t.custo_total)}</b></div>
         <div><span>BDI ({pct(orc.bdi.geral.bdi)})</span><b className="mono">{brl(t.valor_bdi)}</b></div>
-        <div><span>Mão de obra</span><b className="mono">{brl(t.preco_total_mao_obra)}</b></div>
-        <div><span>Material e equip.</span><b className="mono">{brl(t.preco_total_material)}</b></div>
-        {area > 0 && <div><span>Por m²</span><b className="mono">{brl(String(Number(t.preco_total) / area))}</b></div>}
+        {!margem && <div><span>Mão de obra</span><b className="mono">{brl(t.preco_total_mao_obra)}</b></div>}
+        {!margem && <div><span>Material e equip.</span><b className="mono">{brl(t.preco_total_material)}</b></div>}
+        {area > 0 && <div><span>Venda por m²</span><b className="mono">{brl(String(Number(t.preco_total) / area))}</b></div>}
+        {margem && <div className="separado"><span>Custo meta</span><b className="mono">{brl(margem.meta)}</b></div>}
+        {margem && <div><span>Margem ({pct(margem.margem_pct)})</span><b className={`mono ${Number(margem.margem) < 0 ? "negativo" : "positivo"}`}>{Number(margem.margem) < 0 ? "■ " : "● "}{brl(margem.margem)}</b></div>}
         <div className="principal"><span>Preço de venda</span><b className="mono">R$ {brl(t.preco_total)}</b></div>
       </footer>
     </div>

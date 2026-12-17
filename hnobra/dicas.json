@@ -136,6 +136,86 @@
       "tela": "obra-dados",
       "titulo": "Área construída",
       "texto": "Informe a área para o rodapé mostrar o preço por m². Compare com o CUB do Sinduscon-PI para checar a ordem de grandeza."
+    },
+    {
+      "tela": "obra-meta",
+      "titulo": "O meta é o orçamento da HN, não o do cliente",
+      "texto": "Ele nasce igual à venda, sem BDI, e recebe o que a HN realmente vai gastar: preço de mercado, perdas e produtividades próprias. Mexer aqui nunca altera a venda."
+    },
+    {
+      "tela": "obra-meta",
+      "titulo": "Leia a coluna Margem de cima para baixo",
+      "texto": "Margem = venda − meta, em % da venda. Etapa com margem bem abaixo da média pede revisão de quantidade ou de preço antes de fechar o contrato; quadrado vermelho é item em que a HN gasta mais do que cobra."
+    },
+    {
+      "tela": "obra-meta",
+      "titulo": "Personalizar em vez de digitar preço",
+      "texto": "Para ajustar perda ou produtividade, abra o item e use Personalizar: o programa copia a composição oficial para uma composição HN e guarda o que mudou e por quê."
+    },
+    {
+      "tela": "obra-meta",
+      "titulo": "Item novo na venda? Lance também no meta",
+      "texto": "Depois de criado, o meta é independente. A faixa no topo avisa quando há item da venda sem correspondente no meta."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "Comece pela faixa A",
+      "texto": "Use o filtro Faixa A: são os poucos insumos que fazem cerca de 80% do custo. Três cotações de cada um deles valem mais do que cotar a obra inteira."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "O que cada cor significa",
+      "texto": "Verde círculo: mercado até 10% do oficial. Amarelo triângulo: até 25%. Vermelho quadrado: acima disso, vale conferir unidade, marca e frete antes de acreditar na diferença."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "Quando o preço pode entrar no orçamento",
+      "texto": "Com uma nota fiscal ou três cotações do mesmo insumo. Pesquisa web só indica a ordem de grandeza. Preço com mais de 6 meses aparece como desatualizado: peça cotação nova."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "Sempre veja a prévia",
+      "texto": "Usar mercado nos selecionados mostra o custo antes e depois e os serviços afetados. Só grava quando você confirma, e a fonte de cada preço fica registrada."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "Licitação: mercado só informa",
+      "texto": "No orçamento de venda de obra pública o preço de referência é o da base oficial (art. 23, § 2º, da Lei 14.133/2021). Use o mercado no orçamento meta, para saber a margem real."
+    },
+    {
+      "tela": "mercado",
+      "titulo": "A base própria vale mais que qualquer tabela",
+      "texto": "Cada nota fiscal e cotação registrada aqui passa a comparar automaticamente com o oficial em todas as obras. Registre no dia em que receber."
+    },
+    {
+      "tela": "mercado",
+      "titulo": "Ligue o preço ao insumo da base",
+      "texto": "Procure o insumo pelo código ou nome ao registrar: assim a unidade fica igual à do SINAPI e a comparação é direta. Confira se o preço é pela mesma unidade (milheiro × unidade, saco × kg)."
+    },
+    {
+      "tela": "mercado",
+      "titulo": "CUB é só ordem de grandeza",
+      "texto": "O CUB não inclui fundação, elevador, projetos nem BDI. Custo por m² muito abaixo do CUB costuma ser item esquecido; muito acima, padrão alto ou quantidade exagerada."
+    },
+    {
+      "tela": "composicoes",
+      "titulo": "Toda composição própria tem motivo",
+      "texto": "Escreva o que mudou e de onde veio o número (obra, medição, fornecedor). É isso que sustenta a composição numa auditoria ou numa discussão com o cliente."
+    },
+    {
+      "tela": "composicoes",
+      "titulo": "Alterar aqui recalcula as obras",
+      "texto": "Ao salvar, os orçamentos que usam a composição são recalculados e ficam com revisão pendente. Revisões já emitidas continuam como foram emitidas."
+    },
+    {
+      "tela": "obra-relatorios",
+      "titulo": "Conferência antes de entregar",
+      "texto": "A conferência prova que cada custo unitário bate com a base. O que difere precisa de motivo: composição própria ou preço trocado com fonte. Em licitação, entregue junto com o orçamento."
+    },
+    {
+      "tela": "obra-relatorios",
+      "titulo": "PDF para o cliente, Excel para trabalhar",
+      "texto": "O PDF sai no padrão HN com responsável técnico, data-base e revisão. Emita a revisão antes de gerar, para o documento sair com o número certo."
     }
   ]
 }

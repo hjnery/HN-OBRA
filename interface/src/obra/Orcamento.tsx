@@ -1,13 +1,19 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Copy, FolderPlus, GripVertical, Keyboard, PanelRight, Plus, Search, Trash2, Undo2, X } from "lucide-react";
-import { api, brl, mesBR, obrasApi, pct, qtd, REGIMES, type Achado, type ItemAnalitico, type Linha, type Obra, type Orcamento } from "../api";
+import { ArrowDown, ArrowUp, Check, Copy, FolderPlus, GripVertical, Keyboard, PanelRight, Pencil, Plus, Search, Trash2, Undo2, Wrench, X } from "lucide-react";
+import { api, brl, hnApi, mesBR, obrasApi, pct, qtd, REGIMES, truncar2, type Achado, type ItemAnalitico, type Linha, type LinhaMargem, type Margem, type Obra, type Orcamento, type ResumoHN } from "../api";
+import EditorHN from "../EditorHN";
 
 type Campo = "quantidade" | "descricao" | "multiplicador";
 type Acao = "selecionar" | "editar" | "confirmar" | "cancelar" | "detalhe" | "soltar";
-type Painel = { tipo: "adicionar" } | { tipo: "detalhe"; id: string } | null;
+type Painel = { tipo: "adicionar" } | { tipo: "detalhe"; id: string } | { tipo: "hn"; id: string | null } | null;
+type Lancavel = { tipo: "COMPOSICAO" | "INSUMO"; codigo: number } | { tipo: "HN"; composicao_hn_id: string };
 type Edicao = { id: string; campo: Campo; inicial?: string } | null;
 
-export default function OrcamentoGrade({ orc, setOrc, obra }: { orc: Orcamento; setOrc: (o: Orcamento) => void; obra: Obra }) {
+/** Planilha do orçamento. Com `margem` (orçamento meta) troca BDI e preço pelas colunas de venda e margem. */
+export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orcamento; setOrc: (o: Orcamento) => void; obra: Obra; margem?: Margem | null }) {
+  const meta = orc.tipo === "meta";
+  const margens = useMemo(() => new Map((margem?.linhas ?? []).filter((l) => l.meta_id).map((l) => [l.meta_id!, l])), [margem]);
+  const soVenda = useMemo(() => (margem?.linhas ?? []).filter((l) => l.situacao === "so_venda" && l.tipo === "item"), [margem]);
   const [sel, setSel] = useState<string | null>(null);
   const [editando, setEditando] = useState<Edicao>(null);
   const [painel, setPainel] = useState<Painel>(null);
@@ -62,11 +68,11 @@ export default function OrcamentoGrade({ orc, setOrc, obra }: { orc: Orcamento; 
     });
   }
 
-  async function adicionar(a: Achado, tipo: "COMPOSICAO" | "INSUMO"): Promise<Linha | null> {
+  async function adicionar(origem: Lancavel): Promise<Linha | null> {
     const d = destino();
     if (!d) { setErro("Crie uma etapa antes de lançar itens."); return null; }
     let nova: Linha | null = null;
-    await executar(obrasApi.inserir(orc.id, { tipo: "item", ...d, origem: { tipo, codigo: a.codigo } }), (o) => {
+    await executar(obrasApi.inserir(orc.id, { tipo: "item", ...d, origem }), (o) => {
       setSel(o.novo_id!); nova = o.linhas.find((l) => l.id === o.novo_id) ?? null;
     });
     return nova;
@@ -189,18 +195,28 @@ export default function OrcamentoGrade({ orc, setOrc, obra }: { orc: Orcamento; 
         </div>
       )}
       {erro && <div className="faixa erro">{erro}<button className="fechar" onClick={() => setErro(null)}><X size={14} /></button></div>}
+      {meta && soVenda.length > 0 && (
+        <div className="faixa info" title={soVenda.map((l) => `${l.numero} ${l.descricao}`).join("\n")}>
+          {soVenda.length === 1 ? "1 item da venda não está no meta" : `${soVenda.length} itens da venda não estão no meta`} ({soVenda.slice(0, 3).map((l) => l.numero).join(", ")}{soVenda.length > 3 ? "…" : ""}):
+          a margem deles conta como 100%. Lance-os aqui se a HN vai executar.
+        </div>
+      )}
 
       <div className="grade" ref={grade} tabIndex={0} onKeyDown={teclado}>
         <table className="tabela planilha">
           <thead><tr>
             <th className="c-pega" /><th className="c-item">Item</th><th className="c-cod">Código</th><th>Descrição</th><th className="c-un">Un.</th>
-            <th className="num c-qtd">Quantidade</th><th className="num c-val">Custo unit.</th><th className="num c-bdi">BDI</th>
-            <th className="num c-val">Preço unit.</th><th className="num c-tot">Total (R$)</th><th className="num c-peso" title="Peso no preço total da obra">%</th><th className="c-acao" />
+            <th className="num c-qtd">Quantidade</th><th className="num c-val">Custo unit.</th>
+            {meta
+              ? <><th className="num c-tot">Custo meta</th><th className="num c-tot" title="Preço de venda da linha correspondente no orçamento de venda">Venda</th><th className="num c-margem" title="Margem = venda − meta, em % da venda">Margem</th></>
+              : <><th className="num c-bdi">BDI</th><th className="num c-val">Preço unit.</th><th className="num c-tot">Total (R$)</th></>}
+            <th className="num c-peso" title={meta ? "Peso no custo total da obra" : "Peso no preço total da obra"}>%</th><th className="c-acao" />
           </tr></thead>
           <tbody>
             {orc.linhas.map((l) => (
               <LinhaGrade key={l.id} l={l} sel={sel === l.id} campo={editando?.id === l.id ? editando.campo : null}
-                inicial={editando?.id === l.id ? editando.inicial : undefined} peso={pesos.get(l.id) ?? ""} despachar={despachar} aoArrastar={aoArrastar} />
+                inicial={editando?.id === l.id ? editando.inicial : undefined} peso={pesos.get(l.id) ?? ""} despachar={despachar} aoArrastar={aoArrastar}
+                meta={meta} margem={margens.get(l.id)} />
             ))}
           </tbody>
         </table>
@@ -222,18 +238,24 @@ export default function OrcamentoGrade({ orc, setOrc, obra }: { orc: Orcamento; 
 
       {painel?.tipo === "adicionar" && (
         <Adicionar orc={orc} onde={selecionada ? `${selecionada.tipo === "grupo" ? "dentro de" : "abaixo de"} ${selecionada.numero} ${selecionada.descricao.length > 48 ? `${selecionada.descricao.slice(0, 48)}…` : selecionada.descricao}` : "na última etapa"}
-          adicionar={adicionar} quantidade={(id, q) => executar(obrasApi.editar(id, { quantidade: q }))} fechar={() => { setPainel(null); grade.current?.focus(); }} />
+          adicionar={adicionar} quantidade={(id, q) => executar(obrasApi.editar(id, { quantidade: q }))} fechar={() => { setPainel(null); grade.current?.focus(); }}
+          novaHN={() => setPainel({ tipo: "hn", id: null })} />
       )}
       {painel?.tipo === "detalhe" && porId.get(painel.id) && (
-        <Detalhe l={porId.get(painel.id)!} obra={obra} orc={orc} salvar={(dados) => executar(obrasApi.editar(painel.id, dados))} fechar={() => setPainel(null)} />
+        <Detalhe l={porId.get(painel.id)!} obra={obra} orc={orc} salvar={(dados) => executar(obrasApi.editar(painel.id, dados))} fechar={() => setPainel(null)}
+          setOrc={setOrc} editarHN={(id) => setPainel({ tipo: "hn", id })} />
+      )}
+      {painel?.tipo === "hn" && (
+        <EditorHN id={painel.id} orc={orc} licitacao={obra.modo === "licitacao"} fechar={() => setPainel(null)}
+          salvo={() => obrasApi.orcamento(orc.id).then(setOrc)} />
       )}
     </div>
   );
 }
 
-const LinhaGrade = memo(function LinhaGrade({ l, sel, campo, inicial, peso, despachar, aoArrastar }: {
+const LinhaGrade = memo(function LinhaGrade({ l, sel, campo, inicial, peso, despachar, aoArrastar, meta, margem }: {
   l: Linha; sel: boolean; campo: Campo | null; inicial?: string; peso: string;
-  despachar: (acao: Acao, id: string, valor?: string, campo?: Campo) => void; aoArrastar: (id: string) => void;
+  despachar: (acao: Acao, id: string, valor?: string, campo?: Campo) => void; aoArrastar: (id: string) => void; meta: boolean; margem?: LinhaMargem;
 }) {
   const grupo = l.tipo === "grupo";
   const zerado = !grupo && Number(l.quantidade) === 0;
@@ -253,7 +275,7 @@ const LinhaGrade = memo(function LinhaGrade({ l, sel, campo, inicial, peso, desp
       onDrop={(e) => { e.preventDefault(); despachar("soltar", l.id); }}>
       <td className="c-pega" title="Arraste para mover"><GripVertical size={12} /></td>
       <td className="mono c-item">{l.numero}</td>
-      <td className="mono c-cod">{l.origem ? <span title={`${l.origem.base} ${mesBR(l.origem.mes)} ${l.origem.uf} · ${REGIMES[l.origem.regime]}`}>{l.origem.codigo}{l.origem.tipo === "INSUMO" && <span className="tag ins" title="Insumo lançado direto">I</span>}</span> : ""}</td>
+      <td className="mono c-cod">{l.origem ? <span title={`${l.origem.base} ${mesBR(l.origem.mes)} ${l.origem.uf} · ${REGIMES[l.origem.regime]}`}>{l.origem.codigo}{l.origem.tipo === "INSUMO" && <span className="tag ins" title="Insumo lançado direto">I</span>}{l.preco_trocado && <span className="tag troca" title="Tem preço de insumo trocado neste orçamento (veja a aba Mercado)">$</span>}</span> : ""}</td>
       <td className="c-desc" title={campo ? undefined : l.descricao} style={{ paddingLeft: 10 + (l.nivel - 1) * 16 }} onDoubleClick={() => despachar("editar", l.id, undefined, "descricao")}>
         {campo === "descricao" ? celula("descricao", l.descricao) : <span className="duas-linhas">{l.descricao}</span>}
       </td>
@@ -267,9 +289,20 @@ const LinhaGrade = memo(function LinhaGrade({ l, sel, campo, inicial, peso, desp
             : <>{l.quantidades_local?.length ? <span className="tag comp" title="Quantidade distribuída por locais">L</span> : null}{zerado ? <span title="Falta a quantidade">▲ 0,00</span> : qtd(l.quantidade)}</>)}
       </td>
       <td className="num mono">{grupo ? "" : brl(l.custo_unitario ?? null)}</td>
-      <td className="num mono c-bdi">{grupo ? "" : l.bdi_tipo === "nenhum" ? <span className="mudo">sem</span> : <>{pct(l.bdi)}{l.bdi_tipo === "diferenciado" && <span className="tag ins" title="BDI diferenciado">D</span>}</>}</td>
-      <td className="num mono">{grupo ? "" : brl(l.preco_unitario ?? null)}</td>
-      <td className="num mono c-tot">{brl(l.preco_total)}</td>
+      {meta ? (
+        <>
+          <td className="num mono c-tot">{brl(l.custo_total)}</td>
+          <td className="num mono mudo">{margem ? brl(margem.venda) : <span title="Linha criada só no meta: não tem venda correspondente">—</span>}</td>
+          <td className={`num mono c-margem ${margem && Number(margem.margem) < 0 ? "negativo" : ""}`} title={margem ? `Margem R$ ${brl(margem.margem)}` : undefined}>
+            {margem?.margem_pct != null ? <>{Number(margem.margem) < 0 ? "■ " : ""}{pct(margem.margem_pct)}</> : "—"}</td>
+        </>
+      ) : (
+        <>
+          <td className="num mono c-bdi">{grupo ? "" : l.bdi_tipo === "nenhum" ? <span className="mudo">sem</span> : <>{pct(l.bdi)}{l.bdi_tipo === "diferenciado" && <span className="tag ins" title="BDI diferenciado">D</span>}</>}</td>
+          <td className="num mono">{grupo ? "" : brl(l.preco_unitario ?? null)}</td>
+          <td className="num mono c-tot">{brl(l.preco_total)}</td>
+        </>
+      )}
       <td className="num mono c-peso">{peso}</td>
       <td className="c-acao">{!grupo && <button className="btn-icone" title="Composição aberta, memória de cálculo, BDI e locais" onClick={(e) => { e.stopPropagation(); despachar("detalhe", l.id); }}><PanelRight size={14} /></button>}</td>
     </tr>
@@ -279,19 +312,25 @@ const LinhaGrade = memo(function LinhaGrade({ l, sel, campo, inicial, peso, desp
 const qtdSimples = (v: string) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 4 });
 
 /** Busca na base e lança: digitar → ↓↑ escolhe → Enter lança → quantidade → Enter volta para a busca. */
-function Adicionar({ orc, onde, adicionar, quantidade, fechar }: {
-  orc: Orcamento; onde: string; adicionar: (a: Achado, tipo: "COMPOSICAO" | "INSUMO") => Promise<Linha | null>;
-  quantidade: (id: string, q: string) => void; fechar: () => void;
+function Adicionar({ orc, onde, adicionar, quantidade, fechar, novaHN }: {
+  orc: Orcamento; onde: string; adicionar: (origem: Lancavel) => Promise<Linha | null>;
+  quantidade: (id: string, q: string) => void; fechar: () => void; novaHN: () => void;
 }) {
   const [q, setQ] = useState("");
-  const [tipo, setTipo] = useState<"composicao" | "insumo">("composicao");
+  const [tipo, setTipo] = useState<"composicao" | "insumo" | "hn">("composicao");
   const [achados, setAchados] = useState<Achado[]>([]);
+  const [proprias, setProprias] = useState<ResumoHN[]>([]);
+  useEffect(() => {
+    if (tipo !== "hn") return;
+    const t = setTimeout(() => hnApi.listar(q).then((l) => { setProprias(l); setFoco(0); }).catch(() => setProprias([])), 150);
+    return () => clearTimeout(t);
+  }, [q, tipo]);
   const [foco, setFoco] = useState(0);
   const [lancado, setLancado] = useState<Linha | null>(null);
   const [qtdNova, setQtdNova] = useState("");
   const busca = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (q.trim().length < 2) { setAchados([]); return; }
+    if (tipo === "hn" || q.trim().length < 2) { setAchados([]); return; }
     const t = setTimeout(() => api.busca(q, tipo, orc.uf, orc.regime, orc.mes).then((a) => { setAchados(a); setFoco(0); }).catch(() => setAchados([])), 200);
     return () => clearTimeout(t);
   }, [q, tipo, orc.uf, orc.regime, orc.mes]);
@@ -300,9 +339,14 @@ function Adicionar({ orc, onde, adicionar, quantidade, fechar }: {
 
   async function lancar(a: Achado) {
     if (semPreco(a)) return;
-    const nova = await adicionar(a, tipo === "insumo" ? "INSUMO" : "COMPOSICAO");
+    const nova = await adicionar({ tipo: tipo === "insumo" ? "INSUMO" : "COMPOSICAO", codigo: a.codigo });
     if (nova) { setLancado(nova); setQtdNova(""); }
   }
+  async function lancarHN(c: ResumoHN) {
+    const nova = await adicionar({ tipo: "HN", composicao_hn_id: c.id });
+    if (nova) { setLancado(nova); setQtdNova(""); }
+  }
+  const total = tipo === "hn" ? proprias.length : achados.length;
   function confirmarQuantidade() {
     if (lancado && qtdNova.trim()) quantidade(lancado.id, qtdNova.trim());
     setLancado(null); setQ(""); setAchados([]);
@@ -332,8 +376,9 @@ function Adicionar({ orc, onde, adicionar, quantidade, fechar }: {
           <div className="barra-busca"><Search size={18} />
             <input ref={busca} autoFocus placeholder="Código ou palavras (ex.: alvenaria 9x19x19)" value={q} onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "ArrowDown") { e.preventDefault(); setFoco(Math.min(foco + 1, achados.length - 1)); }
+                if (e.key === "ArrowDown") { e.preventDefault(); setFoco(Math.min(foco + 1, total - 1)); }
                 else if (e.key === "ArrowUp") { e.preventDefault(); setFoco(Math.max(foco - 1, 0)); }
+                else if (e.key === "Enter" && tipo === "hn" && proprias[foco]) { e.preventDefault(); lancarHN(proprias[foco]); }
                 else if (e.key === "Enter" && achados[foco]) { e.preventDefault(); lancar(achados[foco]); }
               }} />
           </div>
@@ -341,6 +386,7 @@ function Adicionar({ orc, onde, adicionar, quantidade, fechar }: {
             <div className="segmentado">
               <button className={tipo === "composicao" ? "ativo" : ""} onClick={() => setTipo("composicao")}>Composições</button>
               <button className={tipo === "insumo" ? "ativo" : ""} onClick={() => setTipo("insumo")}>Insumos</button>
+              <button className={tipo === "hn" ? "ativo" : ""} onClick={() => setTipo("hn")} title="Composições próprias da HN">Próprias HN</button>
             </div>
             <span className="mudo pequeno"><kbd>↓</kbd><kbd>↑</kbd> escolhe · <kbd>Enter</kbd> lança</span>
           </div>
@@ -357,19 +403,49 @@ function Adicionar({ orc, onde, adicionar, quantidade, fechar }: {
               ))}
             </tbody>
           </table>
-          {q.trim().length < 2 && <p className="mudo centro">Digite pelo menos 2 letras ou o código da composição.</p>}
-          {q.trim().length >= 2 && achados.length === 0 && <p className="mudo centro">Nada encontrado em {orc.base} {mesBR(orc.mes)}. Tente menos palavras ou procure em Insumos.</p>}
+          {tipo === "hn" && (
+            <>
+              <table className="tabela compacta clicavel">
+                <tbody>
+                  {proprias.map((c, i) => (
+                    <tr key={c.id} onClick={() => lancarHN(c)} className={i === foco ? "sel" : ""} title="Lançar no orçamento">
+                      <td className="mono">{c.codigo}</td>
+                      <td><div>{c.descricao}</div><div className="mudo pequeno">{c.origem ? `cópia de ${c.origem.base} ${c.origem.codigo}` : "criada do zero"} · {c.motivo}</div></td>
+                      <td className="mono">{c.unidade}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {proprias.length === 0 && <p className="mudo centro">Nenhuma composição própria {q ? "com esse nome" : "ainda"}.</p>}
+              <div className="acoes centro"><button className="btn pequeno" onClick={novaHN}><Plus size={14} /> Nova composição HN</button>
+                <span className="mudo pequeno">Para adaptar uma oficial, lance-a e use “Personalizar” no detalhe do item.</span></div>
+            </>
+          )}
+          {tipo !== "hn" && q.trim().length < 2 && <p className="mudo centro">Digite pelo menos 2 letras ou o código da composição.</p>}
+          {tipo !== "hn" && q.trim().length >= 2 && achados.length === 0 && <p className="mudo centro">Nada encontrado em {orc.base} {mesBR(orc.mes)}. Tente menos palavras ou procure em Insumos.</p>}
         </>
       )}
     </aside>
   );
 }
 
-function Detalhe({ l, obra, orc, salvar, fechar }: { l: Linha; obra: Obra; orc: Orcamento; salvar: (dados: Record<string, unknown>) => void; fechar: () => void }) {
+function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN }: {
+  l: Linha; obra: Obra; orc: Orcamento; salvar: (dados: Record<string, unknown>) => void; fechar: () => void;
+  setOrc: (o: Orcamento) => void; editarHN: (id: string) => void;
+}) {
   const [itens, setItens] = useState<ItemAnalitico[]>([]);
+  const [copiando, setCopiando] = useState<{ motivo: string; justificativa: string; erro?: string } | null>(null);
+  const exigeJustificativa = obra.modo === "licitacao" && orc.tipo === "venda";
+  async function personalizar() {
+    if (!copiando) return;
+    try {
+      const r = await obrasApi.personalizar(l.id, copiando.motivo, copiando.justificativa);
+      setOrc(r.orcamento); setCopiando(null); editarHN(r.composicao_hn_id);
+    } catch (e) { setCopiando({ ...copiando, erro: (e as Error).message }); }
+  }
   const [memoria, setMemoria] = useState(l.memoria ?? "");
   const [locais, setLocais] = useState<Record<string, string>>({});
-  useEffect(() => { obrasApi.analitico(l.id).then(setItens).catch(() => setItens([])); }, [l.id, l.origem?.mes, l.origem?.regime]);
+  useEffect(() => { obrasApi.analitico(l.id).then(setItens).catch(() => setItens([])); }, [l.id, l.origem?.mes, l.origem?.regime, l.origem?.codigo, l.custo_unitario]);
   useEffect(() => {
     setMemoria(l.memoria ?? "");
     setLocais(Object.fromEntries((l.quantidades_local ?? []).map((q) => [q.local_id, q.quantidade])));
@@ -380,7 +456,7 @@ function Detalhe({ l, obra, orc, salvar, fechar }: { l: Linha; obra: Obra; orc: 
     <aside className="painel-lateral">
       <div className="painel-cab">
         <div>
-          <div className="mono mudo">{l.numero} · {o.base} {o.codigo} · {o.uf} · {REGIMES[o.regime]} · {mesBR(o.mes)}</div>
+          <div className="mono mudo">{l.numero} · {o.tipo === "HN" ? "Composição própria" : o.base} {o.codigo} · {o.uf} · {REGIMES[o.regime]} · {mesBR(o.mes)}</div>
           <h2>{l.descricao}</h2>
           <div className="total mono">R$ {brl(l.custo_unitario ?? null)} / {l.unidade}</div>
           <div className="mudo pequeno mono">material {brl(l.custo_material ?? null)} · mão de obra {brl(l.custo_mao_obra ?? null)} · equipamento {brl(l.custo_equipamento ?? null)}</div>
@@ -389,13 +465,15 @@ function Detalhe({ l, obra, orc, salvar, fechar }: { l: Linha; obra: Obra; orc: 
       </div>
 
       <div className="form">
-        <label>BDI do item
-          <select value={l.bdi_tipo} onChange={(e) => salvar({ bdi_tipo: e.target.value })}>
-            <option value="geral">Geral ({pct(orc.bdi.geral.bdi)})</option>
-            <option value="diferenciado">Diferenciado — fornecimento ({pct(orc.bdi.diferenciado.bdi)})</option>
-            <option value="nenhum">Sem BDI</option>
-          </select>
-        </label>
+        {orc.tipo !== "meta" && (
+          <label>BDI do item
+            <select value={l.bdi_tipo} onChange={(e) => salvar({ bdi_tipo: e.target.value })}>
+              <option value="geral">Geral ({pct(orc.bdi.geral.bdi)})</option>
+              <option value="diferenciado">Diferenciado — fornecimento ({pct(orc.bdi.diferenciado.bdi)})</option>
+              <option value="nenhum">Sem BDI</option>
+            </select>
+          </label>
+        )}
         <label>Memória de cálculo da quantidade
           <textarea rows={3} value={memoria} onChange={(e) => setMemoria(e.target.value)} onBlur={() => memoria !== (l.memoria ?? "") && salvar({ memoria })}
             placeholder="Ex.: paredes dos eixos A a F, descontados vãos acima de 2 m²" />
@@ -419,30 +497,52 @@ function Detalhe({ l, obra, orc, salvar, fechar }: { l: Linha; obra: Obra; orc: 
         )}
       </div>
 
-      <h3 className="secao">Composição aberta</h3>
+      <h3 className="secao">Composição aberta
+        {o.tipo === "HN" && <button className="btn pequeno direita" onClick={() => editarHN(o.composicao_hn_id!)}><Pencil size={13} /> Editar {o.codigo}</button>}
+        {o.tipo === "COMPOSICAO" && !copiando && <button className="btn pequeno direita" title="Copia esta composição para uma composição própria HN, que você pode alterar (coeficientes, perdas, itens)"
+          onClick={() => setCopiando({ motivo: "", justificativa: "" })}><Wrench size={13} /> Personalizar</button>}
+      </h3>
+      {copiando && (
+        <div className="form caixa">
+          <p className="mudo pequeno">O item passa a usar uma <b>composição própria HN</b>, cópia de {o.base} {o.codigo}. A oficial não muda, e a origem fica registrada.</p>
+          <label>Motivo (o que vai mudar e por quê)
+            <input autoFocus value={copiando.motivo} placeholder="Ex.: perda de bloco medida nas obras da HN" onChange={(e) => setCopiando({ ...copiando, motivo: e.target.value })}
+              onKeyDown={(e) => { if (e.key === "Enter" && !exigeJustificativa) personalizar(); }} />
+          </label>
+          {exigeJustificativa && (
+            <label>Justificativa técnica (obrigatória em licitação)
+              <textarea rows={2} value={copiando.justificativa} onChange={(e) => setCopiando({ ...copiando, justificativa: e.target.value })} />
+            </label>
+          )}
+          {copiando.erro && <div className="faixa erro">{copiando.erro}</div>}
+          <div className="acoes"><button className="btn pequeno primario" onClick={personalizar}>Criar cópia e editar</button><button className="btn pequeno" onClick={() => setCopiando(null)}>Cancelar</button></div>
+        </div>
+      )}
       <table className="tabela compacta">
         <thead><tr><th>Item</th><th className="num">Coef.</th><th className="num">Preço</th><th className="num">Total</th></tr></thead>
         <tbody>
           {itens.map((i, n) => {
-            const total = i.preco == null ? null : Math.trunc(Number(i.coeficiente) * Number(i.preco) * 100 + 1e-7) / 100;
+            const total = truncar2(i.coeficiente, i.preco);
             return (
               <tr key={n}>
-                <td><span className={`tag ${i.tipo === "COMPOSICAO" ? "comp" : "ins"}`}>{i.tipo === "COMPOSICAO" ? "C" : "I"}</span> <span className="mono mudo">{i.codigo}</span><div>{i.descricao}</div></td>
+                <td><span className={`tag ${i.tipo === "COMPOSICAO" ? "comp" : "ins"}`} title={i.tipo === "LIVRE" ? "Item próprio da HN" : undefined}>{i.tipo === "COMPOSICAO" ? "C" : i.tipo === "LIVRE" ? "H" : "I"}</span> <span className="mono mudo">{i.codigo}</span><div>{i.descricao}</div>
+                  {i.fonte && <div className="mudo pequeno">Fonte: {i.fonte}</div>}</td>
                 <td className="num mono">{Number(i.coeficiente).toLocaleString("pt-BR", { maximumFractionDigits: 7 })} {i.unidade}</td>
-                <td className="num mono">{brl(i.preco)}{i.atribuido_sp ? <span className="sp" title="Sem coleta no estado: preço de São Paulo, como faz a Caixa">SP</span> : null}</td>
+                <td className="num mono">{brl(i.preco)}{i.trocado ? <span className="tag troca" title={`Preço trocado neste orçamento${i.preco_oficial ? ` (oficial: ${brl(i.preco_oficial)})` : ""}`}>$</span>
+                  : i.atribuido_sp ? <span className="sp" title="Sem coleta no estado: preço de São Paulo, como faz a Caixa">SP</span> : null}</td>
                 <td className="num mono">{total == null ? "—" : brl(String(total))}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
-      <p className="mudo pequeno">Preços da data-base em que o item foi orçado. O Excel analítico traz estas contas com fórmulas.</p>
+      <p className="mudo pequeno">Preços da data-base em que o item foi orçado{l.preco_trocado ? "; os marcados com $ foram trocados neste orçamento (aba Mercado)" : ""}. O Excel analítico traz estas contas com fórmulas.</p>
     </aside>
   );
 }
 
 /** Esc fecha o painel lateral, onde quer que esteja o foco. */
-function useEsc(fechar: () => void) {
+export function useEsc(fechar: () => void) {
   const atual = useRef(fechar);
   atual.current = fechar;
   useEffect(() => {

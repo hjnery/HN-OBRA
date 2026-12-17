@@ -1,6 +1,7 @@
 export type Referencia = { base: string; mes: string; uf: string; regime: string; conferidas: number; importado_em: string };
 export type Achado = { codigo: number; descricao: string; unidade: string; valor: string | null; classe: string; mes: string; uf: string; regime: string };
-export type ItemAnalitico = { tipo: string; codigo: number; descricao: string; unidade: string; coeficiente: string; preco: string | null; atribuido_sp: number };
+export type ItemAnalitico = { tipo: string; codigo: number | null; descricao: string; unidade: string; coeficiente: string; preco: string | null; atribuido_sp: number;
+  trocado?: boolean; preco_oficial?: string | null; classe?: string | null; fonte?: string };
 export type Verificacao = { mes: string; situacao: "disponivel" | "nao_publicado" | "erro"; url: string; detalhe: string };
 export type ResultadoImportacao = {
   base: string; mes: string; ufs: string[];
@@ -56,15 +57,16 @@ export type Obra = {
   id: string; nome: string; cliente: string | null; endereco: string | null; municipio: string | null; uf: string;
   tipologia: string; modo: string; situacao: string; area: string | null; pavimentos: number | null; unidades: number | null;
   locais: Local[]; orcamentos: OrcamentoResumo[];
-  preco_total?: string; revisao?: string | null; pendente_revisao?: boolean; alterado_em: string;
+  preco_total?: string; revisao?: string | null; pendente_revisao?: boolean; alterado_em: string; custo_meta?: string;
 };
-export type Origem = { tipo: "COMPOSICAO" | "INSUMO"; base: string; uf: string; mes: string; regime: string; codigo: number };
+export type Origem = { tipo: "COMPOSICAO" | "INSUMO" | "HN"; base: string; uf: string; mes: string; regime: string; codigo: number | string; composicao_hn_id?: string };
 export type Linha = {
   id: string; pai: string | null; tipo: "grupo" | "item"; numero: string; nivel: number; descricao: string;
   multiplicador: string; custo_total: string; preco_total: string; preco_total_mao_obra: string; preco_total_material: string;
   origem?: Origem; unidade?: string; quantidade?: string; memoria?: string; bdi_tipo?: string; bdi?: string;
   custo_material?: string; custo_mao_obra?: string; custo_equipamento?: string; custo_unitario?: string;
   preco_unitario?: string; quantidades_local?: { local_id: string; quantidade: string }[];
+  venda_id?: string | null; preco_trocado?: boolean;
 };
 export type EstadoCor = "ok" | "atencao" | "erro";
 export type AlertaBDI = { componente: string; valor: string; minimo: string; maximo: string; estado: EstadoCor };
@@ -117,7 +119,86 @@ export const obrasApi = {
     pedir<{ orcamento: Orcamento; sem_preco: { numero: string; codigo: number; descricao: string }[] }>(`/api/orcamentos/${orc}/reajustar`, json("POST", { mes, regime, motivo })),
   abc: (orc: string, tipo: string) => pedir<CurvaABC>(`/api/orcamentos/${orc}/abc?tipo=${tipo}`),
   excel: (orc: string, qual: string) => `/api/orcamentos/${orc}/excel/${qual}`,
+  pdf: (orc: string, qual: string) => `/api/orcamentos/${orc}/pdf/${qual}`,
+
+  // Fase 3: meta, margem, composições HN, trocas de preço, mercado e conferência
+  criarMeta: (obra: string) => pedir<Obra>(`/api/obras/${obra}/meta`, json("POST")),
+  margem: (obra: string) => pedir<Margem>(`/api/obras/${obra}/margem`),
+  personalizar: (no: string, motivo: string, justificativa: string) =>
+    pedir<{ composicao_hn_id: string; orcamento: Orcamento }>(`/api/nos/${no}/personalizar`, json("POST", { motivo, justificativa })),
+  trocas: (orc: string) => pedir<Troca[]>(`/api/orcamentos/${orc}/trocas`),
+  trocar: (orc: string, trocas: PedidoTroca[], aplicar: boolean, motivo = "") =>
+    pedir<ResultadoTroca>(`/api/orcamentos/${orc}/trocas`, json("POST", { trocas, aplicar, motivo })),
+  mercado: (orc: string) => pedir<ComparativoMercado>(`/api/orcamentos/${orc}/mercado`),
+  conferencia: (orc: string) => pedir<Conferencia>(`/api/orcamentos/${orc}/conferencia`),
 };
+
+const comOrc = (orc?: string) => (orc ? `?orcamento=${orc}` : "");
+export const hnApi = {
+  listar: (termo = "") => pedir<ResumoHN[]>(`/api/composicoes-hn?termo=${encodeURIComponent(termo)}`),
+  obter: (id: string, orc?: string) => pedir<ComposicaoHN>(`/api/composicoes-hn/${id}${comOrc(orc)}`),
+  criar: (dados: Record<string, unknown>, orc?: string) => pedir<ComposicaoHN>(`/api/composicoes-hn${comOrc(orc)}`, json("POST", dados)),
+  salvar: (id: string, dados: Record<string, unknown>, orc?: string) => pedir<ComposicaoHN>(`/api/composicoes-hn/${id}${comOrc(orc)}`, json("PUT", dados)),
+  excluir: (id: string) => pedir<unknown>(`/api/composicoes-hn/${id}`, { method: "DELETE" }),
+};
+
+export const mercadoApi = {
+  precos: (filtro: { insumo?: number; termo?: string } = {}) =>
+    pedir<PrecoMercado[]>(`/api/mercado/precos?${new URLSearchParams({ ...(filtro.insumo ? { insumo: String(filtro.insumo) } : {}), termo: filtro.termo ?? "" })}`),
+  registrar: (dados: Record<string, unknown>) => pedir<PrecoMercado>("/api/mercado/precos", json("POST", dados)),
+  excluirPreco: (id: string) => pedir<unknown>(`/api/mercado/precos/${id}`, { method: "DELETE" }),
+  fornecedores: () => pedir<Fornecedor[]>("/api/mercado/fornecedores"),
+  salvarFornecedor: (dados: Record<string, unknown>, id?: string) =>
+    pedir<Fornecedor>(`/api/mercado/fornecedores${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", dados)),
+  excluirFornecedor: (id: string) => pedir<unknown>(`/api/mercado/fornecedores/${id}`, { method: "DELETE" }),
+  cub: () => pedir<Cub[]>("/api/mercado/cub"),
+  salvarCub: (dados: Record<string, unknown>) => pedir<Cub>("/api/mercado/cub", json("POST", dados)),
+  excluirCub: (id: string) => pedir<unknown>(`/api/mercado/cub/${id}`, { method: "DELETE" }),
+};
+
+export type LinhaMargem = { venda_id: string | null; meta_id: string | null; tipo: "grupo" | "item"; numero: string; nivel: number; descricao: string;
+  venda: string; meta: string; margem: string; margem_pct: string | null; situacao: "ok" | "so_venda" | "so_meta" };
+export type Margem = { venda: string; meta: string; margem: string; margem_pct: string | null; custo_venda: string; bdi_venda: string; linhas: LinhaMargem[] };
+export type FonteMercado = { tipo: string; preco: string; data: string; fornecedor: string; documento: string; cidade: string };
+export type Troca = { insumo: number; descricao: string; unidade: string; preco: string; preco_oficial: string | null; motivo: string; data: string;
+  fonte: { tipo: "mercado" | "base"; fontes?: FonteMercado[]; base?: string; uf?: string; mes?: string; regime?: string } };
+export type PedidoTroca = { insumo: number; fonte: "mercado" | "base" | "remover"; uf?: string; mes?: string; regime?: string };
+export type ResultadoTroca = { aplicado: boolean; total_antes: string; total_depois: string; diferenca: string; preco_antes: string; preco_depois: string;
+  itens: { id: string; numero: string; descricao: string; custo_antes: string; custo_depois: string; total_antes: string; total_depois: string }[]; orcamento?: Orcamento };
+export type InsumoMercado = { codigo: number | string; descricao: string; unidade: string; classe: string; quantidade: string; preco_oficial: string | null;
+  preco_orcamento: string; trocado: boolean; valor_oficial: string; faixa: string; percentual: string; mediana: string | null; fontes: number; fontes_web: number;
+  mais_recente: string | null; dif_pct: string | null; estado: EstadoCor | null; desatualizado: boolean; indicativa: boolean; pode_usar: boolean; motivo: string };
+export type ItemMercado = { id: string; numero: string; codigo: number | string; descricao: string; unidade: string; quantidade: string; custo_oficial: string;
+  custo_mercado: string; total_oficial: string; total_mercado: string; dif_pct: string | null; estado: EstadoCor | null };
+export type ComparativoMercado = { tipo: string; modo: string; hoje: string; limite_ok: string; limite_atencao: string; insumos: InsumoMercado[]; itens: ItemMercado[];
+  totais: { oficial: string; mercado: string; diferenca: string; dif_pct: string | null; atual: string; insumos: number; insumos_com_mercado: number; cobertura_pct: string };
+  cub: { area: string; custo_m2: string; mes: string | null; projeto: string | null; valor: string | null; dif_pct: string | null } | null };
+export type LinhaConferencia = { id: string; numero: string; codigo: number | string; descricao: string; unidade: string; custo: string; custo_oficial: string | null;
+  diferenca: string | null; situacao: string; motivo: string };
+export type Conferencia = { linhas: LinhaConferencia[]; resumo: Record<string, number>; aprovado: boolean };
+export type ItemHN = { tipo: "INSUMO" | "COMPOSICAO" | "LIVRE"; codigo: number | null; descricao: string; unidade: string; coeficiente: string;
+  preco: string | null; classe: string | null; fonte: string; trocado?: boolean };
+export type ComposicaoHN = { id: string; codigo: string; descricao: string; unidade: string; motivo: string; justificativa: string;
+  origem: { base: string; uf: string; mes: string; regime: string; codigo: number } | null;
+  referencia: { base: string; uf: string; regime: string; mes: string }; itens: ItemHN[]; custo: string | null; alteracoes: string[];
+  usos: { obra_id: string; obra: string; tipo: string }[] };
+export type ResumoHN = { id: string; codigo: string; descricao: string; unidade: string; motivo: string; origem: ComposicaoHN["origem"]; usos: number };
+export type PrecoMercado = { id: string; insumo: number | null; descricao: string; unidade: string; preco: string; fonte_tipo: "nf" | "cotacao" | "web";
+  fornecedor_id: string | null; fornecedor: string; cidade: string; data: string; documento: string; link: string };
+export type Fornecedor = { id: string; nome: string; cnpj: string; cidade: string; contato: string; familias: string };
+export type Cub = { id: string; uf: string; mes: string; projeto: string; valor: string };
+
+export const FONTES: Record<string, string> = { nf: "Nota fiscal", cotacao: "Cotação", web: "Pesquisa web" };
+export const SITUACOES_CONFERENCIA: Record<string, { rotulo: string; estado: EstadoCor }> = {
+  confere: { rotulo: "confere", estado: "ok" }, arredondamento: { rotulo: "arredondamento", estado: "ok" },
+  preco_trocado: { rotulo: "preço trocado", estado: "atencao" }, propria: { rotulo: "composição própria", estado: "atencao" },
+  sem_referencia: { rotulo: "sem referência", estado: "erro" }, diverge: { rotulo: "diverge", estado: "erro" },
+};
+/** Data AAAA-MM-DD → DD/MM/AAAA, sem passar por fuso horário. */
+export const diaBR = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "—");
+export const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+/** Total de uma linha de composição: coeficiente × preço truncado em 2 casas (regra do SINAPI). */
+export const truncar2 = (coef: string, preco: string | null) => (preco == null || coef === "" ? null : Math.trunc(Number(coef.replace(",", ".")) * Number(preco) * 100 + 1e-7) / 100);
 
 export const qtd = (v: string | null | undefined) =>
   v == null || v === "" ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 });

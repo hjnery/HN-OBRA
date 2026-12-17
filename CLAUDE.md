@@ -38,11 +38,12 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 
 ## Estrutura
 
-- `hnobra/nucleo/` regras de cálculo puras (sem banco, sem interface): dinheiro, composição, orçamento, BDI, EAP, ABC, revisão
+- `hnobra/nucleo/` regras de cálculo puras (sem banco, sem interface): dinheiro, composição, orçamento, BDI, EAP, ABC, revisão, mercado, margem, conferência
 - `hnobra/importadores/` um módulo por base; arquivos reais de teste em `amostras/`
-- `hnobra/dados/` banco SQLite, esquema e migrações (`bases.py` preços oficiais, `obras.py` obras e orçamentos)
+- `hnobra/dados/` banco SQLite, esquema e migrações (`bases.py` preços oficiais, `obras.py` obras e orçamentos,
+  `precos.py` composições HN, troca em lote e conferência, `mercado.py` preços de mercado, fornecedores e CUB)
 - `hnobra/api/` FastAPI local (127.0.0.1)
-- `hnobra/relatorios/` Excel e PDF
+- `hnobra/relatorios/` Excel e PDF (`pdf.py` no padrão HN, com logo e fontes em `recursos/`)
 - `hnobra/desktop.py` janela desktop (pywebview)
 - `interface/` React + TypeScript + Vite
 - `assistente/skills/` skill do assistente (orçamentista e planejador) usada no Projeto "HN OBRA" do Claude
@@ -51,8 +52,9 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 
 ## Situação
 
-Fases 0, 1 e 2 concluídas. Próxima: Fase 3 (orçamento meta, composições HN, troca em lote, mercado, PDF).
-Pendências de usabilidade assumidas na Fase 2 estão em `docs/decisoes.md` (desfazer geral, colar do Excel, Ctrl+K).
+Fases 0, 1, 2 e 3 concluídas. Próxima: Fase 4 (base SICRO e orçamento de pavimentação).
+Pendências assumidas estão em `docs/decisoes.md` (desfazer geral, colar do Excel, Ctrl+K, troca por outra base
+sem tela, limites de mercado sem tela de configuração).
 
 ## Comandos
 
