@@ -8,12 +8,23 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
-from hnobra.dados import bases, obras
+from hnobra.dados import bases, mercado, obras, precos
 from hnobra.dados.banco import abrir
 from hnobra.nucleo.eap import ErroEAP
-from hnobra.relatorios import excel
+from hnobra.relatorios import excel, pdf
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+class Trocas(BaseModel):
+    trocas: list[dict]
+    aplicar: bool = False
+    motivo: str = ""
+
+
+class Personalizacao(BaseModel):
+    motivo: str = ""
+    justificativa: str = ""
 
 
 class Motivo(BaseModel):
@@ -86,6 +97,17 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         with bancos() as (con, _):
             return obras.salvar_locais(con, obra_id, lista)
 
+    # ---- orçamento meta e margem
+    @r.post("/obras/{obra_id}/meta")
+    def criar_meta(obra_id: str):
+        with bancos() as (con, _):
+            return obras.criar_meta(con, obra_id)
+
+    @r.get("/obras/{obra_id}/margem")
+    def margem(obra_id: str):
+        with bancos() as (con, _):
+            return obras.margem(con, obra_id)
+
     # ---- orçamento
     @r.get("/orcamentos/{orc_id}")
     def orcamento(orc_id: str):
@@ -104,8 +126,15 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
 
     @r.patch("/nos/{no_id}")
     def atualizar_no(no_id: str, dados: dict):
-        with bancos() as (con, _):
-            return obras.atualizar_no(con, no_id, dados)
+        with bancos() as (con, con_bases):
+            if dados.get("origem"):  # trocar o serviço do item (outra composição, insumo ou composição HN)
+                precos.trocar_servico(con, con_bases, no_id, dados["origem"])
+            return obras.atualizar_no(con, no_id, {k: v for k, v in dados.items() if k != "origem"})
+
+    @r.post("/nos/{no_id}/personalizar")
+    def personalizar(no_id: str, p: Personalizacao):
+        with bancos() as (con, con_bases):
+            return precos.personalizar(con, con_bases, no_id, p.motivo, p.justificativa)
 
     @r.post("/nos/{no_id}/mover")
     def mover_no(no_id: str, m: Movimento):
@@ -186,15 +215,150 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
             return obras.curva_abc(con, con_bases, orc_id, tipo, obras._decimal(limite_a, "limite A"),
                                    obras._decimal(limite_b, "limite B"))
 
+    # ---- troca de preço em lote, mercado e conferência
+    @r.get("/orcamentos/{orc_id}/trocas")
+    def trocas(orc_id: str):
+        with bancos() as (con, con_bases):
+            return precos.listar_trocas(con, con_bases, orc_id)
+
+    @r.post("/orcamentos/{orc_id}/trocas")
+    def trocar(orc_id: str, t: Trocas):
+        with bancos() as (con, con_bases):
+            return precos.trocar(con, con_bases, orc_id, t.trocas, t.aplicar, t.motivo.strip())
+
+    @r.get("/orcamentos/{orc_id}/mercado")
+    def comparativo_mercado(orc_id: str, limite_ok: str = "10", limite_atencao: str = "25"):
+        with bancos() as (con, con_bases):
+            return mercado.comparativo(con, con_bases, orc_id, None, obras._decimal(limite_ok, "limite verde"),
+                                       obras._decimal(limite_atencao, "limite amarelo"))
+
+    @r.get("/orcamentos/{orc_id}/conferencia")
+    def conferencia(orc_id: str):
+        with bancos() as (con, con_bases):
+            return precos.conferencia(con, con_bases, orc_id)
+
+    # ---- composições próprias HN
+    @r.get("/composicoes-hn")
+    def composicoes_hn(termo: str = ""):
+        with bancos() as (con, _):
+            return precos.listar_composicoes_hn(con, termo)
+
+    @r.post("/composicoes-hn")
+    def criar_composicao_hn(dados: dict, orcamento: str | None = None):
+        with bancos() as (con, con_bases):
+            return precos.criar_composicao_hn(con, con_bases, dados, orcamento)
+
+    @r.get("/composicoes-hn/{hn_id}")
+    def composicao_hn(hn_id: str, orcamento: str | None = None):
+        with bancos() as (con, con_bases):
+            return precos.obter_composicao_hn(con, con_bases, hn_id, orcamento)
+
+    @r.put("/composicoes-hn/{hn_id}")
+    def atualizar_composicao_hn(hn_id: str, dados: dict, orcamento: str | None = None):
+        with bancos() as (con, con_bases):
+            return precos.atualizar_composicao_hn(con, con_bases, hn_id, dados, orcamento)
+
+    @r.delete("/composicoes-hn/{hn_id}")
+    def excluir_composicao_hn(hn_id: str):
+        with bancos() as (con, _):
+            precos.excluir_composicao_hn(con, hn_id)
+            return {"excluida": hn_id}
+
+    # ---- base própria de mercado
+    @r.get("/mercado/precos")
+    def precos_mercado(insumo: int | None = None, termo: str = ""):
+        with bancos() as (con, _):
+            return mercado.listar_precos(con, insumo, termo)
+
+    @r.post("/mercado/precos")
+    def registrar_preco(dados: dict):
+        with bancos() as (con, _):
+            return mercado.registrar_preco(con, dados)
+
+    @r.delete("/mercado/precos/{id}")
+    def excluir_preco(id: str):
+        with bancos() as (con, _):
+            mercado.excluir_preco(con, id)
+            return {"excluido": id}
+
+    @r.get("/mercado/fornecedores")
+    def fornecedores():
+        with bancos() as (con, _):
+            return mercado.listar_fornecedores(con)
+
+    @r.post("/mercado/fornecedores")
+    def criar_fornecedor(dados: dict):
+        with bancos() as (con, _):
+            return mercado.salvar_fornecedor(con, dados)
+
+    @r.put("/mercado/fornecedores/{id}")
+    def atualizar_fornecedor(id: str, dados: dict):
+        with bancos() as (con, _):
+            return mercado.salvar_fornecedor(con, dados, id)
+
+    @r.delete("/mercado/fornecedores/{id}")
+    def excluir_fornecedor(id: str):
+        with bancos() as (con, _):
+            mercado.excluir_fornecedor(con, id)
+            return {"excluido": id}
+
+    @r.get("/mercado/cub")
+    def cub():
+        with bancos() as (con, _):
+            return mercado.listar_cub(con)
+
+    @r.post("/mercado/cub")
+    def salvar_cub(dados: dict):
+        with bancos() as (con, _):
+            return mercado.salvar_cub(con, dados)
+
+    @r.delete("/mercado/cub/{id}")
+    def excluir_cub(id: str):
+        with bancos() as (con, _):
+            mercado.excluir_cub(con, id)
+            return {"excluido": id}
+
+    # ---- relatórios
+    def _dados_relatorio(con, con_bases, orc_id: str, qual: str):
+        """Orçamento, obra e o conteúdo do relatório pedido (o mesmo para Excel e PDF)."""
+        orc = obras.montar(con, orc_id)
+        obra = obras.obter_obra(con, orc["obra_id"])
+        if qual == "margem":
+            return orc, obra, obras.margem(con, orc["obra_id"])
+        if qual == "mercado":
+            return orc, obra, mercado.comparativo(con, con_bases, orc_id)
+        if qual == "conferencia":
+            return orc, obra, precos.conferencia(con, con_bases, orc_id)
+        raise obras.NaoEncontrado("relatório desconhecido")
+
+    def _nome(orc: dict, qual: str, extensao: str) -> dict:
+        nome = f"HN-OBRA_{qual}_{orc['tipo']}_{orc['revisao'] or 'sem-revisao'}.{extensao}"
+        return {"Content-Disposition": f'attachment; filename="{nome}"'}
+
+    @r.get("/orcamentos/{orc_id}/pdf/{qual}")
+    def baixar_pdf(orc_id: str, qual: str):
+        with bancos() as (con, con_bases):
+            if qual == "sintetico":
+                orc = obras.montar(con, orc_id)
+                conteudo = pdf.sintetico(orc, obras.obter_obra(con, orc["obra_id"]))
+            else:
+                orc, obra, dados = _dados_relatorio(con, con_bases, orc_id, qual)
+                conteudo = getattr(pdf, qual)(orc, obra, dados)
+        return Response(conteudo, media_type="application/pdf", headers=_nome(orc, qual, "pdf"))
+
     @r.get("/orcamentos/{orc_id}/excel/{qual}")
     def baixar_excel(orc_id: str, qual: str):
         with bancos() as (con, con_bases):
+            if qual in ("margem", "mercado", "conferencia"):
+                orc, obra, dados = _dados_relatorio(con, con_bases, orc_id, qual)
+                conteudo = getattr(excel, qual)(orc, obra, dados)
+                return Response(conteudo, media_type=_XLSX, headers=_nome(orc, qual, "xlsx"))
             orc = obras.montar(con, orc_id)
             obra = obras.obter_obra(con, orc["obra_id"])
             if qual == "sintetico":
                 conteudo = excel.sintetico(orc, obra)
             elif qual == "analitico":
-                conteudo = excel.analitico(orc, obra, obras.analiticos(con_bases, orc))
+                conteudo = excel.analitico(orc, obra, obras.analiticos(con, con_bases, orc))
             else:
                 raise obras.NaoEncontrado("relatório desconhecido")
         nome = f"HN-OBRA_{qual}_{orc['revisao'] or 'sem-revisao'}.xlsx"
