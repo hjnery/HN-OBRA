@@ -8,7 +8,8 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
-from hnobra.dados import bases, mercado, obras, precos
+from hnobra.api import sistema
+from hnobra.dados import avisos, bases, mercado, obras, precos
 from hnobra.dados.banco import abrir
 from hnobra.nucleo.eap import ErroEAP
 from hnobra.relatorios import excel, pdf
@@ -190,6 +191,7 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
 
     @r.post("/orcamentos/{orc_id}/revisoes")
     def emitir(orc_id: str, m: Motivo):
+        sistema.copia_de_seguranca(pasta_dados, "antes-de-emitir-revisao")
         with bancos() as (con, _):
             return obras.emitir_revisao(con, orc_id, m.motivo)
 
@@ -245,7 +247,9 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
     @r.get("/orcamentos/{orc_id}/conferencia")
     def conferencia(orc_id: str):
         with bancos() as (con, con_bases):
-            return precos.conferencia(con, con_bases, orc_id)
+            resultado = precos.conferencia(con, con_bases, orc_id)
+            avisos.marcar_conferencia(con, orc_id)
+            return resultado
 
     # ---- composições próprias HN
     @r.get("/composicoes-hn")

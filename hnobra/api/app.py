@@ -12,7 +12,9 @@ from pydantic import BaseModel
 from hnobra import config
 from hnobra.api import obras as rotas_obras
 from hnobra.api import planejamento as rotas_planejamento
-from hnobra.dados import bases
+from hnobra.api import sistema as rotas_sistema
+from hnobra.api import suprimentos as rotas_suprimentos
+from hnobra.dados import bases, configuracao, obras
 from hnobra.dados.banco import BANCOS, abrir
 from hnobra.importadores import download, sicro
 from hnobra.importadores.sinapi import UFS, LayoutDesconhecido, ler_pacote
@@ -61,6 +63,7 @@ def criar_app(pasta_dados: Path | None = None, pasta_interface: Path | None = No
         return con
 
     def _importar(caminho: Path, ufs: tuple[str, ...]):
+        rotas_sistema.copia_de_seguranca(pasta_dados, "antes-de-importar-base")
         eh_sicro = _eh_sicro(caminho)
         try:
             pacote = sicro.ler_pacote(caminho) if eh_sicro else ler_pacote(caminho, ufs)
@@ -136,7 +139,14 @@ def criar_app(pasta_dados: Path | None = None, pasta_interface: Path | None = No
         for uf in ufs_sicro:
             saida += download.verificar_sicro(uf, max((r["mes"] for r in refs if r["base"] == "SICRO" and r["uf"] == uf),
                                                       default=None))
-        return [v.__dict__ for v in saida]
+        novas = [v.__dict__ for v in saida]
+        con_obras = abrir(pasta_dados, "obras")
+        try:
+            obras.criar_esquema(con_obras)
+            configuracao.gravar(con_obras, "bases_novas", [n for n in novas if n["situacao"] == "disponivel"])
+        finally:
+            con_obras.close()
+        return novas
 
     @app.post("/api/bases/baixar")
     def baixar(pedido: PedidoBaixar):
@@ -191,6 +201,8 @@ def criar_app(pasta_dados: Path | None = None, pasta_interface: Path | None = No
 
     rotas_obras.registrar(app, pasta_dados)
     rotas_planejamento.registrar(app, pasta_dados)
+    rotas_suprimentos.registrar(app, pasta_dados)
+    rotas_sistema.registrar(app, pasta_dados)
 
     if (pasta_interface / "index.html").exists():
         app.mount("/", StaticFiles(directory=pasta_interface, html=True), name="interface")

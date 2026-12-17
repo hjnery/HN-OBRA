@@ -19,7 +19,7 @@ import sqlite3
 from datetime import date, timedelta
 from decimal import Decimal
 
-from hnobra.dados import bases, obras, precos
+from hnobra.dados import bases, configuracao, obras, precos
 from hnobra.dados.banco import agora
 from hnobra.dados.obras import Invalido, NaoEncontrado, _atualizar, _excluir, _inserir, _linha, _linhas, _texto
 from hnobra.nucleo import cpm, fisico
@@ -28,7 +28,7 @@ from hnobra.nucleo.dinheiro import Modo, arredondar
 
 TIPOS_TAREFA = ("tarefa", "marco", "resumo")
 AGRUPAMENTOS = ("item", "etapa")
-SEQUENCIAS = ("serie", "nenhuma")
+SEQUENCIAS = ("serie", "nenhuma", "modelo")
 CHUVA_FATOR_PADRAO = "0.7"
 _ANOS_DE_FERIADO = 12
 _EXTERNAS = ("cobertura", "telhado", "telhamento", "fachada", "terraplenagem", "terraplanagem", "pavimenta",
@@ -87,9 +87,31 @@ def _config(con: sqlite3.Connection, obra_id: str) -> dict | None:
             "chuva_meses": json.loads(c["chuva_meses"]), "chuva_fator": c["chuva_fator"]}
 
 
-def _config_padrao() -> dict:
-    return {"id": None, "inicio": None, "jornada": [_texto(h) for h in JORNADA_PADRAO],
-            "chuva_meses": list(CHUVA_MESES_PADRAO), "chuva_fator": CHUVA_FATOR_PADRAO}
+def calendario_padrao(con: sqlite3.Connection) -> dict:
+    """Jornada e chuva das obras novas: o que o usuário gravou em Configurações ou o padrão do programa."""
+    gravado = configuracao.ler(con, "calendario_padrao") or {}
+    return {"jornada": gravado.get("jornada") or [_texto(h) for h in JORNADA_PADRAO],
+            "chuva_meses": gravado.get("chuva_meses", list(CHUVA_MESES_PADRAO)),
+            "chuva_fator": gravado.get("chuva_fator") or CHUVA_FATOR_PADRAO}
+
+
+def salvar_calendario_padrao(con: sqlite3.Connection, dados: dict) -> dict:
+    atual = calendario_padrao(con)
+    novo = {k: dados.get(k, atual[k]) for k in atual}
+    novo["jornada"] = [_texto(Decimal(str(h))) for h in novo["jornada"]]
+    novo["chuva_fator"] = _texto(Decimal(str(novo["chuva_fator"])))
+    try:   # mesmas regras do calendário da obra
+        Calendario(tuple(Decimal(h) for h in novo["jornada"]), frozenset(), frozenset(int(m) for m in novo["chuva_meses"]),
+                   Decimal(novo["chuva_fator"]))
+    except (ValueError, ArithmeticError) as erro:
+        raise Invalido(f"calendário padrão: {erro}") from erro
+    novo["chuva_meses"] = sorted(int(m) for m in novo["chuva_meses"])
+    configuracao.gravar(con, "calendario_padrao", novo)
+    return novo
+
+
+def _config_padrao(con: sqlite3.Connection) -> dict:
+    return {"id": None, "inicio": None} | calendario_padrao(con)
 
 
 def _feriados_da_obra(con: sqlite3.Connection, obra_id: str) -> list[dict]:
@@ -124,7 +146,7 @@ def _lista_feriados(obra: dict, proprios: list[dict], de: date, ate: date) -> li
 
 def salvar_calendario(con: sqlite3.Connection, obra_id: str, dados: dict) -> dict:
     obra = obras.obter_obra(con, obra_id)
-    cfg = _config(con, obra_id) or _config_padrao()
+    cfg = _config(con, obra_id) or _config_padrao(con)
     if "inicio" in dados:
         cfg["inicio"] = _data(dados["inicio"], "início da obra").isoformat()
     if not cfg["inicio"]:
@@ -284,7 +306,7 @@ class _Plano:
 
     def __init__(self, con: sqlite3.Connection, obra_id: str):
         self.obra = obras.obter_obra(con, obra_id)
-        self.cfg = _config(con, obra_id) or _config_padrao()
+        self.cfg = _config(con, obra_id) or _config_padrao(con)
         self.proprios = _feriados_da_obra(con, obra_id)
         self.tarefas = _em_arvore(_tarefas(con, obra_id))
         self.por_id = {t["id"]: t for t in self.tarefas}
@@ -316,6 +338,14 @@ class _Plano:
             nomes = [curto(self.por_id[i]) for i in erro.tarefas]
             raise Invalido("dependência circular: " + " → ".join(nomes + nomes[:1])
                            + ". Uma tarefa não pode depender, mesmo indiretamente, dela mesma.") from erro
+
+    def distribuicao(self, t: dict) -> tuple[list[date], list[Decimal]]:
+        """Dias de trabalho de uma tarefa folha e o peso de cada um (rendimento do dia × curva da tarefa)."""
+        d = self.cpm.tarefas[t["id"]]
+        if d.termino_cedo > d.inicio_cedo:
+            dias = self.linha.rendimentos(d.inicio_cedo, d.termino_cedo, bool(t["externa"]))
+            return [dia for dia, _ in dias], fisico.pesos([r for _, r in dias], t["curva"])
+        return [self.datas(t)["inicio"]], [Decimal(1)]
 
     def datas(self, t: dict) -> dict:
         """Datas de calendário de uma tarefa folha."""
@@ -547,7 +577,7 @@ def gerar(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str, 
     agrupamento = obras._escolha(dados.get("agrupamento", "etapa"), AGRUPAMENTOS, "agrupamento")
     sequencia = obras._escolha(dados.get("sequencia", "serie"), SEQUENCIAS, "sequência")
     equipe = _inteiro(dados.get("equipe", 1), "equipe", 1)
-    cfg = _config(con, obra_id) or _config_padrao()
+    cfg = _config(con, obra_id) or _config_padrao(con)
     if dados.get("inicio"):
         cfg["inicio"] = _data(dados["inicio"], "início da obra").isoformat()
     if not cfg["inicio"]:
@@ -654,7 +684,62 @@ def gerar(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str, 
         if sequencia == "serie":
             for de, para in zip(ordem_das_folhas, ordem_das_folhas[1:]):
                 _inserir(con, "dependencia", obra_id=obra_id, predecessora_id=de, sucessora_id=para, tipo="TI", defasagem=0)
-    return plano(con, obra_id)
+        sem_par = _ligar_pelo_modelo(con, obra_id, dados.get("modelo_id")) if sequencia == "modelo" else None
+    resposta = plano(con, obra_id)
+    if sem_par:
+        resposta["avisos"].insert(0, {"tipo": "modelo", "texto": "Atividades do modelo sem etapa ou tarefa de mesmo nome nesta "
+                                                               f"obra (ficaram sem ligação): {', '.join(sem_par)}."})
+    return resposta
+
+
+def _ligar_pelo_modelo(con: sqlite3.Connection, obra_id: str, modelo_id: str | None) -> list[str]:
+    """Liga as tarefas geradas pelas dependências de um modelo de sequência. Cada atividade do modelo casa, pelo
+    nome, com uma etapa ou tarefa da obra; dentro de uma etapa as tarefas ficam em série. Devolve as atividades
+    do modelo que não casaram com nada."""
+    linhas = _linhas(con, "SELECT * FROM modelo_sequencia WHERE id=? AND excluido_em IS NULL", modelo_id or "")
+    if not linhas:
+        raise Invalido("escolha o modelo de sequência (os modelos chegam pelo pacote do assistente)")
+    modelo = linhas[0]
+    tarefas = _em_arvore(_tarefas(con, obra_id))
+    filhos: dict[str | None, list[dict]] = {}
+    for t in tarefas:
+        filhos.setdefault(t["pai_id"], []).append(t)
+
+    def folhas(t: dict) -> list[dict]:
+        if t["tipo"] != "resumo":
+            return [t]
+        return [f for filho in filhos.get(t["id"], []) for f in folhas(filho)]
+
+    def chave(texto: str) -> str:
+        return bases.normalizar(texto)
+
+    def casar(atividade: str) -> dict | None:
+        alvo = chave(atividade)
+        iguais = [t for t in tarefas if chave(t["nome"]) == alvo]
+        contidos = [t for t in tarefas if alvo in chave(t["nome"]) or chave(t["nome"]) in alvo]
+        return (iguais or contidos or [None])[0]
+
+    pares = {a["nome"]: casar(a["nome"]) for a in json.loads(modelo["atividades"])}
+    ligados: set[tuple[str, str]] = set()
+
+    def ligar(de: str, para: str, tipo: str = "TI", defasagem: int = 0) -> None:
+        if de != para and (de, para) not in ligados:
+            ligados.add((de, para))
+            _inserir(con, "dependencia", obra_id=obra_id, predecessora_id=de, sucessora_id=para, tipo=tipo, defasagem=defasagem)
+
+    for t in {id(x): x for x in pares.values() if x}.values():   # dentro de cada etapa casada, em série
+        dentro = folhas(t)
+        for de, para in zip(dentro, dentro[1:]):
+            ligar(de["id"], para["id"])
+    for d in json.loads(modelo["dependencias"]):
+        de, para = pares.get(d["de"]), pares.get(d["para"])
+        if de and para:
+            origem, destino = folhas(de), folhas(para)
+            if origem and destino:
+                # término da última tarefa da etapa anterior → início da primeira da seguinte (II parte da primeira)
+                ligar((origem[0] if d["tipo"] in ("II", "IT") else origem[-1])["id"],
+                      (destino[-1] if d["tipo"] in ("TT", "IT") else destino[0])["id"], d["tipo"], d["defasagem"])
+    return [nome for nome, t in pares.items() if t is None]
 
 
 # ---------------------------------------------------------------- edição
@@ -707,7 +792,7 @@ def criar_tarefa(con: sqlite3.Connection, obra_id: str, dados: dict) -> dict:
     if not cfg:
         if not dados.get("inicio"):
             raise Invalido("informe a data de início da obra")
-        cfg = _config_padrao() | {"inicio": _data(dados["inicio"], "início da obra").isoformat()}
+        cfg = _config_padrao(con) | {"inicio": _data(dados["inicio"], "início da obra").isoformat()}
     tipo = obras._escolha(dados.get("tipo", "tarefa"), TIPOS_TAREFA, "tipo")
     base = {"tipo": tipo}
     campos = {"duracao": 0 if tipo != "tarefa" else 1, "equipe": 1, "externa": 0, "curva": "linear"} | _campos_editaveis(
@@ -732,7 +817,7 @@ def atualizar_tarefa(con: sqlite3.Connection, tarefa_id: str, dados: dict) -> di
     obra_id = atual["obra_id"]
     campos = _campos_editaveis(dados, atual)
     if "equipe" in campos and "duracao" not in dados and atual["horas"] and Decimal(atual["horas"]) > 0:
-        cfg = _config(con, obra_id) or _config_padrao()
+        cfg = _config(con, obra_id) or _config_padrao(con)
         campos["duracao"] = fisico.duracao_por_mao_de_obra(Decimal(atual["horas"]), campos["equipe"],
                                                            max(Decimal(h) for h in cfg["jornada"]))
 

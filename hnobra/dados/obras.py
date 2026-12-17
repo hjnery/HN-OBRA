@@ -92,6 +92,24 @@ CREATE INDEX IF NOT EXISTS ix_tarefa_obra ON tarefa (obra_id);
 CREATE INDEX IF NOT EXISTS ix_pm_insumo ON preco_mercado (insumo);
 CREATE INDEX IF NOT EXISTS ix_eap_orc ON item_eap (orcamento_id);
 CREATE INDEX IF NOT EXISTS ix_hist_orc ON historico_alteracao (orcamento_id);
+CREATE TABLE IF NOT EXISTS parametro_familia ({_P}, familia TEXT NOT NULL UNIQUE, prazo INTEGER NOT NULL,
+    margem INTEGER NOT NULL, janela INTEGER NOT NULL, lotes TEXT NOT NULL, perda TEXT NOT NULL DEFAULT '0',
+    origem TEXT NOT NULL DEFAULT 'padrao', n_obras INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS suprimento_insumo ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), base TEXT NOT NULL,
+    insumo TEXT NOT NULL, familia TEXT, prazo INTEGER, margem INTEGER, janela INTEGER, lote TEXT,
+    UNIQUE (obra_id, base, insumo));
+CREATE TABLE IF NOT EXISTS pedido ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), base TEXT NOT NULL,
+    insumo TEXT NOT NULL, descricao TEXT NOT NULL, unidade TEXT NOT NULL, data TEXT NOT NULL, quantidade TEXT NOT NULL,
+    fornecedor TEXT, observacao TEXT);
+CREATE INDEX IF NOT EXISTS ix_pedido_obra ON pedido (obra_id);
+CREATE TABLE IF NOT EXISTS contratacao_prevista ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), servico TEXT NOT NULL,
+    tarefa_id TEXT, antecedencia INTEGER NOT NULL, prazo INTEGER NOT NULL, situacao TEXT NOT NULL DEFAULT 'a_contratar',
+    contratado_em TEXT, fornecedor TEXT, observacao TEXT);
+CREATE TABLE IF NOT EXISTS aviso ({_P}, tipo TEXT NOT NULL, obra_id TEXT, chave TEXT NOT NULL UNIQUE, data TEXT NOT NULL,
+    situacao TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS configuracao ({_P}, chave TEXT NOT NULL UNIQUE, valor TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS modelo_sequencia ({_P}, tipologia TEXT NOT NULL, nome TEXT NOT NULL, atividades TEXT NOT NULL,
+    dependencias TEXT NOT NULL);
 """
 
 TIPOLOGIAS = ("residencial", "comercial", "galpao", "reforma", "pavimentacao", "outra")

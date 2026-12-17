@@ -578,3 +578,160 @@ def cronograma(orcamento: dict, obra: dict, plano: dict, fisico: dict) -> bytes:
                 ws[f"{letra}{acum_pct}"].number_format = _PCT
         ws.freeze_panes = ws.cell(topo + 1, 3)
     return _salvar(wb)
+
+
+def suprimentos(orcamento: dict, obra: dict, plano: dict) -> bytes:
+    """Plano de suprimentos: insumos (total, pedido, saldo em fórmula), pedidos a fazer, pedidos feitos e contratações."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Insumos"
+    topo = _cabecalho(ws, "Plano de suprimentos — saldo a comprar por insumo", orcamento, obra)
+    ws.cell(topo - 1, 1, "Do orçamento meta e do cronograma. Já pedido é valor de entrada; saldo, % que falta e valor são fórmulas.")
+    _titulos(ws, topo, [("ABC", 6), ("Código", 11), ("Insumo", 58), ("Un.", 7), ("Família", 30), ("Total previsto", 15),
+                        ("Já pedido", 13), ("Saldo a comprar", 15), ("% que falta", 11), ("Preço (R$)", 12),
+                        ("Valor previsto (R$)", 17), ("Próximo pedido", 14), ("Quantidade", 13)])
+    r = primeira = topo + 1
+    for i in plano["insumos"]:
+        ws.cell(r, 1, i["faixa"])
+        ws.cell(r, 2, i["codigo"])
+        ws.cell(r, 3, i["descricao"]).alignment = Alignment(wrap_text=True, vertical="top")
+        ws.cell(r, 4, i["unidade"])
+        ws.cell(r, 5, i["familia_nome"])
+        ws.cell(r, 6, _num(i["total"])).number_format = "#,##0.0000"
+        ws.cell(r, 7, _num(i["pedido"])).number_format = "#,##0.0000"
+        ws.cell(r, 7).fill = _ENTRADA
+        ws[f"H{r}"] = f"=MAX(F{r}-G{r},0)"
+        ws[f"H{r}"].number_format = "#,##0.0000"
+        ws[f"I{r}"] = f'=IF(F{r}=0,"",H{r}/F{r})'
+        ws[f"I{r}"].number_format = _PCT
+        _moeda(ws, r, 10, i["preco"])
+        _moeda(ws, r, 11, f"=ROUND(F{r}*J{r},2)")
+        if i["proximos"]:
+            ws.cell(r, 12, _data(i["proximos"][0]["pedir_em"])).number_format = "DD/MM/YYYY"
+            ws.cell(r, 13, _num(i["proximos"][0]["quantidade"])).number_format = "#,##0.0000"
+        r += 1
+    if r > primeira:
+        ws.cell(r + 1, 3, "Total de materiais").font = _NEGRITO
+        _moeda(ws, r + 1, 11, f"=SUM(K{primeira}:K{r - 1})")
+        ws.cell(r + 1, 11).font = _NEGRITO
+    ws.freeze_panes = ws.cell(topo + 1, 4)
+
+    ws = wb.create_sheet("Pedidos a fazer")
+    topo = _cabecalho(ws, "Plano de suprimentos — pedidos e contratações a fazer, em ordem de data", orcamento, obra)
+    _titulos(ws, topo, [("Fazer até", 12), ("Tipo", 13), ("Código", 11), ("Descrição", 58), ("Quantidade", 13), ("Un.", 7),
+                        ("Na obra em", 12), ("Valor (R$)", 15), ("ABC", 6)])
+    r = primeira = topo + 1
+    for a in plano["agenda"]:
+        ws.cell(r, 1, _data(a["data"])).number_format = "DD/MM/YYYY"
+        ws.cell(r, 2, "pedido" if a["tipo"] == "pedido" else "contratação")
+        ws.cell(r, 3, a.get("codigo", ""))
+        ws.cell(r, 4, a["descricao"] + (f" — {a['tarefa']}" if a.get("tarefa") else "")).alignment = Alignment(wrap_text=True, vertical="top")
+        if a["tipo"] == "pedido":
+            ws.cell(r, 5, _num(a["quantidade"])).number_format = "#,##0.0000"
+            ws.cell(r, 6, a["unidade"])
+            _moeda(ws, r, 8, a["valor"])
+            ws.cell(r, 9, a["faixa"])
+        ws.cell(r, 7, _data(a["na_obra"])).number_format = "DD/MM/YYYY"
+        r += 1
+    if r > primeira:
+        ws.cell(r + 1, 4, "Total dos pedidos a fazer").font = _NEGRITO
+        _moeda(ws, r + 1, 8, f"=SUM(H{primeira}:H{r - 1})")
+        ws.cell(r + 1, 8).font = _NEGRITO
+    ws.freeze_panes = ws.cell(topo + 1, 1)
+
+    ws = wb.create_sheet("Pedidos feitos")
+    topo = _cabecalho(ws, "Plano de suprimentos — pedidos já feitos", orcamento, obra)
+    _titulos(ws, topo, [("Data", 12), ("Código", 11), ("Insumo", 58), ("Quantidade", 13), ("Un.", 7), ("Fornecedor", 30),
+                        ("Observação", 40)])
+    r = topo + 1
+    for i in plano["insumos"]:
+        for f in i["feitos"]:
+            ws.cell(r, 1, _data(f["data"])).number_format = "DD/MM/YYYY"
+            ws.cell(r, 2, i["codigo"])
+            ws.cell(r, 3, i["descricao"])
+            ws.cell(r, 4, _num(f["quantidade"])).number_format = "#,##0.0000"
+            ws.cell(r, 5, i["unidade"])
+            ws.cell(r, 6, f["fornecedor"])
+            ws.cell(r, 7, f["observacao"])
+            r += 1
+
+    ws = wb.create_sheet("Contratações")
+    topo = _cabecalho(ws, "Plano de suprimentos — contratações", orcamento, obra)
+    ws.cell(topo - 1, 1, "Contratar em = início da tarefa − antecedência − prazo de fabricação ou mobilização (dias corridos).")
+    _titulos(ws, topo, [("Serviço ou empreiteiro", 44), ("Tarefa", 44), ("Início da tarefa", 14), ("Antecedência (dias)", 12),
+                        ("Prazo (dias)", 10), ("Contratar em", 14), ("Situação", 14), ("Fornecedor", 30)])
+    r = topo + 1
+    for c in plano["contratacoes"]:
+        ws.cell(r, 1, c["servico"])
+        ws.cell(r, 2, c["tarefa"] or "tarefa excluída")
+        ws.cell(r, 3, _data(c["inicio"])).number_format = "DD/MM/YYYY"
+        ws.cell(r, 4, c["antecedencia"]).fill = _ENTRADA
+        ws.cell(r, 5, c["prazo"]).fill = _ENTRADA
+        if c["inicio"]:
+            ws[f"F{r}"] = f"=C{r}-D{r}-E{r}"
+            ws[f"F{r}"].number_format = "DD/MM/YYYY"
+        ws.cell(r, 7, "contratado" if c["situacao"] == "contratado" else "a contratar")
+        ws.cell(r, 8, c["fornecedor"])
+        r += 1
+    return _salvar(wb)
+
+
+def contexto(pacote: dict) -> bytes:
+    """Cópia para leitura humana do pacote `contexto_obra` (o que o assistente recebe em JSON)."""
+    c = pacote["conteudo"]
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Obra"
+    ws["A1"] = f"HN OBRA · contexto da obra para o assistente · {pacote['obra']['nome']}"
+    ws["A1"].font = Font(bold=True, size=13)
+    ws["A2"] = f"Gerado em {pacote['gerado_em']} · pacote {pacote['formato']} versão {pacote['versao']}"
+    linha = 4
+    for campo, valor in c["obra"].items():
+        ws.cell(linha, 1, campo).font = _NEGRITO
+        ws.cell(linha, 2, valor)
+        linha += 1
+    for tipo in ("venda", "meta"):
+        orc = c.get(f"orcamento_{tipo}")
+        if not orc:
+            continue
+        for campo, valor in orc["totais"].items():
+            ws.cell(linha, 1, f"{tipo} · {campo}").font = _NEGRITO
+            ws.cell(linha, 2, valor)
+            linha += 1
+        aba = wb.create_sheet(f"Orçamento {tipo}")
+        _titulos(aba, 1, [("Item", 9), ("Descrição", 60), ("Código", 11), ("Un.", 7), ("Quantidade", 13),
+                          ("Custo unitário", 14), ("Custo total", 15), ("Preço total", 15), ("Memória", 50)])
+        for n, l in enumerate(orc["linhas"], 2):
+            aba.cell(n, 1, l["numero"])
+            aba.cell(n, 2, l["descricao"])
+            if l["tipo"] == "item":
+                aba.cell(n, 3, l["codigo"])
+                aba.cell(n, 4, l["unidade"])
+                aba.cell(n, 5, _num(l["quantidade"]))
+                _moeda(aba, n, 6, l["custo_unitario"])
+                aba.cell(n, 9, l["memoria"])
+            else:
+                aba.cell(n, 2).font = _NEGRITO
+            _moeda(aba, n, 7, l["custo_total"])
+            _moeda(aba, n, 8, l["preco_total"])
+    ws.column_dimensions["A"].width = 34
+    ws.column_dimensions["B"].width = 40
+    aba = wb.create_sheet("Cronograma")
+    _titulos(aba, 1, [("Item", 9), ("Tarefa", 60), ("Dias", 8), ("Início", 12), ("Término", 12), ("Predecessoras", 18),
+                      ("Folga", 8), ("Crítica", 9)])
+    for n, t in enumerate(c["cronograma"]["tarefas"], 2):
+        for col, valor in enumerate((t["numero"], t["nome"], t["duracao"], _data(t["inicio"]), _data(t["termino"]),
+                                     t["predecessoras"], t["folga_total"], "sim" if t["critica"] else ""), 1):
+            aba.cell(n, col, valor)
+        for col in (4, 5):
+            aba.cell(n, col).number_format = "DD/MM/YYYY"
+    aba = wb.create_sheet("Suprimentos")
+    _titulos(aba, 1, [("ABC", 6), ("Código", 11), ("Insumo", 58), ("Un.", 7), ("Total", 14), ("Já pedido", 13), ("Saldo", 14),
+                      ("% falta", 9), ("Próximo pedido", 14)])
+    for n, i in enumerate(c["suprimentos"]["insumos"], 2):
+        for col, valor in enumerate((i["faixa"], i["codigo"], i["descricao"], i["unidade"], _num(i["total"]), _num(i["pedido"]),
+                                     _num(i["saldo"]), _num(i["pct_falta"]),
+                                     _data(i["proximos"][0]["pedir_em"]) if i["proximos"] else None), 1):
+            aba.cell(n, col, valor)
+        aba.cell(n, 9).number_format = "DD/MM/YYYY"
+    return _salvar(wb)

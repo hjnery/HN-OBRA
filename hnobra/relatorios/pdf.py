@@ -591,3 +591,61 @@ def cronograma(orcamento: dict, obra: dict, plano: dict, fisico: dict) -> bytes:
     if sem["itens"]:
         r.nota(f"{sem['itens']} item(ns) do orçamento ainda sem tarefa (R$ {dinheiro(sem['venda'])}) não entram neste quadro.")
     return r.bytes()
+
+
+_PRAZO = {"atrasado": ("erro", "atrasado"), "7dias": ("atencao", "em 7 dias"), "14dias": ("ok", "em 14 dias"),
+          "adiante": (None, "")}
+
+
+def suprimentos(orcamento: dict, obra: dict, plano: dict) -> bytes:
+    """Plano de suprimentos (documento interno, pelo orçamento meta): agenda de pedidos e contratações, saldo a
+    comprar por insumo e contratações."""
+    r = Relatorio("Plano de suprimentos", "pedidos, contratações e saldo a comprar", orcamento, obra, paisagem=True)
+    r.ficha()
+    s = plano["resumo"]
+    r.indicadores([("Materiais previstos", f"R$ {dinheiro(s['valor_material'])}", None),
+                   ("Já pedido", pct(s["pct_pedido"]), None),
+                   ("A fazer em 14 dias", str(s["em_14_dias"]), "atencao" if s["em_14_dias"] else None),
+                   ("Atrasados", str(s["atrasados"]), "erro" if s["atrasados"] else "ok")])
+    for aviso in plano["avisos"]:
+        r.nota(aviso["texto"])
+    r.secao("Pedidos e contratações a fazer")
+    colunas = [Coluna("Fazer até", 15, "R", "num"), Coluna("Situação", 15), Coluna("Tipo", 14), Coluna("Código", 12, fonte="num"),
+               Coluna("Descrição", 86), Coluna("Quantidade", 19, "R", "num"), Coluna("Un.", 8),
+               Coluna("Na obra em", 15, "R", "num"), Coluna("Valor (R$)", 19, "R", "num")]
+    linhas = []
+    for a in plano["agenda"]:
+        estado, rotulo = _PRAZO[a["prazo"]]
+        pedido = a["tipo"] == "pedido"
+        linhas.append({"celulas": [_dia(a["data"]), rotulo, "pedido" if pedido else "contratação", a.get("codigo", ""),
+                                   a["descricao"] + (f" — {a['tarefa']}" if a.get("tarefa") else ""),
+                                   numero(a["quantidade"]) if pedido else "", a["unidade"] if pedido else "",
+                                   _dia(a["na_obra"]), dinheiro(a["valor"]) if pedido else ""],
+                       "estados": {1: estado} if estado else None})
+    if linhas:
+        r.tabela(colunas, linhas)
+    else:
+        r.nota("Nenhum pedido ou contratação a fazer.")
+    r.nota("Fazer até = dia em que o material precisa estar na obra − prazo de entrega − margem de segurança (dias corridos). "
+           "A quantidade cobre a janela de consumo da família, arredondada para o lote de compra.")
+
+    r.add_page()
+    r.secao("Saldo a comprar por insumo")
+    colunas = [Coluna("ABC", 7), Coluna("Código", 12, fonte="num"), Coluna("Insumo", 80), Coluna("Un.", 8),
+               Coluna("Total previsto", 20, "R", "num"), Coluna("Já pedido", 18, "R", "num"),
+               Coluna("Saldo a comprar", 20, "R", "num"), Coluna("Falta", 12, "R", "num"), Coluna("Valor (R$)", 20, "R", "num")]
+    r.tabela(colunas, [{"celulas": [i["faixa"], i["codigo"], i["descricao"], i["unidade"], numero(i["total"]), numero(i["pedido"]),
+                                    numero(i["saldo"]), pct(i["pct_falta"]), dinheiro(i["valor"])]} for i in plano["insumos"]]
+             + [{"celulas": ["", "", "Total de materiais", "", "", "", "", "", dinheiro(s["valor_material"])], "estilo": "total"}])
+    r.nota("Curva ABC pelo valor do material no orçamento meta. A: compra programada, cotar com 3 fornecedores. "
+           "B: um pedido por etapa. C: compras agrupadas por mês.")
+    if plano["contratacoes"]:
+        r.secao("Contratações")
+        colunas = [Coluna("Serviço ou empreiteiro", 60), Coluna("Tarefa", 60), Coluna("Início", 15, "R", "num"),
+                   Coluna("Contratar em", 16, "R", "num"), Coluna("Situação", 18), Coluna("Fornecedor", 30)]
+        r.tabela(colunas, [{"celulas": [c["servico"], c["tarefa"] or "tarefa excluída", _dia(c["inicio"]), _dia(c["contratar_em"]),
+                                        "contratado" if c["situacao"] == "contratado" else "a contratar", c["fornecedor"] or ""],
+                            "estados": {4: "ok"} if c["situacao"] == "contratado" else
+                            ({4: _PRAZO[c["prazo_estado"]][0]} if c["prazo_estado"] and _PRAZO[c["prazo_estado"]][0] else None)}
+                           for c in plano["contratacoes"]])
+    return r.bytes()

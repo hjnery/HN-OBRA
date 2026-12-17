@@ -642,21 +642,15 @@ def analitico(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: st
     return linhas
 
 
-def insumos_do_orcamento(con: sqlite3.Connection, con_bases: sqlite3.Connection, orcamento: dict) -> dict[tuple, dict]:
-    """Todos os insumos de um orçamento montado, abrindo as composições (oficiais e HN) até o fim.
+def insumos_por_item(con: sqlite3.Connection, con_bases: sqlite3.Connection, orcamento: dict) -> dict[str, list[tuple]]:
+    """Para cada item de um orçamento montado, os insumos que ele consome, abrindo as composições (oficiais e HN)
+    até o fim: `[(chave, quantidade, dados)]`, com a quantidade já multiplicada pela do item e pelas etapas.
 
-    Chave -> {codigo, descricao, unidade, classe, preco (o usado), preco_oficial, trocado, quantidade, valor}.
+    `dados`: {codigo, descricao, unidade, classe, preco (o usado), preco_oficial, trocado, base}.
     """
     fator = obras._fatores(orcamento)
     arvores = _Arvores(con_bases, orcamento["base"], trocas_do_orcamento(con, orcamento["id"]))
-    saida: dict[tuple, dict] = {}
-
-    def somar(chave: tuple, quantidade: Decimal, dados) -> None:
-        if chave not in saida:
-            saida[chave] = dados() | {"quantidade": Decimal(0), "valor": Decimal(0)}
-        saida[chave]["quantidade"] += quantidade
-        saida[chave]["valor"] += quantidade * saida[chave]["preco"]
-
+    saida: dict[str, list[tuple]] = {}
     for l in orcamento["linhas"]:
         if l["tipo"] != "item":
             continue
@@ -665,6 +659,7 @@ def insumos_do_orcamento(con: sqlite3.Connection, con_bases: sqlite3.Connection,
         arvore = arvores.de(*ref)
         quantidade = Decimal(l["quantidade"]) * fator[l["id"]]
         coeficientes: dict[int, Decimal] = {}
+        linhas = saida.setdefault(l["id"], [])
 
         def acumular(parcela: dict[int, Decimal], vezes: Decimal) -> None:
             for insumo, coef in parcela.items():
@@ -682,17 +677,33 @@ def insumos_do_orcamento(con: sqlite3.Connection, con_bases: sqlite3.Connection,
                 elif i["tipo"] == "COMPOSICAO":
                     acumular(arvore.explosao(i["codigo"]), coef)
                 else:
-                    somar(("livre", i["descricao"], i["unidade"], i["preco"]), coef * quantidade, lambda i=i: {
+                    linhas.append((("livre", i["descricao"], i["unidade"], i["preco"]), coef * quantidade, {
                         "codigo": "HN", "descricao": i["descricao"], "unidade": i["unidade"], "classe": i["classe"] or "material",
-                        "preco": Decimal(i["preco"]), "preco_oficial": None, "trocado": False})
+                        "preco": Decimal(i["preco"]), "preco_oficial": None, "trocado": False, "base": orcamento["base"]}))
         for insumo, coef in coeficientes.items():
             dado = arvore.insumo(insumo)
             preco = arvore.preco_de(insumo)[0] if dado else None
             if preco is None:
                 continue
-            somar((*ref, insumo), coef * quantidade, lambda: {
+            linhas.append(((*ref, insumo), coef * quantidade, {
                 "codigo": insumo, "descricao": dado["descricao"], "unidade": dado["unidade"], "classe": dado["classe"],
-                "preco": preco, "preco_oficial": dado["preco"], "trocado": insumo in arvore.trocas})
+                "preco": preco, "preco_oficial": dado["preco"], "trocado": insumo in arvore.trocas,
+                "base": orcamento["base"]}))
+    return saida
+
+
+def insumos_do_orcamento(con: sqlite3.Connection, con_bases: sqlite3.Connection, orcamento: dict) -> dict[tuple, dict]:
+    """Todos os insumos de um orçamento montado, abrindo as composições (oficiais e HN) até o fim.
+
+    Chave -> {codigo, descricao, unidade, classe, preco (o usado), preco_oficial, trocado, quantidade, valor}.
+    """
+    saida: dict[tuple, dict] = {}
+    for linhas in insumos_por_item(con, con_bases, orcamento).values():
+        for chave, quantidade, dados in linhas:
+            if chave not in saida:
+                saida[chave] = dados | {"quantidade": Decimal(0), "valor": Decimal(0)}
+            saida[chave]["quantidade"] += quantidade
+            saida[chave]["valor"] += quantidade * saida[chave]["preco"]
     return saida
 
 
