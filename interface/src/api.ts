@@ -240,3 +240,63 @@ export function estabilizar(antes: Orcamento | null, novo: Orcamento): Orcamento
   const velhas = new Map(antes.linhas.map((l) => [l.id, l]));
   return { ...novo, linhas: novo.linhas.map((l) => { const v = velhas.get(l.id); return v && JSON.stringify(v) === JSON.stringify(l) ? v : l; }) };
 }
+
+// ---------------------------------------------------------------- Fase 5: planejamento
+export type ItemLigado = { id: string; numero: string; descricao: string; fracao: string };
+export type Tarefa = {
+  id: string; pai_id: string | null; numero: string; nivel: number; tipo: "tarefa" | "marco" | "resumo"; nome: string;
+  duracao: number; equipe: number; externa: boolean; curva: "linear" | "inicio" | "fim"; nao_antes: string | null; limite: string | null;
+  memoria: string; calculavel: boolean; predecessoras: string; itens: ItemLigado[];
+  inicio: string | null; termino: string | null; inicio_tarde: string | null; termino_tarde: string | null;
+  folga_total: number | null; folga_livre: number | null; critica: boolean; restricao_domina: boolean;
+  custo_meta: string; valor_venda: string; base_inicio?: string; base_termino?: string; desvio_dias?: number;
+};
+export type Dependencia = { id: string; de: string; para: string; tipo: "TI" | "II" | "TT" | "IT"; defasagem: number; de_numero: string; para_numero: string };
+export type Feriado = { id: string | null; data: string; nome: string; ambito: string; trabalha: boolean };
+export type LinhaBase = { id: string; nome: string; data: string; inicio: string; termino: string; valor_venda: string; custo_meta: string };
+export type NaoProgramado = { venda: string; meta: string; itens: number };
+export type Plano = {
+  obra_id: string; tem_meta: boolean; inicio: string | null;
+  calendario: { jornada: string[]; chuva_meses: number[]; chuva_fator: string; feriados: Feriado[] };
+  tarefas: Tarefa[]; dependencias: Dependencia[];
+  prazo: { inicio: string; termino: string; dias_uteis: number; dias_corridos: number } | null;
+  criticas: number; totais: { venda: string; meta: string }; nao_programado: NaoProgramado; itens_livres: ItemLigado[];
+  avisos: { tipo: string; tarefa_id: string | null; texto: string }[]; linhas_base: LinhaBase[];
+  base?: { id: string; nome: string; inicio: string; termino: string; desvio_dias: number };
+  estado: Record<string, unknown>;
+};
+export type VisaoFF = { periodos: string[]; pct: string[]; acumulado: string[]; acumulado_pct: string[]; total: string; orcamento: string };
+export type EtapaFF = { numero: string; nome: string; venda: string[]; meta: string[]; venda_total: string; meta_total: string; venda_pct: string[]; meta_pct: string[] };
+export type FisicoFinanceiro = {
+  periodo: string; periodos: { inicio: string; fim: string; rotulo: string }[]; etapas: EtapaFF[]; venda: VisaoFF; meta: VisaoFF;
+  saldo_acumulado: string[]; nao_programado: NaoProgramado;
+};
+
+export const planoApi = {
+  obter: (obra: string, base?: string | null) => pedir<Plano>(`/api/obras/${obra}/planejamento${base ? `?base=${base}` : ""}`),
+  gerar: (obra: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/obras/${obra}/planejamento/gerar`, json("POST", dados)),
+  restaurar: (obra: string, estado: Record<string, unknown>) => pedir<Plano>(`/api/obras/${obra}/planejamento/estado`, json("PUT", estado)),
+  calendario: (obra: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/obras/${obra}/planejamento/calendario`, json("PUT", dados)),
+  criarFeriado: (obra: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/obras/${obra}/planejamento/feriados`, json("POST", dados)),
+  excluirFeriado: (id: string) => pedir<Plano>(`/api/feriados/${id}`, { method: "DELETE" }),
+  criarTarefa: (obra: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/obras/${obra}/planejamento/tarefas`, json("POST", dados)),
+  editarTarefa: (id: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/tarefas/${id}`, json("PATCH", dados)),
+  excluirTarefa: (id: string) => pedir<Plano>(`/api/tarefas/${id}`, { method: "DELETE" }),
+  criarDependencia: (obra: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/obras/${obra}/planejamento/dependencias`, json("POST", dados)),
+  editarDependencia: (id: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/dependencias/${id}`, json("PATCH", dados)),
+  excluirDependencia: (id: string) => pedir<Plano>(`/api/dependencias/${id}`, { method: "DELETE" }),
+  salvarBase: (obra: string, nome: string) => pedir<Plano>(`/api/obras/${obra}/planejamento/linhas-base`, json("POST", { nome })),
+  excluirBase: (id: string) => pedir<Plano>(`/api/linhas-base/${id}`, { method: "DELETE" }),
+  fisico: (obra: string, periodo: string) => pedir<FisicoFinanceiro>(`/api/obras/${obra}/fisico-financeiro?periodo=${periodo}`),
+  excel: (obra: string, periodo: string) => `/api/obras/${obra}/excel/cronograma?periodo=${periodo}`,
+  pdf: (obra: string, periodo: string) => `/api/obras/${obra}/pdf/cronograma?periodo=${periodo}`,
+};
+
+export const TIPOS_DEPENDENCIA: Record<string, string> = {
+  TI: "Término → início (começa quando a outra termina)", II: "Início → início (começam juntas)",
+  TT: "Término → término (terminam juntas)", IT: "Início → término (termina quando a outra começa)" };
+const DIA_MS = 86400000;
+/** Datas ISO (aaaa-mm-dd) como dias inteiros, sem fuso horário no caminho. */
+export const diaNum = (iso: string) => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / DIA_MS);
+export const numDia = (n: number) => new Date(n * DIA_MS).toISOString().slice(0, 10);
+export const diaSemana = (n: number) => (new Date(n * DIA_MS).getUTCDay() + 6) % 7; // 0 = segunda

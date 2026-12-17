@@ -261,6 +261,86 @@
       "tela": "obra-relatorios",
       "titulo": "Analítico do SICRO em Excel",
       "texto": "O Excel analítico de obra no SICRO traz cada composição como o DNIT publica (seções A a E, produção, FIC) com as contas em fórmula, o transporte não incluso e os materiais sem preço marcados na coluna de observação."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Comece pelo rascunho, depois solte o que anda em paralelo",
+      "texto": "O cronograma gerado vem em série: cada tarefa espera a anterior. Obra de verdade tem frentes simultâneas. Troque as dependências das tarefas que podem andar juntas (instalações com alvenaria, por exemplo) e veja o prazo cair."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Duração = horas da composição ÷ equipe",
+      "texto": "A duração sai das horas do profissional que comanda o serviço (pedreiro na alvenaria) divididas pela equipe × horas do dia. Dobrar a equipe corta a duração pela metade. A conta aparece nos detalhes da tarefa; se digitar a duração, vale a sua."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Crítica é a tarefa que comanda o prazo",
+      "texto": "Tarefa crítica (barra vermelha hachurada, ■ na folga) não pode atrasar: cada dia perdido nela empurra o fim da obra. Para ganhar prazo, mexa só nas críticas: mais equipe, outra sequência ou começar junto com a anterior (II)."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Quatro tipos de dependência",
+      "texto": "TI: começa quando a outra termina (o normal). II: começam juntas, com defasagem (chapisco 3 dias depois de iniciar a alvenaria = II+3). TT: terminam juntas. IT: raro. Digite na coluna “Depende de”: 2.1 · 2.1II+3 · 1.4TT-2."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Arrastar a barra cria uma restrição",
+      "texto": "Arrastar a barra para outra data grava “não iniciar antes de”. Use para datas que não dependem da obra (liberação do terreno, chegada de material importado). Se for só sequência, prefira dependência: restrição não se move quando o resto muda."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Cura, secagem e prazos de espera",
+      "texto": "Espera sem trabalho (cura do concreto, secagem do reboco) entra como defasagem na dependência: desforma = TI+7 depois da concretagem. A defasagem conta dias úteis da obra, então confira quando o prazo for em dias corridos."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Sábado de meia jornada e chuva",
+      "texto": "Um sábado de 4 h rende meio dia. No período chuvoso (janeiro a maio em Teresina), só as tarefas marcadas como “a céu aberto” rendem menos: cobertura, fachada, terraplenagem, pavimentação. Ajuste meses e percentual em Calendário."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Carnaval e Corpus Christi não vêm marcados",
+      "texto": "O programa traz os feriados nacionais, o Dia do Piauí (19/10) e o aniversário de Teresina (16/08). Pontos facultativos e recessos de fim de ano você cadastra em Calendário, senão o prazo sai otimista."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Salve a linha de base quando o plano for aprovado",
+      "texto": "A linha de base congela datas e valores do plano combinado com o cliente. Depois, escolha-a em “Comparar com…” para ver, tarefa a tarefa, quantos dias úteis cada uma desviou."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Item novo no orçamento precisa de tarefa",
+      "texto": "Item lançado no orçamento meta depois de gerar o cronograma fica “sem tarefa” e fora do físico-financeiro. O aviso amarelo mostra quantos são; ligue cada um a uma tarefa nos detalhes dela."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Pavimentação: duração pela produção da equipe",
+      "texto": "Em obra no SICRO a duração vem da produção horária da equipe que o DNIT publica (quantidade ÷ produção ÷ horas do dia). “Equipe” ali é o número de equipes mecanizadas. Transporte costuma andar junto com o serviço: ligue com II."
+    },
+    {
+      "tela": "obra-fisico",
+      "titulo": "Venda é o que entra, meta é o que sai",
+      "texto": "A visão de venda mostra o faturamento previsto ao cliente (preço com BDI); a de meta, o desembolso da HN (custo). O saldo acumulado é a diferença: se ficar negativo em algum período, a obra precisa de capital de giro."
+    },
+    {
+      "tela": "obra-fisico",
+      "titulo": "A soma dos períodos fecha com o orçamento",
+      "texto": "Cada valor é repartido em centavos de modo que a soma dos períodos seja exatamente o total do orçamento. Se o total programado for menor que o do orçamento, há item sem tarefa: o aviso amarelo leva ao Planejamento."
+    },
+    {
+      "tela": "obra-fisico",
+      "titulo": "Curva de cada tarefa",
+      "texto": "Por padrão o valor da tarefa se distribui por igual nos dias trabalhados. Serviço que gasta mais no começo (compra do material logo de saída) pode usar “início carregado”; o que concentra no fim, “fim carregado”. Ajuste nos detalhes da tarefa."
+    },
+    {
+      "tela": "obra-fisico",
+      "titulo": "Para medição, use o período do contrato",
+      "texto": "Contrato com medição mensal: use Mensal. Obra curta ou acompanhamento de caixa: Quinzenal ou Semanal. O PDF para o cliente leva só a visão de venda; o Excel traz venda e meta e é de uso interno."
+    },
+    {
+      "tela": "obra-fisico",
+      "titulo": "Curva S muito empinada no fim é sinal de risco",
+      "texto": "Uma curva S saudável acelera no meio e desacelera no fim. Se a maior parte do valor fica nos últimos períodos, qualquer atraso estoura o prazo e o caixa: antecipe frentes ou reveja a sequência."
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Database, HardHat, Layers, LayoutDashboard, Settings, CalendarRange, Store, Truck } from "lucide-react";
+import { Database, HardHat, Layers, LayoutDashboard, Settings, Store, Truck } from "lucide-react";
 import ComposicoesHN from "./ComposicoesHN";
 import Mercado from "./Mercado";
 import Bases from "./Bases";
@@ -14,7 +14,6 @@ const MENU: { id: string; rotulo: string; icone: JSX.Element; fase?: string }[] 
   { id: "obras", rotulo: "Obras", icone: <HardHat size={18} /> },
   { id: "mercado", rotulo: "Mercado", icone: <Store size={18} /> },
   { id: "composicoes", rotulo: "Composições HN", icone: <Layers size={18} /> },
-  { id: "plan", rotulo: "Planejamento", icone: <CalendarRange size={18} />, fase: "Fase 5" },
   { id: "sup", rotulo: "Suprimentos", icone: <Truck size={18} />, fase: "Fase 6" },
   { id: "config", rotulo: "Configurações", icone: <Settings size={18} />, fase: "Fase 6" },
 ];

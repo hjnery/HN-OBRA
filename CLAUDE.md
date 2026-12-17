@@ -39,10 +39,12 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 ## Estrutura
 
 - `hnobra/nucleo/` regras de cálculo puras (sem banco, sem interface): dinheiro, composição, orçamento, BDI, EAP, ABC, revisão, mercado, margem, conferência,
-  `sicro.py` (regra de custo do SICRO) e `codigos.py` (código como cada base escreve)
+  `sicro.py` (regra de custo do SICRO), `codigos.py` (código como cada base escreve), `cpm.py` (caminho crítico), `calendario.py` (jornada, feriados,
+  chuva) e `fisico.py` (duração pela mão de obra, distribuição no centavo, períodos)
 - `hnobra/importadores/` um módulo por base (`sinapi.py`, `sicro.py`); amostras de teste em `tests/amostras/`
 - `hnobra/dados/` banco SQLite, esquema e migrações (`bases.py` preços oficiais, `obras.py` obras e orçamentos,
-  `precos.py` composições HN, troca em lote e conferência, `mercado.py` preços de mercado, fornecedores e CUB)
+  `precos.py` composições HN, troca em lote e conferência, `mercado.py` preços de mercado, fornecedores e CUB,
+  `planejamento.py` cronograma, calendário, linha de base e físico-financeiro)
 - `hnobra/api/` FastAPI local (127.0.0.1)
 - `hnobra/relatorios/` Excel e PDF (`pdf.py` no padrão HN, com logo e fontes em `recursos/`)
 - `hnobra/desktop.py` janela desktop (pywebview)
@@ -53,9 +55,13 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 
 ## Situação
 
-Fases 0, 1, 2, 3 e 4 concluídas. Próxima: Fase 5 (planejamento: cronograma, CPM, Gantt, físico-financeiro).
+Fases 0, 1, 2, 3, 4 e 5 concluídas. Próxima: Fase 6 (suprimentos, pacote de troca com o assistente, configurações).
 Pendências assumidas estão em `docs/decisoes.md` (desfazer geral, colar do Excel, Ctrl+K, troca por outra base
-sem tela, limites de mercado sem tela de configuração, orçamento com duas bases, aquisição de ligante betuminoso).
+sem tela, limites de mercado sem tela de configuração, orçamento com duas bases, aquisição de ligante betuminoso,
+modelos de sequência por tipologia, defasagem em dias corridos, conferir feriados municipais).
+
+Datas, folgas e valores das tarefas nunca são gravados: `planejamento.plano()` calcula ao ler. O Gantt é SVG próprio
+em `interface/src/obra/Planejamento.tsx`.
 
 Código de insumo só identifica o material junto com a base (SINAPI 20191 ≠ SICRO M0191): tabela nova que guarde
 código de insumo guarda também a base.

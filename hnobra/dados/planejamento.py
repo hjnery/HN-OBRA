@@ -310,7 +310,10 @@ class _Plano:
             self.cpm = cpm.calcular(entrada, [cpm.Dependencia(d["de"], d["para"], d["tipo"], d["defasagem"]) for d in self.deps],
                                     lambda t, inicio: linha.fim(inicio, t.duracao, externas[t.id]))
         except cpm.Ciclo as erro:
-            nomes = [f"“{self.por_id[i]['nome']}”" for i in erro.tarefas]
+            def curto(t: dict) -> str:
+                nome = t["nome"] if len(t["nome"]) <= 32 else t["nome"][:30].rstrip() + "…"
+                return f"{t['numero']} {nome}"
+            nomes = [curto(self.por_id[i]) for i in erro.tarefas]
             raise Invalido("dependência circular: " + " → ".join(nomes + nomes[:1])
                            + ". Uma tarefa não pode depender, mesmo indiretamente, dela mesma.") from erro
 

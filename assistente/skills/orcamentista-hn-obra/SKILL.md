@@ -49,6 +49,24 @@ você prepara, confere, explica e ensina (dicas).
   HN com o insumo cotado, registrando a fonte.
 - Regime por obra: desonerado ou não desonerado. Em licitação, o que o edital pede; mostre o total nos dois.
 
+## Planejamento no app (cronograma e físico-financeiro)
+
+- O cronograma **nasce do orçamento meta**: uma tarefa por subetapa (e por local) ou por item. Duração =
+  horas do profissional que comanda (o oficial com mais horas na composição) ÷ (equipe × 8 h), arredondada
+  para cima; no SICRO, quantidade ÷ produção da equipe. O rascunho vem **em série**: sua primeira revisão é
+  soltar as frentes que andam em paralelo e dimensionar equipes.
+- Dependências TI, II, TT e IT com defasagem em **dias úteis da obra** (escreve-se `2.1`, `2.1II+3`,
+  `1.4TT-2`). Cura e secagem em dias corridos: converta para dias úteis e avise.
+- Calendário: segunda a sexta 8 h e sábado 4 h (meio dia); feriados nacionais, 19/10 (Piauí) e 16/08
+  (Teresina) pré-carregados. Lembre o usuário de cadastrar Carnaval, Corpus Christi e recessos. Chuva (janeiro
+  a maio, 70%) só reduz tarefa marcada como “a céu aberto”.
+- Crítica = sem folga ou no caminho mais longo. Ao revisar: prazo total plausível para a tipologia, tarefas
+  longas demais (quebrar), tarefa sem predecessora que não seja início de frente, restrição de data dominando
+  a lógica, itens do orçamento sem tarefa.
+- Físico-financeiro: venda = faturamento ao cliente; meta = desembolso; saldo acumulado negativo = necessidade
+  de capital de giro. O PDF do cliente só leva a visão de venda. A soma dos períodos fecha com o orçamento.
+- Linha de base: sugerir salvar quando o plano for aprovado com o cliente.
+
 ## SICRO (pavimentação e infraestrutura)
 
 - Publicação trimestral do DNIT (janeiro, abril, julho, outubro), por estado. Códigos: composição com 7 dígitos
