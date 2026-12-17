@@ -216,6 +216,51 @@
       "tela": "obra-relatorios",
       "titulo": "PDF para o cliente, Excel para trabalhar",
       "texto": "O PDF sai no padrão HN com responsável técnico, data-base e revisão. Emita a revisão antes de gerar, para o documento sair com o número certo."
+    },
+    {
+      "tela": "bases",
+      "titulo": "SINAPI para edificação, SICRO para pavimentação",
+      "texto": "O SINAPI (Caixa) é mensal e cobre edificações. O SICRO (DNIT) sai por trimestre (janeiro, abril, julho, outubro), um pacote .7z por estado, e cobre terraplenagem, pavimentação, drenagem e obras de arte. “Importar pacote” reconhece qual é."
+    },
+    {
+      "tela": "bases",
+      "titulo": "Como ler uma composição do SICRO",
+      "texto": "Equipamento e mão de obra são por hora da equipe; divididos pela produção dão o custo de execução. O FIC é a chuva: incide sobre a mão de obra e o equipamento parado. Material, atividades auxiliares e tempo fixo já são por unidade do serviço."
+    },
+    {
+      "tela": "bases",
+      "titulo": "SICRO desonerado é calculado",
+      "texto": "O DNIT só publica as composições sem desoneração. Com desoneração, o programa recalcula todas pela mesma regra com os preços desonerados de mão de obra e equipamento. Em licitação, diga isso na memória do orçamento."
+    },
+    {
+      "tela": "obras",
+      "titulo": "Uma base por orçamento",
+      "texto": "Obra de pavimentação nasce no SICRO; as demais, no SINAPI. O orçamento usa uma base só. Serviço de edificação dentro de uma obra de pavimentação (ou o contrário) entra como composição própria HN, com preço e fonte."
+    },
+    {
+      "tela": "obra-orcamento",
+      "titulo": "SICRO: o transporte é item à parte",
+      "texto": "O custo do serviço não inclui o transporte dos materiais até a pista. Abra o painel do item: ele mostra quantas toneladas por unidade e lança o transporte (t·km) com a distância média que você informar, já com a memória de cálculo."
+    },
+    {
+      "tela": "obra-orcamento",
+      "titulo": "SICRO: ligante betuminoso fica fora",
+      "texto": "CAP, emulsão e asfalto diluído não têm preço no SICRO: entram como zero no concreto asfáltico, na imprimação e na pintura de ligação. A faixa amarela no topo mostra as toneladas a orçar à parte (aquisição pela ANP + transporte)."
+    },
+    {
+      "tela": "obra-orcamento",
+      "titulo": "Massa asfáltica é por tonelada",
+      "texto": "Concreto asfáltico é medido em t: área × espessura × massa específica (cerca de 2,4 t/m³ compactado). Base e sub-base são em m³ compactado. Anote a conta na memória de cálculo do item."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "SICRO: hora de equipamento também compara",
+      "texto": "No SICRO os insumos de maior peso costumam ser brita, pó de pedra e horas de equipamento. Preço de locação com nota fiscal ou cotação pode substituir a hora produtiva no orçamento meta; a hora parada segue a do DNIT."
+    },
+    {
+      "tela": "obra-relatorios",
+      "titulo": "Analítico do SICRO em Excel",
+      "texto": "O Excel analítico de obra no SICRO traz cada composição como o DNIT publica (seções A a E, produção, FIC) com as contas em fórmula, o transporte não incluso e os materiais sem preço marcados na coluna de observação."
     }
   ]
 }

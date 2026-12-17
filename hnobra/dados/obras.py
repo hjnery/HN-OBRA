@@ -103,7 +103,10 @@ class NaoEncontrado(LookupError):
 
 # colunas acrescentadas depois da Fase 2: bancos já criados recebem por ALTER TABLE
 _COLUNAS_NOVAS = (("item_eap", "venda_id", "TEXT"), ("item_orcamento", "composicao_hn_id", "TEXT"),
-                  ("item_orcamento", "preco_trocado", "INTEGER NOT NULL DEFAULT 0"))
+                  ("item_orcamento", "preco_trocado", "INTEGER NOT NULL DEFAULT 0"),
+                  # o código de insumo só identifica o material junto com a base (SINAPI 20191 ≠ SICRO M0191 = 20191)
+                  ("preco_mercado", "base", "TEXT NOT NULL DEFAULT 'SINAPI'"),
+                  ("composicao_hn", "base", "TEXT NOT NULL DEFAULT 'SINAPI'"))
 
 
 def criar_esquema(con: sqlite3.Connection) -> None:
@@ -485,6 +488,9 @@ def _servico(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc: dict, 
     arvore = precos.arvore_do_orcamento(con, con_bases, orc)
     if tipo == "HN":
         hn = precos.composicao_hn(con, origem.get("composicao_hn_id") or "")
+        if hn["base"] != orc["base"]:
+            raise Invalido(f"a composição {hn['codigo']} usa códigos do {hn['base']} e este orçamento é {orc['base']}; "
+                           "crie a composição própria a partir deste orçamento")
         precos.exigir_justificativa(con, orc, hn)
         achado = {"descricao": hn["descricao"], "unidade": hn["unidade"]}
         codigo, rotulo = 0, f"composição {hn['codigo']}"
@@ -680,6 +686,16 @@ def analitico_do_item(con: sqlite3.Connection, con_bases: sqlite3.Connection, no
                             (i["uf"], i["regime"], i["mes"]), i["unidade"], custo)
 
 
+def sicro_do_item(con: sqlite3.Connection, con_bases: sqlite3.Connection, no_id: str) -> dict:
+    """Item do SICRO aberto como o DNIT publica (seções, parcelas, transporte), com os preços do orçamento."""
+    i = _linha(con, """SELECT i.*, e.orcamento_id FROM item_orcamento i JOIN item_eap e ON e.id=i.item_eap_id
+                       WHERE e.id=? AND e.excluido_em IS NULL AND i.excluido_em IS NULL""", no_id)
+    if i["base"] != "SICRO" or i["origem_tipo"] != "COMPOSICAO":
+        raise Invalido("este item não é uma composição do SICRO")
+    arvore = precos.Arvore(con_bases, "SICRO", i["uf"], i["regime"], i["mes"], precos.trocas_do_orcamento(con, i["orcamento_id"]))
+    return precos.sicro_aberta(arvore, i["codigo"])
+
+
 def analiticos(con: sqlite3.Connection, con_bases: sqlite3.Connection, orcamento: dict) -> dict[str, list[dict]]:
     """Composição aberta de todos os itens de um orçamento montado (para o Excel analítico)."""
     cache: dict[tuple, list[dict]] = {}
@@ -693,6 +709,21 @@ def analiticos(con: sqlite3.Connection, con_bases: sqlite3.Connection, orcamento
                     con, con_bases, orcamento["id"], o["tipo"], 0 if o["tipo"] == "HN" else o["codigo"],
                     o.get("composicao_hn_id"), (o["uf"], o["regime"], o["mes"]), l["unidade"], Decimal(l["custo_unitario"]))
             saida[l["id"]] = cache[chave]
+    return saida
+
+
+def sicro_abertas(con: sqlite3.Connection, con_bases: sqlite3.Connection, orcamento: dict) -> dict[str, dict]:
+    """Itens que são composição do SICRO, abertos como o DNIT publica (para o Excel analítico)."""
+    trocas = precos.trocas_do_orcamento(con, orcamento["id"])
+    arvores: dict[tuple, precos.Arvore] = {}
+    saida = {}
+    for l in orcamento["linhas"]:
+        o = l.get("origem")
+        if l["tipo"] == "item" and o["base"] == "SICRO" and o["tipo"] == "COMPOSICAO":
+            ref = (o["uf"], o["regime"], o["mes"])
+            if ref not in arvores:
+                arvores[ref] = precos.Arvore(con_bases, "SICRO", *ref, trocas)
+            saida[l["id"]] = precos.sicro_aberta(arvores[ref], o["codigo"])
     return saida
 
 

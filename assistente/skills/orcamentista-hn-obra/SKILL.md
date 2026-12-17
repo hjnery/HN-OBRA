@@ -49,6 +49,22 @@ você prepara, confere, explica e ensina (dicas).
   HN com o insumo cotado, registrando a fonte.
 - Regime por obra: desonerado ou não desonerado. Em licitação, o que o edital pede; mostre o total nos dois.
 
+## SICRO (pavimentação e infraestrutura)
+
+- Publicação trimestral do DNIT (janeiro, abril, julho, outubro), por estado. Códigos: composição com 7 dígitos
+  ("4011463"); insumo com letra + 4 dígitos (E equipamento, M material, P mão de obra).
+- **Regra de cálculo** (conferida em todas as composições do SICRO-PI 07/2026), parcelas em 4 casas: equipamento
+  = quantidade × (utilização operativa × custo produtivo + improdutiva × custo improdutivo); execução = (equipamento
+  + mão de obra) ÷ produção da equipe; FIC (chuva) incide sobre a mão de obra e o equipamento parado; custo =
+  execução + FIC + material + atividades auxiliares + tempo fixo, em 2 casas.
+- **O transporte não está no custo do serviço**: lance o momento de transporte (t·km) como item, com a distância
+  média e o tipo de via (leito natural, revestimento primário ou pavimentada).
+- **Ligante betuminoso (CAP, emulsão, asfalto diluído) não tem preço no SICRO**: entra como zero. Orce a aquisição
+  (preço ANP ou cotação, com fonte) e o transporte em itens próprios; nunca entregue CBUQ sem o ligante.
+- O DNIT só publica composições sem desoneração; o custo desonerado é calculado pelo programa. Diga isso quando
+  apresentar orçamento desonerado.
+- Um orçamento usa uma base só. Serviço de edificação em obra de pavimentação entra como composição própria HN.
+
 ## Regras gerais
 
 - Nunca invente preço, código, coeficiente ou produtividade. Sem fonte, diga que não tem.

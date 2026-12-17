@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Search, Trash2, X } from "lucide-react";
-import { api, brl, hnApi, mesBR, REGIMES, truncar2, type Achado, type ComposicaoHN, type ItemHN, type Orcamento } from "./api";
+import { api, brl, cod, hnApi, mesBR, REGIMES, truncar2, type Achado, type ComposicaoHN, type ItemHN, type Orcamento } from "./api";
 
 type Ref = { base: string; uf: string; regime: string; mes: string };
 const CLASSES: Record<string, string> = { material: "Material", mao_obra: "Mão de obra", equipamento: "Equipamento" };
@@ -25,13 +25,13 @@ export default function EditorHN({ id, orc, licitacao, fechar, salvo }: {
   useEffect(() => {
     if (id) hnApi.obter(id, orc?.id).then((c) => { setComp(c); setCab({ descricao: c.descricao, unidade: c.unidade, motivo: c.motivo, justificativa: c.justificativa }); setItens(c.itens); setRef(c.referencia); }).catch((e) => setErro(e.message));
     else if (!orc) api.referencias().then((refs) => {  // sem orçamento: a referência mais recente, de preferência não desonerada
-      const r = [...refs].sort((a, b) => b.mes.localeCompare(a.mes) || (a.regime === "SD" ? -1 : b.regime === "SD" ? 1 : 0))[0];
+      const r = refs.filter((x) => x.base === "SINAPI").sort((a, b) => b.mes.localeCompare(a.mes) || (a.regime === "SD" ? -1 : b.regime === "SD" ? 1 : 0))[0];
       if (r) setRef({ base: r.base, uf: r.uf, regime: r.regime, mes: r.mes });
     });
   }, [id, orc?.id]);
   useEffect(() => {
     if (!ref || q.trim().length < 2) { setAchados([]); return; }
-    const t = setTimeout(() => api.busca(q, tipoBusca, ref.uf, ref.regime, ref.mes).then(setAchados).catch(() => setAchados([])), 200);
+    const t = setTimeout(() => api.busca(q, tipoBusca, ref.uf, ref.regime, ref.mes, ref.base).then(setAchados).catch(() => setAchados([])), 200);
     return () => clearTimeout(t);
   }, [q, tipoBusca, ref]);
   useEffect(() => {
@@ -48,7 +48,7 @@ export default function EditorHN({ id, orc, licitacao, fechar, salvo }: {
 
   function incluir(a: Achado) {
     const tipo = tipoBusca === "insumo" ? "INSUMO" : "COMPOSICAO";
-    if (itens.some((i) => i.tipo === tipo && i.codigo === a.codigo)) { setErro(`${a.codigo} já está na composição; altere o coeficiente da linha.`); return; }
+    if (itens.some((i) => i.tipo === tipo && i.codigo === a.codigo)) { setErro(`${cod(a.base, a.codigo)} já está na composição; altere o coeficiente da linha.`); return; }
     setItens([...itens, { tipo, codigo: a.codigo, descricao: a.descricao, unidade: a.unidade, coeficiente: "1", preco: a.valor, classe: null, fonte: "" }]);
     setQ(""); setAchados([]); setMudou(true); setErro(null);
     setTimeout(() => { ultimo.current?.focus(); ultimo.current?.select(); }, 0);
@@ -74,7 +74,7 @@ export default function EditorHN({ id, orc, licitacao, fechar, salvo }: {
         <div>
           <div className="mono mudo">{comp ? comp.codigo : "Nova"} · composição própria HN{ref && <> · preços de {ref.base} {mesBR(ref.mes)} · {ref.uf} · {REGIMES[ref.regime]}</>}</div>
           <h2>{cab.descricao || "Nova composição própria"}</h2>
-          {comp?.origem && <div className="mudo pequeno">Cópia de {comp.origem.base} {comp.origem.codigo} ({comp.origem.uf} {mesBR(comp.origem.mes)}). A oficial não é alterada.</div>}
+          {comp?.origem && <div className="mudo pequeno">Cópia de {comp.origem.base} {cod(comp.origem.base, comp.origem.codigo)} ({comp.origem.uf} {mesBR(comp.origem.mes)}). A oficial não é alterada.</div>}
         </div>
         <button className="fechar" onClick={sair} title="Fechar (Esc)"><X size={18} /></button>
       </div>
@@ -111,7 +111,7 @@ export default function EditorHN({ id, orc, licitacao, fechar, salvo }: {
                       <input placeholder="Fonte do preço: fornecedor, data e documento (obrigatório)" value={i.fonte} onChange={(e) => mudar(n, { fonte: e.target.value })} />
                     </div>
                   ) : (
-                    <><span className={`tag ${i.tipo === "COMPOSICAO" ? "comp" : "ins"}`}>{i.tipo === "COMPOSICAO" ? "C" : "I"}</span> <span className="mono mudo">{i.codigo}</span> <span className="mono mudo">· {i.unidade}</span><div>{i.descricao}</div></>
+                    <><span className={`tag ${i.tipo === "COMPOSICAO" ? "comp" : "ins"}`}>{i.tipo === "COMPOSICAO" ? "C" : "I"}</span> <span className="mono mudo">{cod(ref?.base, i.codigo)}</span> <span className="mono mudo">· {i.unidade}</span><div>{i.descricao}</div></>
                   )}
                 </td>
                 <td className="num"><input ref={n === itens.length - 1 ? ultimo : undefined} className="celula-num mono" inputMode="decimal" value={i.coeficiente.replace(".", ",")}
@@ -145,7 +145,7 @@ export default function EditorHN({ id, orc, licitacao, fechar, salvo }: {
         {achados.length > 0 && (
           <div className="tabela-rolagem baixa"><table className="tabela compacta clicavel"><tbody>
             {achados.slice(0, 40).map((a) => (
-              <tr key={a.codigo} onClick={() => incluir(a)}><td className="mono">{a.codigo}</td><td>{a.descricao}</td><td className="mono">{a.unidade}</td><td className="num mono">{a.valor == null ? "sem preço" : brl(a.valor)}</td></tr>
+              <tr key={a.codigo} onClick={() => incluir(a)}><td className="mono">{cod(a.base, a.codigo)}</td><td>{a.descricao}</td><td className="mono">{a.unidade}</td><td className="num mono">{a.valor == null ? "sem preço" : brl(a.valor)}</td></tr>
             ))}
           </tbody></table></div>
         )}

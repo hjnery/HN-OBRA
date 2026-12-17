@@ -18,10 +18,11 @@ class Conferencia:
     conferidas: int = 0
     sem_dados: int = 0
     divergentes: list[tuple[int, Decimal, Decimal]] = field(default_factory=list)  # (código, publicado, recalculado)
+    calculado: bool = False  # regime sem custo publicado pela base: custos calculados pelo programa
 
     @property
     def aprovada(self) -> bool:
-        return self.conferidas > 0 and not self.divergentes
+        return (self.calculado or self.conferidas > 0) and not self.divergentes
 
 
 def conferir(pacote: PacoteSinapi, uf: str, regime: str) -> Conferencia:

@@ -14,7 +14,9 @@ from datetime import date
 from decimal import Decimal
 
 from hnobra.dados import bases, obras
+from hnobra.nucleo import codigos
 from hnobra.nucleo import conferencia as regra_conferencia
+from hnobra.nucleo import sicro as regra_sicro
 from hnobra.nucleo.composicao import REGRA_SINAPI, ItemArvore, custo_em_arvore
 from hnobra.nucleo.dinheiro import Modo
 from hnobra.nucleo.mercado import pode_usar_mercado
@@ -66,7 +68,42 @@ class Arvore:
         return self._explosao[codigo]
 
     def custo(self, itens: list[ItemArvore]) -> tuple[Decimal | None, dict[str, Decimal]]:
-        return custo_em_arvore(itens, self.itens_de, self.preco_de, REGRA_SINAPI, self.memo)
+        """Custo de uma lista de itens (composição HN). No SICRO, cada composição auxiliar entra pelo custo dela."""
+        return custo_em_arvore(itens, self.itens_de, self.preco_de, REGRA_SINAPI, self.memo,
+                               self.custo_sicro if self.base == "SICRO" else None)
+
+    def custo_composicao(self, codigo: int) -> tuple[Decimal | None, dict[str, Decimal]]:
+        """Custo de uma composição da base recalculado com as trocas de preço, pela regra da base."""
+        return self.custo_sicro(codigo) if self.base == "SICRO" else self.custo(self.itens_de(codigo))
+
+    def trocada(self, codigo: int) -> bool:
+        return bool(self.trocas) and bool(set(self.explosao(codigo)) & set(self.trocas))
+
+    def preco_sicro(self, tipo: str, codigo: int) -> Decimal | None:
+        """Preço que entra numa linha de composição do SICRO: insumo (com troca) ou custo da composição auxiliar."""
+        if tipo == "INSUMO":
+            return self.preco_de(codigo)[0]
+        if self.trocada(codigo):
+            return self.custo_sicro(codigo)[0]
+        return bases.custo_unitario(self.con, self.base, self.uf, self.regime, self.mes, "COMPOSICAO", codigo)
+
+    def custo_sicro(self, codigo: int) -> tuple[Decimal | None, dict[str, Decimal]]:
+        """Composição do SICRO pela regra do DNIT (`hnobra.nucleo.sicro`), descendo só onde há preço trocado."""
+        chave = ("sicro", codigo)
+        if chave not in self.memo:
+            estrutura = bases.sicro_estrutura(self.con, self.ref[1], codigo) if self.ref else None
+            if estrutura is None:
+                self.memo[chave] = (None, {})
+            else:
+                def partes_de(aux: int) -> dict[str, Decimal]:
+                    if self.trocada(aux):
+                        return self.custo_sicro(aux)[1]
+                    c = self.publicado("COMPOSICAO", aux)
+                    return {} if c is None else {"material": c.material, "mao_obra": c.mao_obra, "equipamento": c.equipamento}
+
+                r = regra_sicro.custo_sicro(estrutura, self.preco_sicro, partes_de)
+                self.memo[chave] = (r.custo or None, r.partes)
+        return self.memo[chave]
 
     def publicado(self, tipo: str, codigo: int) -> Custos | None:
         """Custo publicado pela base, repartido em material, mão de obra e equipamento."""
@@ -127,10 +164,10 @@ def custos_do_item(con: sqlite3.Connection, arvore: Arvore, tipo: str, codigo: i
         preco, classe = arvore.preco_de(codigo)
         return (None if not preco else repartir(preco, {classe: Decimal(1)})), codigo in arvore.trocas
     if tipo == "COMPOSICAO":
-        itens = arvore.itens_de(codigo)
-        trocado = bool(arvore.trocas) and bool(_insumos_de(arvore, itens) & set(arvore.trocas))
-        if not trocado:
+        if not arvore.trocada(codigo):
             return arvore.publicado("COMPOSICAO", codigo), False
+        custo, brutos = arvore.custo_composicao(codigo)
+        return (None if not custo else repartir(custo, brutos)), True
     else:
         itens = _para_arvore(_itens_hn(con, hn_id or ""))
         trocado = bool(_insumos_de(arvore, itens) & set(arvore.trocas))
@@ -192,14 +229,15 @@ def _modo_da_obra(con: sqlite3.Connection, orc: dict) -> str:
 def _fonte_de_mercado(con: sqlite3.Connection, orc: dict, insumo: int, dado: dict, hoje: date) -> tuple[Decimal, dict]:
     from hnobra.dados import mercado  # mercado usa este módulo
 
-    comp, fontes = mercado.comparacao(con, insumo, dado["preco"], hoje)
+    comp, fontes = mercado.comparacao(con, insumo, dado["preco"], hoje, base=orc["base"])
+    rotulo = codigos.texto(orc["base"], insumo)
     if comp.mediana is None:
-        raise obras.Invalido(f"insumo {insumo}: não há preço de mercado registrado")
+        raise obras.Invalido(f"insumo {rotulo}: não há preço de mercado registrado")
     pode, porque = pode_usar_mercado(_modo_da_obra(con, orc), orc["tipo"], dado["preco"] is not None, comp.fontes)
     if not pode:
         raise obras.Invalido(porque)
     if not comp.utilizavel:
-        raise obras.Invalido(f"insumo {insumo}: {comp.motivo}")
+        raise obras.Invalido(f"insumo {rotulo}: {comp.motivo}")
     fortes = [{k: f[k] for k in ("tipo", "preco", "data", "fornecedor", "documento", "cidade")}
               for f in fontes if f["tipo"] != "web"]
     return comp.mediana, {"tipo": "mercado", "em": hoje.isoformat(), "fontes": fortes}
@@ -234,7 +272,7 @@ def trocar(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, 
         insumo = int(t.get("insumo") or 0)
         dado = arvore.insumo(insumo)
         if dado is None:
-            raise obras.NaoEncontrado(f"insumo {insumo} não existe em {orc['base']} {orc['mes']} {orc['uf']}")
+            raise obras.NaoEncontrado(f"insumo {codigos.texto(orc['base'], insumo)} não existe em {orc['base']} {orc['mes']} {orc['uf']}")
         fonte = t.get("fonte")
         if fonte == "remover":
             depois.pop(insumo, None)
@@ -276,7 +314,7 @@ def trocar(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, 
                                motivo=motivo or None)
             dado = arvore.insumo(insumo)
             oficial = None if dado["preco"] is None else obras._texto(dado["preco"])
-            obras._historico(con, orc_id, "insumo", None, f"{insumo} {dado['descricao']}", "preco",
+            obras._historico(con, orc_id, "insumo", None, f"{codigos.texto(orc['base'], insumo)} {dado['descricao']}", "preco",
                              obras._texto(antes[insumo]) if insumo in antes else oficial,
                              obras._texto(depois[insumo]) if insumo in depois else oficial, motivo or None)
         recalcular(con, con_bases, orc_id, motivo or "troca de preço de insumo")
@@ -312,18 +350,24 @@ def exigir_justificativa(con: sqlite3.Connection, orc: dict, hn: dict) -> None:
                              "para entrar no orçamento de venda")
 
 
-def _referencia_padrao(con_bases: sqlite3.Connection) -> Arvore:
-    """Referência mais recente importada, para dar preço a uma composição HN fora de um orçamento."""
+def _referencia_padrao(con_bases: sqlite3.Connection, base: str = "SINAPI") -> Arvore:
+    """Referência mais recente importada da base, para dar preço a uma composição HN fora de um orçamento."""
     linha = con_bases.execute("""SELECT p.base, r.uf, r.regime, p.mes FROM referencia r JOIN pacote p ON p.id=r.pacote_id
-                                 WHERE r.excluido_em IS NULL
-                                 ORDER BY p.mes DESC, CASE r.regime WHEN 'SD' THEN 0 WHEN 'CD' THEN 1 ELSE 2 END, r.uf LIMIT 1""").fetchone()
+                                 WHERE r.excluido_em IS NULL AND p.base=?
+                                 ORDER BY p.mes DESC, CASE r.regime WHEN 'SD' THEN 0 WHEN 'CD' THEN 1 ELSE 2 END, r.uf LIMIT 1""",
+                              (base,)).fetchone()
     if not linha:
-        raise obras.Invalido("importe uma base de preços antes de criar composições")
+        raise obras.Invalido(f"importe o {base} antes de criar composições")
     return Arvore(con_bases, *linha)
 
 
-def _arvore_para(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str | None) -> Arvore:
-    return arvore_do_orcamento(con, con_bases, obras._orcamento(con, orc_id)) if orc_id else _referencia_padrao(con_bases)
+def _arvore_para(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str | None, base: str = "SINAPI") -> Arvore:
+    """Referência de preços de uma composição HN: a do orçamento, se for da mesma base; senão a mais recente da base."""
+    if orc_id:
+        orc = obras._orcamento(con, orc_id)
+        if orc["base"] == base:
+            return arvore_do_orcamento(con, con_bases, orc)
+    return _referencia_padrao(con_bases, base)
 
 
 def _validar_itens_hn(arvore: Arvore, itens: list[dict]) -> list[dict]:
@@ -382,12 +426,13 @@ def _cabecalho_hn(dados: dict, atual: dict | None = None) -> dict:
 def criar_composicao_hn(con: sqlite3.Connection, con_bases: sqlite3.Connection, dados: dict,
                         orc_id: str | None = None, origem: dict | None = None) -> dict:
     """Composição própria criada do zero (ou, com `origem`, copiada de uma oficial). Código HN-0001, HN-0002…"""
-    arvore = _arvore_para(con, con_bases, orc_id)
+    base = obras._orcamento(con, orc_id)["base"] if orc_id else "SINAPI"
+    arvore = _arvore_para(con, con_bases, orc_id, base)
     campos = _cabecalho_hn(dados)
     itens = _validar_itens_hn(arvore, dados.get("itens") or [])
     with con:
         numero = con.execute("SELECT COUNT(*) FROM composicao_hn").fetchone()[0] + 1
-        hn_id = obras._inserir(con, "composicao_hn", codigo=f"HN-{numero:04d}",
+        hn_id = obras._inserir(con, "composicao_hn", codigo=f"HN-{numero:04d}", base=base,
                                origem=json.dumps(origem) if origem else None, **campos)
         _gravar_itens_hn(con, hn_id, itens)
     return obter_composicao_hn(con, con_bases, hn_id, orc_id)
@@ -397,7 +442,7 @@ def atualizar_composicao_hn(con: sqlite3.Connection, con_bases: sqlite3.Connecti
                             orc_id: str | None = None) -> dict:
     """Altera a composição e recalcula os orçamentos que a usam (cada um fica com revisão pendente)."""
     hn = composicao_hn(con, hn_id)
-    arvore = _arvore_para(con, con_bases, orc_id)
+    arvore = _arvore_para(con, con_bases, orc_id, hn["base"])
     campos = _cabecalho_hn(dados, hn)
     itens = _validar_itens_hn(arvore, dados["itens"]) if "itens" in dados else None
     with con:
@@ -462,11 +507,11 @@ def obter_composicao_hn(con: sqlite3.Connection, con_bases: sqlite3.Connection, 
                         orc_id: str | None = None) -> dict:
     """Composição HN aberta, com preços na data-base do orçamento (ou na referência mais recente)."""
     hn = composicao_hn(con, hn_id)
-    arvore = _arvore_para(con, con_bases, orc_id)
+    arvore = _arvore_para(con, con_bases, orc_id, hn["base"])
     itens = _itens_hn(con, hn_id)
     custo, _ = arvore.custo(_para_arvore(itens))
     origem = json.loads(hn["origem"]) if hn["origem"] else None
-    return {"id": hn_id, "codigo": hn["codigo"], "descricao": hn["descricao"], "unidade": hn["unidade"],
+    return {"id": hn_id, "codigo": hn["codigo"], "base": hn["base"], "descricao": hn["descricao"], "unidade": hn["unidade"],
             "motivo": hn["motivo"] or "", "justificativa": hn["justificativa"] or "", "origem": origem,
             "referencia": {"base": arvore.base, "uf": arvore.uf, "regime": arvore.regime, "mes": arvore.mes},
             "itens": _abrir(arvore, itens), "custo": None if custo is None else obras._texto(custo),
@@ -476,7 +521,7 @@ def obter_composicao_hn(con: sqlite3.Connection, con_bases: sqlite3.Connection, 
 def listar_composicoes_hn(con: sqlite3.Connection, termo: str = "") -> list[dict]:
     palavras = [f"%{bases.normalizar(p)}%" for p in termo.split()]
     saida = []
-    for hn in obras._linhas(con, "SELECT id, codigo, descricao, unidade, motivo, origem FROM composicao_hn "
+    for hn in obras._linhas(con, "SELECT id, codigo, base, descricao, unidade, motivo, origem FROM composicao_hn "
                                  "WHERE excluido_em IS NULL ORDER BY codigo"):
         alvo = bases.normalizar(f"{hn['codigo']} {hn['descricao']}")
         if all(p.strip("%") in alvo for p in palavras):
@@ -510,6 +555,10 @@ def personalizar(con: sqlite3.Connection, con_bases: sqlite3.Connection, no_id: 
                              WHERE e.id=? AND e.excluido_em IS NULL AND i.excluido_em IS NULL""", no_id)
     if i["origem_tipo"] != "COMPOSICAO":
         raise obras.Invalido("só uma composição oficial pode ser copiada para uma composição HN")
+    if i["base"] == "SICRO":
+        raise obras.Invalido("composição do SICRO não pode ser copiada para uma composição HN: o custo dela depende da "
+                             "produção da equipe e do FIC, que a composição HN não guarda. Troque o preço dos insumos "
+                             "na aba Mercado ou monte uma composição HN nova usando esta como item")
     orc = obras._orcamento(con, i["orcamento_id"])
     if orc["tipo"] == "venda" and _modo_da_obra(con, orc) == "licitacao" and not (justificativa or "").strip():
         raise obras.Invalido("modo licitação: informe a justificativa da composição própria")
@@ -546,9 +595,27 @@ def _abrir(arvore: Arvore, itens: list[dict]) -> list[dict]:
 
 def _custo_auxiliar(arvore: Arvore, codigo: int) -> tuple[Decimal | None, bool]:
     """Custo de uma composição auxiliar: o publicado, ou o recalculado se algum insumo dela teve o preço trocado."""
-    if set(arvore.explosao(codigo)) & set(arvore.trocas):
-        return arvore.custo(arvore.itens_de(codigo))[0], True
+    if arvore.trocada(codigo):
+        return arvore.custo_composicao(codigo)[0], True
     return bases.custo_unitario(arvore.con, arvore.base, arvore.uf, arvore.regime, arvore.mes, "COMPOSICAO", codigo), False
+
+
+def sicro_aberta(arvore: Arvore, codigo: int) -> dict:
+    """Composição do SICRO como o DNIT publica, com os preços usados no orçamento e a marca do que foi trocado."""
+    aberta = bases.sicro_aberta(arvore.con, codigo, arvore.uf, arvore.regime, arvore.mes, arvore.preco_sicro)
+    if aberta is None:
+        raise obras.NaoEncontrado(f"composição {codigos.texto('SICRO', codigo)} não existe em SICRO {arvore.mes} {arvore.uf}")
+    for l in aberta["linhas"]:
+        l["trocado"] = False
+        if l["tipo"] == "INSUMO":
+            trocados = [c for c in (l["codigo"], l.get("codigo_improdutivo")) if c in arvore.trocas]
+            if trocados:
+                oficial = arvore.insumo(l["codigo"])["preco"]
+                l |= {"trocado": True, "preco_oficial": None if oficial is None else obras._texto(oficial)}
+        elif l["tipo"] == "COMPOSICAO" and arvore.trocada(l["codigo"]):
+            oficial = bases.custo_unitario(arvore.con, arvore.base, arvore.uf, arvore.regime, arvore.mes, "COMPOSICAO", l["codigo"])
+            l |= {"trocado": True, "preco_oficial": None if oficial is None else obras._texto(oficial)}
+    return aberta
 
 
 def analitico(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, tipo: str, codigo: int,
@@ -561,6 +628,8 @@ def analitico(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: st
     if tipo == "INSUMO":
         return [{"tipo": "INSUMO", "codigo": codigo, "descricao": "(o próprio insumo)", "unidade": unidade,
                  "coeficiente": "1", "preco": obras._texto(custo), "atribuido_sp": 0, "trocado": codigo in arvore.trocas}]
+    if orc["base"] == "SICRO":
+        return sicro_aberta(arvore, codigo)["linhas"]
     linhas = bases.itens_composicao(con_bases, codigo, *ref)
     for l in linhas:
         l["trocado"] = False
@@ -627,6 +696,41 @@ def insumos_do_orcamento(con: sqlite3.Connection, con_bases: sqlite3.Connection,
     return saida
 
 
+def nao_incluso(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str) -> list[dict]:
+    """Insumos que as composições do orçamento consomem mas a base não precifica (no SICRO, os ligantes betuminosos):
+    entram como zero no custo e precisam ser orçados à parte. Quantidade total e os itens que os consomem."""
+    orcamento = obras.montar(con, orc_id)
+    if orcamento["base"] != "SICRO":
+        return []
+    fator = obras._fatores(orcamento)
+    arvores = _Arvores(con_bases, orcamento["base"], {})
+    saida: dict[int, dict] = {}
+    for l in orcamento["linhas"]:
+        if l["tipo"] != "item":
+            continue
+        o = l["origem"]
+        arvore = arvores.de(o["uf"], o["regime"], o["mes"])
+        consumo: dict[int, Decimal] = {}
+        if o["tipo"] == "COMPOSICAO":
+            consumo = dict(arvore.explosao(o["codigo"]))
+        elif o["tipo"] == "HN":
+            for i in _itens_hn(con, o.get("composicao_hn_id") or ""):
+                parcela = {i["codigo"]: Decimal(1)} if i["tipo"] == "INSUMO" else arvore.explosao(i["codigo"]) if i["tipo"] == "COMPOSICAO" else {}
+                for insumo, coef in parcela.items():
+                    consumo[insumo] = consumo.get(insumo, Decimal(0)) + coef * Decimal(i["coeficiente"])
+        quantidade = Decimal(l["quantidade"]) * fator[l["id"]]
+        for insumo, coef in consumo.items():
+            dado = arvore.insumo(insumo)
+            if dado is None or dado["preco"] is not None or not quantidade:
+                continue
+            x = saida.setdefault(insumo, {"codigo": insumo, "descricao": dado["descricao"], "unidade": dado["unidade"],
+                                          "quantidade": Decimal(0), "itens": []})
+            x["quantidade"] += coef * quantidade
+            x["itens"].append({"id": l["id"], "numero": l["numero"], "descricao": l["descricao"]})
+    return [x | {"quantidade": obras._texto(x["quantidade"].quantize(Decimal("0.0001")).normalize())}
+            for x in sorted(saida.values(), key=lambda x: x["descricao"])]
+
+
 _MOTIVOS = {"confere": "", "arredondamento": "diferença de até 1 centavo (arredondamento)",
             "sem_referencia": "o código não tem custo publicado nesta referência",
             "diverge": "custo diferente do publicado sem troca de preço registrada; confira o item ou atualize a data-base"}
@@ -650,12 +754,13 @@ def conferencia(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
             publicado = bases.custo_unitario(con_bases, origem["base"], origem["uf"], origem["regime"], origem["mes"],
                                              "COMPOSICAO", origem["codigo"]) if origem else None
             situacao = regra_conferencia.classificar(custo, publicado, propria=True)
-            partes = [f"composição própria, cópia de {origem['base']} {origem['codigo']}" if origem
+            partes = [f"composição própria, cópia de {origem['base']} {codigos.texto(origem['base'], origem['codigo'])}" if origem
                       else "composição própria criada do zero", *hn["alteracoes"], f"motivo: {hn['motivo']}"]
             if hn["justificativa"]:
                 partes.append(f"justificativa: {hn['justificativa']}")
             usados = _insumos_de(oficial, _para_arvore(_itens_hn(con, o["composicao_hn_id"]))) & set(trocas)
-            partes += [f"insumo {c} de {_numero(oficial.insumo(c)['preco'])} para {_numero(trocas[c])}" for c in sorted(usados)]
+            partes += [f"insumo {codigos.texto(o['base'], c)} de {_numero(oficial.insumo(c)['preco'])} para {_numero(trocas[c])}"
+                       for c in sorted(usados)]
             motivo = "; ".join(partes)
         else:
             publicado = bases.custo_unitario(con_bases, o["base"], o["uf"], o["regime"], o["mes"], o["tipo"], o["codigo"])
@@ -663,7 +768,7 @@ def conferencia(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
             motivo = _MOTIVOS.get(situacao, "")
             if situacao == "preco_trocado":
                 usados = {o["codigo"]} if o["tipo"] == "INSUMO" else set(oficial.explosao(o["codigo"]))
-                motivo = "; ".join(f"insumo {c} de {_numero(oficial.insumo(c)['preco'])} para {_numero(trocas[c])}"
+                motivo = "; ".join(f"insumo {codigos.texto(o['base'], c)} de {_numero(oficial.insumo(c)['preco'])} para {_numero(trocas[c])}"
                                    for c in sorted(usados & set(trocas)))
         resumo[situacao] = resumo.get(situacao, 0) + 1
         linhas.append({"id": l["id"], "numero": l["numero"], "codigo": o["codigo"], "descricao": l["descricao"],

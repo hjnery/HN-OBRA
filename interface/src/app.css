@@ -291,3 +291,19 @@ td.clicavel { cursor: pointer; } td.clicavel svg { vertical-align: -2px; color: 
 .planilha td.c-cod { white-space: nowrap; } .planilha.meta .c-cod, .planilha .c-cod { width: 86px; }
 .painel-lateral.largo > .faixa.info { margin-top: 12px; font-size: 13px; }
 .tabela td.mono { white-space: nowrap; }
+
+/* ---- SICRO: composição como o DNIT publica (Fase 4) ---- */
+.faixa.atencao { background: var(--atencao-suave); color: var(--texto); align-items: flex-start; }
+.faixa.atencao .estado { flex: none; margin-top: 1px; }
+.sicro .faixa { margin: 0 0 12px; font-size: 12.5px; line-height: 1.45; }
+.sicro-secao td { background: var(--fundo); font-size: 11.5px; padding-top: 5px; padding-bottom: 5px; letter-spacing: .02em; }
+.sicro-secao b { display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 4px; background: var(--acento-suave); color: var(--acento); margin-right: 6px; }
+.sicro-conta td { padding-top: 5px; padding-bottom: 5px; }
+.sicro-conta tr.forte td { font-weight: 700; border-top: 2px solid var(--texto); font-size: 14px; }
+.sicro-transporte ul { margin: 4px 0 10px 18px; padding: 0; font-size: 13px; }
+.sicro-transporte li { margin: 2px 0; }
+.form.caixa.transporte { margin-top: 8px; }
+.form.caixa.transporte p { margin: 0; }
+.ref-mes-cab { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sicro-linhas th:not(:first-child), .sicro-linhas td:not(:first-child) { width: 1%; }
+.sicro-linhas .sicro-secao td { width: auto; }

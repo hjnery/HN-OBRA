@@ -1,18 +1,22 @@
 import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
-import { api, brl, FONTES, hojeISO, mercadoApi, type Achado, type Fornecedor } from "./api";
+import { api, brl, cod, FONTES, hojeISO, mercadoApi, type Achado, type Fornecedor, type Referencia } from "./api";
 
 export type InsumoFixo = { codigo: number; descricao: string; unidade: string; oficial?: string | null };
 
 /** Registro de um preço de mercado. Todo preço guarda a fonte: nota fiscal (número), cotação (fornecedor) ou web (link). */
-export default function FormPreco({ insumo, cidade, salvo, cancelar }: {
-  insumo?: InsumoFixo; cidade?: string; salvo: () => void; cancelar?: () => void;
+export default function FormPreco({ insumo, base, cidade, salvo, cancelar }: {
+  insumo?: InsumoFixo; base?: string; cidade?: string; salvo: () => void; cancelar?: () => void;
 }) {
+  const [bases, setBases] = useState<string[]>([]);
+  const [baseBusca, setBaseBusca] = useState(base ?? "SINAPI");
   const [alvo, setAlvo] = useState<InsumoFixo | null>(insumo ?? null);
   const [livre, setLivre] = useState({ descricao: "", unidade: "" });
   const [q, setQ] = useState("");
   const [achados, setAchados] = useState<Achado[]>([]);
-  const [ref, setRef] = useState<{ uf: string; regime: string; mes: string } | null>(null);
+  const [refs, setRefs] = useState<Referencia[]>([]);
+  // sem orçamento: a referência mais recente da base escolhida, de preferência não desonerada
+  const ref = [...refs].filter((r) => r.base === baseBusca).sort((a, b) => b.mes.localeCompare(a.mes) || (a.regime === "SD" ? -1 : 1))[0] ?? null;
   const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
   const [f, setF] = useState({ fonte_tipo: "cotacao", preco: "", fornecedor: "", cidade: cidade ?? "Teresina", data: hojeISO(), documento: "", link: "" });
   const [erro, setErro] = useState<string | null>(null);
@@ -21,18 +25,23 @@ export default function FormPreco({ insumo, cidade, salvo, cancelar }: {
   useEffect(() => { mercadoApi.fornecedores().then(setFornecedores).catch(() => {}); }, []);
   useEffect(() => {
     if (insumo) return;
-    api.referencias().then((refs) => { const r = [...refs].sort((a, b) => b.mes.localeCompare(a.mes) || (a.regime === "SD" ? -1 : 1))[0]; if (r) setRef(r); });
+    api.referencias().then((r) => {
+      setRefs(r);
+      const importadas = [...new Set(r.map((x) => x.base))].sort().reverse();
+      setBases(importadas);
+      if (!importadas.includes(baseBusca) && importadas[0]) setBaseBusca(importadas[0]);
+    });
   }, [insumo]);
   useEffect(() => {
     if (!ref || q.trim().length < 2) { setAchados([]); return; }
-    const t = setTimeout(() => api.busca(q, "insumo", ref.uf, ref.regime, ref.mes).then(setAchados).catch(() => setAchados([])), 200);
+    const t = setTimeout(() => api.busca(q, "insumo", ref.uf, ref.regime, ref.mes, ref.base).then(setAchados).catch(() => setAchados([])), 200);
     return () => clearTimeout(t);
-  }, [q, ref]);
+  }, [q, ref?.base, ref?.uf, ref?.regime, ref?.mes]);
 
   async function salvar() {
     setErro(null); setOk(null);
     try {
-      await mercadoApi.registrar({ ...f, preco: f.preco.replace(/\./g, "").replace(",", "."), insumo: alvo?.codigo ?? null,
+      await mercadoApi.registrar({ ...f, preco: f.preco.replace(/\./g, "").replace(",", "."), insumo: alvo?.codigo ?? null, base: baseBusca,
         descricao: alvo?.descricao ?? livre.descricao, unidade: alvo?.unidade ?? livre.unidade,
         fornecedor_id: fornecedores.find((x) => x.nome === f.fornecedor)?.id ?? null });
       setOk(`Preço de ${f.fornecedor || "pesquisa web"} registrado.`);
@@ -46,13 +55,18 @@ export default function FormPreco({ insumo, cidade, salvo, cancelar }: {
     <div className="form form-preco" onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT" && !(e.target as HTMLInputElement).dataset.busca) salvar(); }}>
       {alvo ? (
         <div className="alvo-preco">
-          <div><span className="mono mudo">{alvo.codigo}</span> <b>{alvo.descricao}</b></div>
+          <div><span className="mono mudo">{baseBusca} {cod(baseBusca, alvo.codigo)}</span> <b>{alvo.descricao}</b></div>
           <div className="mudo pequeno mono">unidade {alvo.unidade}{alvo.oficial != null && <> · preço oficial {brl(alvo.oficial)}</>}
             {!insumo && <button className="link" onClick={() => setAlvo(null)}>trocar insumo</button>}</div>
         </div>
       ) : (
         <>
-          <label>Insumo da base (liga o preço ao código, para comparar com o oficial)
+          {bases.length > 1 && (
+            <div className="segmentado" title="Base em que o insumo é procurado">
+              {bases.map((b) => <button key={b} type="button" className={baseBusca === b ? "ativo" : ""} onClick={() => { setBaseBusca(b); setAchados([]); }}>{b}</button>)}
+            </div>
+          )}
+          <label>Insumo do {baseBusca} (liga o preço ao código, para comparar com o oficial)
             <div className="barra-busca"><Search size={16} /><input data-busca="1" autoFocus placeholder="Código ou palavras (ex.: cimento cp ii)" value={q} onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && achados[0]) { const a = achados[0]; setAlvo({ codigo: a.codigo, descricao: a.descricao, unidade: a.unidade, oficial: a.valor }); setQ(""); } }} /></div>
           </label>
@@ -60,7 +74,7 @@ export default function FormPreco({ insumo, cidade, salvo, cancelar }: {
             <div className="tabela-rolagem baixa"><table className="tabela compacta clicavel"><tbody>
               {achados.slice(0, 30).map((a) => (
                 <tr key={a.codigo} onClick={() => { setAlvo({ codigo: a.codigo, descricao: a.descricao, unidade: a.unidade, oficial: a.valor }); setQ(""); }}>
-                  <td className="mono">{a.codigo}</td><td>{a.descricao}</td><td className="mono">{a.unidade}</td><td className="num mono">{brl(a.valor)}</td></tr>
+                  <td className="mono">{cod(a.base, a.codigo)}</td><td>{a.descricao}</td><td className="mono">{a.unidade}</td><td className="num mono">{brl(a.valor)}</td></tr>
               ))}
             </tbody></table></div>
           )}

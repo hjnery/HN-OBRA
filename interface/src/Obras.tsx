@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { HardHat, Plus, X } from "lucide-react";
-import { api, brl, dataBR, mesBR, MODOS, obrasApi, REGIMES, SITUACOES, TIPOLOGIAS, type Obra, type Referencia } from "./api";
+import { api, BASES, brl, dataBR, mesBR, MODOS, obrasApi, REGIMES, SITUACOES, TIPOLOGIAS, type Obra, type Referencia } from "./api";
 import Estado from "./Estado";
 
 export default function Obras({ abrir }: { abrir: (id: string) => void }) {
@@ -29,7 +29,7 @@ export default function Obras({ abrir }: { abrir: (id: string) => void }) {
         </div>
       </header>
       {erro && <div className="faixa erro">{erro}</div>}
-      {!refs.length && obras && <div className="faixa info">Para criar uma obra, importe antes o SINAPI em “Bases de preços”.</div>}
+      {!refs.length && obras && <div className="faixa info">Para criar uma obra, importe antes o SINAPI ou o SICRO em “Bases de preços”.</div>}
 
       <section className="cartao">
         {obras && obras.length === 0 ? (
@@ -63,11 +63,18 @@ export default function Obras({ abrir }: { abrir: (id: string) => void }) {
 }
 
 function NovaObra({ refs, fechar, criada }: { refs: Referencia[]; fechar: () => void; criada: (o: Obra) => void }) {
-  const ufs = useMemo(() => [...new Set(refs.map((r) => r.uf))].sort(), [refs]);
-  const [f, setF] = useState({ nome: "", cliente: "", municipio: "Teresina", uf: ufs.includes("PI") ? "PI" : ufs[0], tipologia: "residencial",
-    modo: "privado", area: "", mes: "", regime: "SD" });
-  const meses = useMemo(() => [...new Set(refs.filter((r) => r.uf === f.uf).map((r) => r.mes))].sort().reverse(), [refs, f.uf]);
+  const basesImportadas = useMemo(() => [...new Set(refs.map((r) => r.base))].sort().reverse(), [refs]);
+  const [f, setF] = useState({ nome: "", cliente: "", municipio: "Teresina", uf: "PI", tipologia: "residencial",
+    modo: "privado", area: "", mes: "", regime: "SD", base: basesImportadas[0] ?? "SINAPI" });
+  const ufs = useMemo(() => [...new Set(refs.filter((r) => r.base === f.base).map((r) => r.uf))].sort(), [refs, f.base]);
+  const uf = ufs.includes(f.uf) ? f.uf : ufs[0] ?? "";
+  const meses = useMemo(() => [...new Set(refs.filter((r) => r.base === f.base && r.uf === uf).map((r) => r.mes))].sort().reverse(), [refs, f.base, uf]);
   const mes = meses.includes(f.mes) ? f.mes : meses[0] ?? "";
+  // pavimentação pede SICRO; as demais tipologias, SINAPI — quando a base está importada. O usuário pode trocar.
+  const tipologia = (t: string) => {
+    const sugerida = t === "pavimentacao" ? "SICRO" : "SINAPI";
+    setF({ ...f, tipologia: t, base: basesImportadas.includes(sugerida) ? sugerida : f.base });
+  };
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const campo = (k: keyof typeof f) => ({ value: f[k], onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value }) });
@@ -81,7 +88,7 @@ function NovaObra({ refs, fechar, criada }: { refs: Referencia[]; fechar: () => 
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
     setSalvando(true); setErro(null);
-    try { criada(await obrasApi.criar({ ...f, mes, base: "SINAPI" })); }
+    try { criada(await obrasApi.criar({ ...f, uf, mes })); }
     catch (x) { setErro((x as Error).message); setSalvando(false); }
   }
 
@@ -93,20 +100,26 @@ function NovaObra({ refs, fechar, criada }: { refs: Referencia[]; fechar: () => 
         <label>Cliente<input {...campo("cliente")} /></label>
         <div className="form-linha">
           <label>Município<input {...campo("municipio")} /></label>
-          <label className="curto">UF<select {...campo("uf")}>{ufs.map((u) => <option key={u}>{u}</option>)}</select></label>
+          <label className="curto">UF<select value={uf} onChange={(e) => setF({ ...f, uf: e.target.value })}>{ufs.map((u) => <option key={u}>{u}</option>)}</select></label>
         </div>
         <div className="form-linha">
-          <label>Tipologia<select {...campo("tipologia")}>{Object.entries(TIPOLOGIAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label>Tipologia<select value={f.tipologia} onChange={(e) => tipologia(e.target.value)}>{Object.entries(TIPOLOGIAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           <label>Modo<select {...campo("modo")}>{Object.entries(MODOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         </div>
-        <label>Área construída (m²)<input {...campo("area")} inputMode="decimal" placeholder="opcional" /></label>
+        <label>{f.tipologia === "pavimentacao" ? "Área pavimentada (m²)" : "Área construída (m²)"}<input {...campo("area")} inputMode="decimal" placeholder="opcional" /></label>
         <fieldset>
           <legend>Data-base (fica congelada na obra)</legend>
+          {basesImportadas.length > 1 && (
+            <label>Base de preços
+              <select {...campo("base")}>{basesImportadas.map((b) => <option key={b} value={b}>{BASES[b] ?? b}</option>)}</select>
+            </label>
+          )}
           <div className="form-linha">
-            <label>SINAPI — mês<select value={mes} onChange={(e) => setF({ ...f, mes: e.target.value })}>{meses.map((m) => <option key={m} value={m}>{mesBR(m)}</option>)}</select></label>
+            <label>{f.base} — mês<select value={mes} onChange={(e) => setF({ ...f, mes: e.target.value })}>{meses.map((m) => <option key={m} value={m}>{mesBR(m)}</option>)}</select></label>
             <label>Encargos<select {...campo("regime")}><option value="SD">Não desonerado</option><option value="CD">Desonerado</option></select></label>
           </div>
-          <p className="mudo pequeno">Só aparecem os meses já importados para {f.uf}. Para mudar depois, use “Atualizar data-base” em Revisões: gera revisão nova.</p>
+          {f.base === "SICRO" && f.regime === "CD" && <p className="mudo pequeno">SICRO desonerado: custos calculados pelo programa com a regra do DNIT e os preços desonerados (o DNIT só publica as composições sem desoneração).</p>}
+          <p className="mudo pequeno">O orçamento usa uma base só: {f.base === "SICRO" ? "serviços de edificação entram como composição própria HN" : "para pavimentação, escolha o SICRO"}. Só aparecem os meses já importados para {uf}. Para mudar depois, use “Atualizar data-base” em Revisões: gera revisão nova.</p>
         </fieldset>
         {erro && <div className="faixa erro">{erro}</div>}
         <div className="acoes"><button type="button" className="btn" onClick={fechar}>Cancelar</button>

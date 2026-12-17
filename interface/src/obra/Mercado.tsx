@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRightLeft, ChevronDown, ChevronRight, Plus, Scale, Search, Trash2, Undo2, X } from "lucide-react";
-import { brl, diaBR, FONTES, mercadoApi, mesBR, obrasApi, pct, qtd, type ComparativoMercado, type InsumoMercado, type Obra, type Orcamento,
+import { brl, cod, diaBR, FONTES, mercadoApi, mesBR, obrasApi, pct, qtd, type ComparativoMercado, type InsumoMercado, type Obra, type Orcamento,
   type PedidoTroca, type PrecoMercado, type ResultadoTroca } from "../api";
 import Estado from "../Estado";
 import FormPreco, { type InsumoFixo } from "../FormPreco";
@@ -29,14 +29,14 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
 
   const carregar = useCallback(() => obrasApi.mercado(orc.id).then((d) => { setDados(d); setErro(null); }).catch((e) => setErro(e.message)), [orc.id]);
   useEffect(() => { setDados(null); setSel(new Set()); carregar(); }, [carregar, orc.totais.custo_total]);
-  useEffect(() => { if (aberto != null) mercadoApi.precos({ insumo: aberto }).then(setFontes); else setFontes([]); }, [aberto, dados]);
+  useEffect(() => { if (aberto != null) mercadoApi.precos({ insumo: aberto, base: orc.base }).then(setFontes); else setFontes([]); }, [aberto, dados]);
 
   const licitacaoVenda = obra.modo === "licitacao" && orc.tipo === "venda";
   const linhas = useMemo(() => {
     const palavras = termo.toLowerCase().split(/\s+/).filter(Boolean);
     return (dados?.insumos ?? []).filter((i) =>
       (filtro === "todos" || (filtro === "A" && i.faixa === "A") || (filtro === "com" && i.mediana != null) || (filtro === "uso" && i.trocado))
-      && palavras.every((p) => `${i.codigo} ${i.descricao}`.toLowerCase().includes(p)));
+      && palavras.every((p) => `${cod(orc.base, i.codigo)} ${i.descricao}`.toLowerCase().includes(p)));
   }, [dados, filtro, termo]);
   const usaveis = linhas.filter((i) => i.pode_usar && typeof i.codigo === "number");
   const emUso = (dados?.insumos ?? []).filter((i) => i.trocado).length;
@@ -82,7 +82,7 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
             <div><span>Diferença</span><b className={`mono ${Number(t!.diferenca) < 0 ? "positivo" : Number(t!.diferenca) > 0 ? "negativo" : ""}`}>{brl(t!.diferenca)}</b><small className="mudo">{sinal(t!.dif_pct)}</small></div>
             <div><span>Cobertura</span><b className="mono">{t!.insumos_com_mercado} de {t!.insumos}</b><small className="mudo">insumos com mercado · {pct(t!.cobertura_pct)} do custo</small></div>
             <div><span>Custo por m²</span>
-              {dados.cub ? <><b className="mono">{brl(dados.cub.custo_m2)}</b><small className="mudo">{dados.cub.valor ? `CUB ${dados.cub.projeto} ${mesBR(dados.cub.mes!)}: ${brl(dados.cub.valor)} (${sinal(dados.cub.dif_pct)})` : "cadastre o CUB em Mercado › CUB"}</small></>
+              {dados.cub ? <><b className="mono">{brl(dados.cub.custo_m2)}</b><small className="mudo">{dados.cub.valor ? `CUB ${dados.cub.projeto} ${mesBR(dados.cub.mes!)}: ${brl(dados.cub.valor)} (${sinal(dados.cub.dif_pct)})` : obra.tipologia === "pavimentacao" ? "por m² pavimentado (área em Dados da obra)" : "cadastre o CUB em Mercado › CUB"}</small></>
                 : <><b className="mono">—</b><small className="mudo">informe a área em Dados da obra</small></>}</div>
           </div>
 
@@ -120,10 +120,10 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
                 <th className="num">Diferença</th><th title="Quantidade de fontes e data da mais recente">Fontes</th><th>Situação</th><th />
               </tr></thead>
               <tbody>
-                {linhas.map((i) => <LinhaInsumo key={`${i.codigo}-${i.descricao}`} i={i} sel={sel} alternar={alternar} aberto={aberto === i.codigo} fontes={fontes}
+                {linhas.map((i) => <LinhaInsumo key={`${i.codigo}-${i.descricao}`} i={i} base={orc.base} sel={sel} alternar={alternar} aberto={aberto === i.codigo} fontes={fontes}
                   abrir={() => setAberto(aberto === i.codigo ? null : (i.codigo as number))}
                   novoPreco={() => setForm({ codigo: i.codigo as number, descricao: i.descricao, unidade: i.unidade, oficial: i.preco_oficial })}
-                  voltar={() => simular([{ insumo: i.codigo as number, fonte: "remover" }], `Voltar ${i.codigo} ao preço oficial`)}
+                  voltar={() => simular([{ insumo: i.codigo as number, fonte: "remover" }], `Voltar ${cod(orc.base, i.codigo)} ao preço oficial`)}
                   excluirFonte={(id) => mercadoApi.excluirPreco(id).then(carregar)} />)}
                 {linhas.length === 0 && <tr><td colSpan={12} className="mudo centro">{dados.insumos.length === 0 ? "O orçamento ainda não tem itens." : "Nenhum insumo neste filtro."}</td></tr>}
               </tbody>
@@ -134,7 +134,7 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
                 <th className="num">Total oficial</th><th className="num">Total a mercado</th></tr></thead>
               <tbody>
                 {dados.itens.map((i) => (
-                  <tr key={i.id}><td className="mono">{i.numero}</td><td className="mono">{i.codigo}</td><td>{i.descricao}</td><td className="mono">{i.unidade}</td>
+                  <tr key={i.id}><td className="mono">{i.numero}</td><td className="mono">{cod(orc.base, i.codigo)}</td><td>{i.descricao}</td><td className="mono">{i.unidade}</td>
                     <td className="num mono">{brl(i.custo_oficial)}</td><td className="num mono forte">{brl(i.custo_mercado)}</td>
                     <td className="num sem-quebra">{i.estado ? <Estado tipo={i.estado}>{sinal(i.dif_pct)}</Estado> : <span className="mudo">—</span>}</td>
                     <td className="num mono">{brl(i.total_oficial)}</td><td className="num mono">{brl(i.total_mercado)}</td></tr>
@@ -153,7 +153,7 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
         <aside className="painel-lateral">
           <div className="painel-cab"><div><h2>Registrar preço de mercado</h2><div className="mudo pequeno">Fica na base própria da HN e vale para todas as obras.</div></div>
             <button className="fechar" onClick={() => setForm(null)}><X size={18} /></button></div>
-          <FormPreco insumo={form} cidade={obra.municipio ?? undefined} salvo={carregar} cancelar={() => setForm(null)} />
+          <FormPreco insumo={form} base={orc.base} cidade={obra.municipio ?? undefined} salvo={carregar} cancelar={() => setForm(null)} />
           <FecharComEsc fechar={() => setForm(null)} />
         </aside>
       )}
@@ -193,8 +193,8 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
 const qtdInt = (v: string) => Number(v).toLocaleString("pt-BR");
 function FecharComEsc({ fechar }: { fechar: () => void }) { useEsc(fechar); return null; }
 
-function LinhaInsumo({ i, sel, alternar, aberto, fontes, abrir, novoPreco, voltar, excluirFonte }: {
-  i: InsumoMercado; sel: Set<number>; alternar: (c: number) => void; aberto: boolean; fontes: PrecoMercado[]; abrir: () => void;
+function LinhaInsumo({ i, base, sel, alternar, aberto, fontes, abrir, novoPreco, voltar, excluirFonte }: {
+  i: InsumoMercado; base: string; sel: Set<number>; alternar: (c: number) => void; aberto: boolean; fontes: PrecoMercado[]; abrir: () => void;
   novoPreco: () => void; voltar: () => void; excluirFonte: (id: string) => void;
 }) {
   const daBase = typeof i.codigo === "number";
@@ -204,7 +204,7 @@ function LinhaInsumo({ i, sel, alternar, aberto, fontes, abrir, novoPreco, volta
         <td className="c-check">{daBase && <input type="checkbox" disabled={!i.pode_usar} checked={sel.has(i.codigo as number)} onChange={() => alternar(i.codigo as number)}
           title={i.pode_usar ? "Selecionar para usar o preço de mercado" : i.motivo} />}</td>
         <td><span className={`faixa-abc f${i.faixa}`} title={`${pct(i.percentual)} do custo`}>{i.faixa}</span></td>
-        <td className="mono">{i.codigo}</td>
+        <td className="mono">{cod(base, i.codigo)}</td>
         <td className="clicavel" onClick={daBase ? abrir : undefined} title={daBase ? "Ver as fontes de mercado" : undefined}>
           {daBase && (aberto ? <ChevronDown size={13} /> : <ChevronRight size={13} />)} {i.descricao}</td>
         <td className="mono">{i.unidade}</td><td className="num mono">{qtd(i.quantidade)}</td>

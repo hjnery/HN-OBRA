@@ -13,6 +13,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from hnobra.nucleo import codigos
 from hnobra.nucleo.bdi import CAMPOS as CAMPOS_BDI
 
 RESPONSAVEL = "Responsável técnico: Henrique Nery · CREA RNP 0711938121"
@@ -71,6 +72,11 @@ def _titulos(ws, linha: int, titulos: list[tuple[str, int]]) -> None:
 
 def _num(texto: str) -> Decimal:
     return Decimal(texto)
+
+
+def _cod(orcamento: dict, codigo):
+    """Código como a base publica: no SICRO vira texto ("0307731", "M0191"); no SINAPI continua número."""
+    return codigos.texto("SICRO", codigo) if orcamento["base"] == "SICRO" else codigo
 
 
 def _parametros(wb: Workbook, orcamento: dict) -> None:
@@ -156,7 +162,7 @@ def sintetico(orcamento: dict, obra: dict) -> bytes:
                     c.fill = _NIVEL[l["nivel"]]
         else:
             o = l["origem"]
-            ws.cell(r, 2, o["codigo"])
+            ws.cell(r, 2, _cod(orcamento, o["codigo"]))
             ws.cell(r, 3, f"{o['base']} {_mes(o['mes'])} {o['uf']}")
             ws.cell(r, 5, l["unidade"])
             ws.cell(r, 6, _num(l["quantidade"])).fill = _ENTRADA
@@ -191,8 +197,127 @@ def sintetico(orcamento: dict, obra: dict) -> bytes:
     return _salvar(wb)
 
 
-def analitico(orcamento: dict, obra: dict, composicoes: dict[str, list[dict]]) -> bytes:
-    """`composicoes`: id do item -> itens da composição (de `hnobra.dados.obras.analiticos`)."""
+def _analitico_sicro(orcamento: dict, obra: dict, composicoes: dict[str, list[dict]], abertas: dict[str, dict]) -> bytes:
+    """Analítico de orçamento na base SICRO: cada composição como o DNIT publica, com as contas em fórmula."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Analítico"
+    topo = _cabecalho(ws, "Orçamento analítico — composições abertas (SICRO)", orcamento, obra)
+    ws.cell(topo - 1, 1, "Regra do SICRO, parcelas em 4 casas: A equipamento = quantidade × (util. operativa × custo produtivo + "
+                         "util. improdutiva × custo improdutivo); B, C, D e E = quantidade × preço; execução = (A + B) ÷ produção "
+                         "da equipe; FIC incide sobre a mão de obra e o equipamento parado; custo = execução + FIC + C + D + E, "
+                         "em 2 casas. F = momento de transporte: não está no custo, lance o transporte à parte.")
+    _titulos(ws, topo, [("Item / seção", 9), ("Código", 11), ("Descrição", 70), ("Un.", 8), ("Quantidade", 13),
+                        ("Util. operativa", 11), ("Util. improdutiva", 11), ("Preço / custo produtivo", 14),
+                        ("Custo improdutivo", 14), ("Total", 14), ("Obs.", 34)])
+    r = topo + 1
+    for l in orcamento["linhas"]:
+        if l["tipo"] == "grupo":
+            ws.cell(r, 1, l["numero"])
+            ws.cell(r, 3, l["descricao"])
+            for col in range(1, 12):
+                ws.cell(r, col).font = _NEGRITO
+                ws.cell(r, col).fill = _NIVEL.get(l["nivel"], _NIVEL[3])
+            r += 1
+            continue
+        cab = r
+        ws.cell(cab, 1, l["numero"])
+        ws.cell(cab, 2, _cod(orcamento, l["origem"]["codigo"]))
+        ws.cell(cab, 3, l["descricao"]).alignment = Alignment(wrap_text=True, vertical="top")
+        ws.cell(cab, 4, l["unidade"])
+        ws.cell(cab, 9, "Custo unitário")
+        for col in range(1, 12):
+            ws.cell(cab, col).font = _NEGRITO
+            ws.cell(cab, col).border = _FINA
+        ws[f"J{cab}"].number_format = _DINHEIRO
+        aberta = abertas.get(l["id"])
+        if aberta is None:  # insumo lançado direto ou composição HN: coeficiente × preço, truncado
+            itens = composicoes.get(l["id"], [])
+            for i in itens:
+                r += 1
+                ws.cell(r, 1, {"COMPOSICAO": "C", "LIVRE": "HN"}.get(i["tipo"], "I"))
+                ws.cell(r, 2, _cod(orcamento, i["codigo"]))
+                ws.cell(r, 3, i["descricao"]).alignment = Alignment(wrap_text=True, indent=1, vertical="top")
+                ws.cell(r, 4, i["unidade"])
+                ws.cell(r, 5, _num(i["coeficiente"])).number_format = "0.0000000"
+                if i["preco"] is not None:
+                    ws.cell(r, 8, _num(i["preco"])).number_format = "#,##0.00##"
+                    ws[f"J{r}"] = f"=TRUNC(E{r}*H{r},2)"
+                    ws[f"J{r}"].number_format = _DINHEIRO
+                if i.get("trocado"):
+                    ws.cell(r, 11, "preço trocado")
+            ws[f"J{cab}"] = f"=SUM(J{cab + 1}:J{r})" if itens else 0
+            r += 2
+            continue
+        sem_preco = {(x["tipo"], x["codigo"]) for x in aberta["sem_preco"]}
+        primeira = r + 1
+        for i in aberta["linhas"]:
+            r += 1
+            ws.cell(r, 1, i["secao"])
+            ws.cell(r, 3, i["descricao"]).alignment = Alignment(wrap_text=True, indent=1, vertical="top")
+            ws.cell(r, 4, i["unidade"])
+            ws.cell(r, 5, _num(i["coeficiente"])).number_format = "0.0000###"
+            ws[f"J{r}"].number_format = "#,##0.0000"
+            if i["tipo"] == "ADICIONAL":
+                ws.cell(r, 10, _num(i["total"]))
+                ws.cell(r, 11, "percentual sobre a seção")
+                continue
+            ws.cell(r, 2, _cod(orcamento, i["codigo"]))
+            ws.cell(r, 8, _num(i["preco"] or "0")).number_format = "#,##0.00##"
+            if i["secao"] == "A":
+                ws.cell(r, 6, _num(i["operativa"]))
+                ws.cell(r, 7, _num(i["improdutiva"]))
+                ws.cell(r, 9, _num(i["preco_improdutivo"] or "0")).number_format = "#,##0.00##"
+                ws[f"J{r}"] = f"=ROUND(E{r}*(F{r}*H{r}+G{r}*I{r}),4)"
+            else:
+                ws[f"J{r}"] = f"=ROUND(E{r}*H{r},4)"
+            if i.get("trocado"):
+                ws.cell(r, 11, "preço trocado")
+            elif (i["tipo"], i["codigo"]) in sem_preco:
+                ws.cell(r, 11, "sem preço na tabela do DNIT: entra como zero")
+        ultima = r
+
+        def secao(letra: str, col: str = "J") -> str:
+            return f'SUMIF(A{primeira}:A{ultima},"{letra}",{col}{primeira}:{col}{ultima})'
+
+        resumo = [("Produção da equipe" + (f" ({aberta['unidade']}/h)" if aberta["unidade"] else ""), _num(aberta["producao"])),
+                  ("Fator de influência de chuvas (FIC)", _num(aberta["fic"] or "0"))]
+        prod, fic = r + 1, r + 2
+        resumo += [("Custo de execução = (A + B) ÷ produção", f"=ROUND(({secao('A')}+{secao('B')})/J{prod},4)"),
+                   ("Custo do FIC = FIC × (mão de obra + equipamento parado) ÷ produção",
+                    f'=ROUND(J{fic}*ROUND(({secao("B")}+SUMPRODUCT((A{primeira}:A{ultima}="A")*'
+                    f"ROUND(E{primeira}:E{ultima}*I{primeira}:I{ultima},4)))/J{prod},4),4)")]
+        for rotulo, valor in resumo:
+            r += 1
+            ws.cell(r, 3, rotulo).alignment = Alignment(indent=1)
+            ws.cell(r, 10, valor).number_format = "#,##0.0000#"
+            if not isinstance(valor, str):
+                ws.cell(r, 10).fill = _ENTRADA
+        ws[f"J{cab}"] = f"=ROUND(J{r - 1}+J{r}+{secao('C')}+{secao('D')}+{secao('E')},2)"
+        for x in aberta["nao_incluso"]:
+            r += 1
+            ws.cell(r, 2, _cod(orcamento, x["codigo"]))
+            ws.cell(r, 3, x["descricao"]).alignment = Alignment(wrap_text=True, indent=1, vertical="top")
+            ws.cell(r, 4, x["unidade"])
+            ws.cell(r, 5, _num(x["quantidade"])).number_format = "0.0000###"
+            ws.cell(r, 11, "não incluso: sem preço na tabela do DNIT")
+        for t in aberta["transporte"]:
+            r += 1
+            ws.cell(r, 1, "F")
+            ws.cell(r, 2, _cod(orcamento, t["codigo"]))
+            ws.cell(r, 3, t["descricao"]).alignment = Alignment(wrap_text=True, indent=1, vertical="top")
+            ws.cell(r, 4, "t")
+            ws.cell(r, 5, _num(t["quantidade"])).number_format = "0.0000###"
+            ws.cell(r, 11, "transporte não incluso (t por unidade)")
+        r += 2
+    return _salvar(wb)
+
+
+def analitico(orcamento: dict, obra: dict, composicoes: dict[str, list[dict]], abertas: dict[str, dict] | None = None) -> bytes:
+    """`composicoes`: id do item -> itens da composição (de `hnobra.dados.obras.analiticos`). Em orçamento na base
+    SICRO, `abertas` traz cada composição como o DNIT publica (de `hnobra.dados.obras.sicro_abertas`)."""
+    if orcamento["base"] == "SICRO":
+        return _analitico_sicro(orcamento, obra, composicoes, abertas or {})
     wb = Workbook()
     ws = wb.active
     ws.title = "Analítico"
@@ -305,7 +430,7 @@ def mercado(orcamento: dict, obra: dict, dados: dict) -> bytes:
     primeira = r + 1
     for i in dados["insumos"]:
         r += 1
-        ws.cell(r, 1, i["codigo"])
+        ws.cell(r, 1, _cod(orcamento, i["codigo"]))
         ws.cell(r, 2, i["descricao"]).alignment = Alignment(wrap_text=True, vertical="top")
         ws.cell(r, 3, i["unidade"])
         ws.cell(r, 4, i["faixa"])
@@ -335,7 +460,7 @@ def mercado(orcamento: dict, obra: dict, dados: dict) -> bytes:
     for i in dados["itens"]:
         r += 1
         ws.cell(r, 1, i["numero"])
-        ws.cell(r, 2, i["codigo"])
+        ws.cell(r, 2, _cod(orcamento, i["codigo"]))
         ws.cell(r, 3, i["descricao"]).alignment = Alignment(wrap_text=True, vertical="top")
         ws.cell(r, 4, i["unidade"])
         ws.cell(r, 5, _num(i["quantidade"])).number_format = "#,##0.00##"
@@ -368,7 +493,7 @@ def conferencia(orcamento: dict, obra: dict, dados: dict) -> bytes:
     for l in dados["linhas"]:
         r += 1
         ws.cell(r, 1, l["numero"])
-        ws.cell(r, 2, l["codigo"])
+        ws.cell(r, 2, _cod(orcamento, l["codigo"]))
         ws.cell(r, 3, l["descricao"]).alignment = Alignment(wrap_text=True, vertical="top")
         ws.cell(r, 4, l["unidade"])
         _moeda(ws, r, 5, l["custo"])

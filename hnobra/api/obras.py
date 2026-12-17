@@ -162,6 +162,11 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
             return obras.analitico_do_item(con, con_bases, no_id)
 
     # ---- BDI e regimes
+    @r.get("/nos/{no_id}/sicro")
+    def sicro_do_item(no_id: str):
+        with bancos() as (con, con_bases):
+            return obras.sicro_do_item(con, con_bases, no_id)
+
     @r.get("/orcamentos/{orc_id}/bdi")
     def bdi(orc_id: str):
         with bancos() as (con, _):
@@ -232,6 +237,11 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
             return mercado.comparativo(con, con_bases, orc_id, None, obras._decimal(limite_ok, "limite verde"),
                                        obras._decimal(limite_atencao, "limite amarelo"))
 
+    @r.get("/orcamentos/{orc_id}/nao-incluso")
+    def nao_incluso(orc_id: str):
+        with bancos() as (con, con_bases):
+            return precos.nao_incluso(con, con_bases, orc_id)
+
     @r.get("/orcamentos/{orc_id}/conferencia")
     def conferencia(orc_id: str):
         with bancos() as (con, con_bases):
@@ -266,9 +276,9 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
 
     # ---- base própria de mercado
     @r.get("/mercado/precos")
-    def precos_mercado(insumo: int | None = None, termo: str = ""):
+    def precos_mercado(insumo: int | None = None, termo: str = "", base: str = "SINAPI"):
         with bancos() as (con, _):
-            return mercado.listar_precos(con, insumo, termo)
+            return mercado.listar_precos(con, insumo, termo, base=base.upper())
 
     @r.post("/mercado/precos")
     def registrar_preco(dados: dict):
@@ -358,7 +368,8 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
             if qual == "sintetico":
                 conteudo = excel.sintetico(orc, obra)
             elif qual == "analitico":
-                conteudo = excel.analitico(orc, obra, obras.analiticos(con, con_bases, orc))
+                conteudo = excel.analitico(orc, obra, obras.analiticos(con, con_bases, orc),
+                                           obras.sicro_abertas(con, con_bases, orc))
             else:
                 raise obras.NaoEncontrado("relatório desconhecido")
         nome = f"HN-OBRA_{qual}_{orc['revisao'] or 'sem-revisao'}.xlsx"

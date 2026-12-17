@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BarChart3, FileSpreadsheet, FileText, ShieldCheck } from "lucide-react";
-import { brl, obrasApi, pct, qtd, SITUACOES_CONFERENCIA, type Conferencia, type CurvaABC, type Orcamento } from "../api";
+import { brl, cod, obrasApi, pct, qtd, SITUACOES_CONFERENCIA, type Conferencia, type CurvaABC, type Orcamento } from "../api";
 import Estado from "../Estado";
 
 export default function Relatorios({ orc, temMeta }: { orc: Orcamento; temMeta: boolean }) {
@@ -57,7 +57,7 @@ export default function Relatorios({ orc, temMeta }: { orc: Orcamento; temMeta: 
               <table className="tabela compacta">
                 <thead><tr><th>Item</th><th>Código</th><th>Descrição</th><th className="num">No orçamento</th><th className="num">Publicado</th><th>Situação</th><th>Por quê</th></tr></thead>
                 <tbody>{divergentes.map((l) => (
-                  <tr key={l.id}><td className="mono">{l.numero}</td><td className="mono">{l.codigo}</td><td><span className="duas-linhas">{l.descricao}</span></td>
+                  <tr key={l.id}><td className="mono">{l.numero}</td><td className="mono">{cod(orc.base, l.codigo)}</td><td><span className="duas-linhas">{l.descricao}</span></td>
                     <td className="num mono forte">{brl(l.custo)}</td><td className="num mono">{brl(l.custo_oficial)}</td>
                     <td><Estado tipo={SITUACOES_CONFERENCIA[l.situacao].estado}>{SITUACOES_CONFERENCIA[l.situacao].rotulo}</Estado></td><td className="mudo pequeno">{l.motivo}</td></tr>
                 ))}</tbody>
@@ -82,7 +82,7 @@ export default function Relatorios({ orc, temMeta }: { orc: Orcamento; temMeta: 
               <tbody>
                 {abc.linhas.map((l, i) => (
                   <tr key={i}>
-                    <td><span className={`faixa-abc f${l.faixa}`}>{l.faixa}</span></td><td className="mono">{l.codigo}</td><td>{l.descricao}</td><td className="mono">{l.unidade}</td>
+                    <td><span className={`faixa-abc f${l.faixa}`}>{l.faixa}</span></td><td className="mono">{cod(orc.base, l.codigo)}</td><td>{l.descricao}</td><td className="mono">{l.unidade}</td>
                     <td className="num mono">{qtd(l.quantidade)}</td><td className="num mono forte">{brl(l.valor)}</td><td className="num mono">{pct(l.percentual)}</td><td className="num mono">{pct(l.acumulado)}</td>
                     <td className="c-barra"><div className="barra"><div style={{ width: `${l.percentual}%` }} /></div></td>
                   </tr>

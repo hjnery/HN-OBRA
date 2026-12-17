@@ -64,6 +64,13 @@ def _dia(iso: str | None) -> str:
     return "—" if not iso else f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}"
 
 
+def _cod(orcamento: dict, codigo):
+    """Código como a base publica (SICRO: "0307731", "M0191")."""
+    from hnobra.nucleo import codigos
+
+    return codigos.texto("SICRO", codigo) if orcamento["base"] == "SICRO" else codigo
+
+
 class Coluna:
     def __init__(self, titulo: str, largura: float, alinhar: str = "L", fonte: str = "texto"):
         self.titulo, self.largura, self.alinhar, self.fonte = titulo, largura, alinhar, fonte
@@ -362,7 +369,7 @@ def sintetico(orcamento: dict, obra: dict) -> bytes:
             linhas.append({"celulas": [l["numero"], "", l["descricao"] + vezes, "", "", "", dinheiro(l["preco_total"])],
                            "estilo": _estilo(l)})
         else:
-            linhas.append({"celulas": [l["numero"], l["origem"]["codigo"], l["descricao"], l["unidade"],
+            linhas.append({"celulas": [l["numero"], _cod(orcamento, l["origem"]["codigo"]), l["descricao"], l["unidade"],
                                        numero(l["quantidade"]), dinheiro(l["preco_unitario"]), dinheiro(l["preco_total"])]})
     linhas.append({"celulas": ["", "", "Total do orçamento", "", "", "", dinheiro(t["preco_total"])], "estilo": "total"})
     r.tabela(colunas, linhas)
@@ -426,7 +433,7 @@ def mercado(orcamento: dict, obra: dict, dados: dict) -> bytes:
             continue
         situacao = _ROTULO_ESTADO.get(i["estado"], "—") + (" · só web" if i["indicativa"] else "") + (
             " · desatualizado" if i["desatualizado"] else "")
-        linhas.append({"celulas": [i["codigo"], i["descricao"], i["unidade"], i["faixa"], dinheiro(i["preco_oficial"]),
+        linhas.append({"celulas": [_cod(orcamento, i["codigo"]), i["descricao"], i["unidade"], i["faixa"], dinheiro(i["preco_oficial"]),
                                    dinheiro(i["mediana"]), i["fontes"], _dia(i["mais_recente"]), pct(i["dif_pct"]), situacao],
                        "estados": {9: i["estado"]}})
     if linhas:
@@ -437,7 +444,7 @@ def mercado(orcamento: dict, obra: dict, dados: dict) -> bytes:
     colunas = [Coluna("Item", 9, fonte="num"), Coluna("Código", 11, fonte="num"), Coluna("Serviço", 86), Coluna("Un.", 8),
                Coluna("Oficial", 16, "R", "num"), Coluna("Mercado", 16, "R", "num"), Coluna("Dif.", 18, "R", "num"),
                Coluna("Total oficial", 20, "R", "num"), Coluna("Total mercado", 20, "R", "num")]
-    r.tabela(colunas, [{"celulas": [i["numero"], i["codigo"], i["descricao"], i["unidade"], dinheiro(i["custo_oficial"]),
+    r.tabela(colunas, [{"celulas": [i["numero"], _cod(orcamento, i["codigo"]), i["descricao"], i["unidade"], dinheiro(i["custo_oficial"]),
                                     dinheiro(i["custo_mercado"]), pct(i["dif_pct"]) if i["estado"] else "—",
                                     dinheiro(i["total_oficial"]), dinheiro(i["total_mercado"])],
                         "estados": {6: i["estado"]} if i["estado"] else None} for i in dados["itens"]])
@@ -465,7 +472,7 @@ def conferencia(orcamento: dict, obra: dict, dados: dict) -> bytes:
     colunas = [Coluna("Item", 9, fonte="num"), Coluna("Código", 12, fonte="num"), Coluna("Descrição", 62), Coluna("Un.", 7),
                Coluna("Custo no orçamento", 18, "R", "num"), Coluna("Publicado", 16, "R", "num"),
                Coluna("Diferença", 14, "R", "num"), Coluna("Situação", 25), Coluna("Por quê", 60)]
-    r.tabela(colunas, [{"celulas": [l["numero"], l["codigo"], l["descricao"], l["unidade"], dinheiro(l["custo"]),
+    r.tabela(colunas, [{"celulas": [l["numero"], _cod(orcamento, l["codigo"]), l["descricao"], l["unidade"], dinheiro(l["custo"]),
                                     dinheiro(l["custo_oficial"]), dinheiro(l["diferenca"]), ROTULO_CONFERENCIA[l["situacao"]],
                                     l["motivo"]],
                         "estados": {7: ESTADO_CONFERENCIA[l["situacao"]]}} for l in dados["linhas"]])

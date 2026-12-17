@@ -47,13 +47,15 @@ class ItemArvore:
 
 
 def custo_em_arvore(itens: list[ItemArvore], itens_de, preco_de, regra: RegraCusto,
-                    memo: dict | None = None) -> tuple[Decimal | None, dict[str, Decimal]]:
+                    memo: dict | None = None, custo_de=None) -> tuple[Decimal | None, dict[str, Decimal]]:
     """Custo de uma lista de itens, descendo pelas composições auxiliares com a regra da base em cada nível.
 
     `itens_de(código)` devolve os itens de uma composição auxiliar; `preco_de(código)` devolve (preço, classe) de um
     insumo, já com eventual troca de preço. Devolve (custo, somas brutas por classe); custo None se faltar preço.
     Usado quando o preço de um insumo é trocado e nas composições próprias HN. `memo` guarda as auxiliares já
-    calculadas e pode ser reaproveitado entre chamadas com os mesmos preços.
+    calculadas e pode ser reaproveitado entre chamadas com os mesmos preços. `custo_de(código)`, quando dado,
+    resolve a composição auxiliar no lugar da descida — (custo, somas por classe) — para bases cuja regra não é
+    coeficiente × preço (SICRO).
     """
     memo = {} if memo is None else memo
 
@@ -65,9 +67,12 @@ def custo_em_arvore(itens: list[ItemArvore], itens_de, preco_de, regra: RegraCus
             if l.tipo == "COMPOSICAO":
                 if l.codigo in caminho:
                     raise ValueError(f"composição {l.codigo} depende dela mesma")
-                if l.codigo not in memo:
-                    memo[l.codigo] = calcular(itens_de(l.codigo), caminho + (l.codigo,))
-                preco, partes = memo[l.codigo]
+                if custo_de is not None:
+                    preco, partes = custo_de(l.codigo)
+                else:
+                    if l.codigo not in memo:
+                        memo[l.codigo] = calcular(itens_de(l.codigo), caminho + (l.codigo,))
+                    preco, partes = memo[l.codigo]
             elif l.tipo == "INSUMO":
                 preco, classe = preco_de(l.codigo)
                 partes = {classe: preco} if preco is not None else {}

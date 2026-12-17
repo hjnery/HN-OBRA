@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Search, Trash2 } from "lucide-react";
-import { hnApi, type ResumoHN } from "./api";
+import { cod, hnApi, type ResumoHN } from "./api";
 import EditorHN from "./EditorHN";
 
 /** Biblioteca de composições próprias da HN, usada por todas as obras. */
@@ -30,7 +30,7 @@ export default function ComposicoesHN() {
             {lista.map((c) => (
               <tr key={c.id} onClick={() => setEditor({ id: c.id })} title="Abrir para editar">
                 <td className="mono forte">{c.codigo}</td><td>{c.descricao}</td><td className="mono">{c.unidade}</td>
-                <td className="sem-quebra">{c.origem ? <>cópia de {c.origem.base} <span className="mono">{c.origem.codigo}</span></> : "criada do zero"}</td>
+                <td className="sem-quebra">{c.origem ? <>cópia de {c.origem.base} <span className="mono">{cod(c.origem.base, c.origem.codigo)}</span></> : <>criada do zero <span className="mudo">· {c.base}</span></>}</td>
                 <td className="mudo">{c.motivo}</td><td className="num mono">{c.usos || ""}</td>
                 <td>{c.usos === 0 && <button className="btn-icone" title="Excluir" onClick={(e) => { e.stopPropagation(); excluir(c); }}><Trash2 size={14} /></button>}</td>
               </tr>

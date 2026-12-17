@@ -38,7 +38,7 @@ function Precos() {
             <tbody>
               {lista.map((p) => (
                 <tr key={p.id}>
-                  <td><span className="mono mudo">{p.insumo ?? "fora da base"}</span><div className="duas-linhas" title={p.descricao}>{p.descricao}</div></td>
+                  <td><span className="mono mudo">{p.codigo ? `${p.base} ${p.codigo}` : "fora da base"}</span><div className="duas-linhas" title={p.descricao}>{p.descricao}</div></td>
                   <td className="num mono forte sem-quebra">{brl(p.preco)} <span className="mudo">/{p.unidade}</span></td>
                   <td className="sem-quebra"><span className={`tag-texto ${p.fonte_tipo === "web" ? "" : "incluido"}`}>{FONTES[p.fonte_tipo]}</span><div className="mono mudo pequeno">{diaBR(p.data)}</div></td>
                   <td>{p.fornecedor || "—"}<div className="mudo pequeno">{[p.cidade, p.link ? null : p.documento].filter(Boolean).join(" · ")}

@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 
 from hnobra.dados import bases, obras, precos
-from hnobra.nucleo import abc
+from hnobra.nucleo import abc, codigos
 from hnobra.nucleo import mercado as regra
 from hnobra.nucleo.dinheiro import Modo, arredondar
 from hnobra.nucleo.orcamento import calcular
@@ -47,7 +47,7 @@ def excluir_fornecedor(con: sqlite3.Connection, id: str) -> None:
 
 # ---------------------------------------------------------------- preços de mercado
 
-_CAMPOS_PRECO = ("insumo", "descricao", "unidade", "preco", "fonte_tipo", "fornecedor_id", "fornecedor", "cidade", "data",
+_CAMPOS_PRECO = ("base", "insumo", "descricao", "unidade", "preco", "fonte_tipo", "fornecedor_id", "fornecedor", "cidade", "data",
                  "documento", "link", "obra_id")
 
 
@@ -78,23 +78,31 @@ def registrar_preco(con: sqlite3.Connection, dados: dict) -> dict:
     if tipo == "web" and not texto["link"]:
         raise obras.Invalido("pesquisa web: informe o link da fonte")
     insumo = dados.get("insumo")
+    base = str(dados.get("base") or "SINAPI").upper()
     with con:
-        id = obras._inserir(con, "preco_mercado", insumo=int(insumo) if insumo not in (None, "") else None,
+        id = obras._inserir(con, "preco_mercado", base=base, insumo=int(insumo) if insumo not in (None, "") else None,
                             preco=obras._texto(preco), fonte_tipo=tipo, fornecedor_id=fornecedor_id,
                             data=_data(dados.get("data")), obra_id=dados.get("obra_id") or None, **texto)
-    return obras._linha(con, f"SELECT id, {', '.join(_CAMPOS_PRECO)} FROM preco_mercado WHERE id=?", id)
+    return _com_codigo(obras._linha(con, f"SELECT id, {', '.join(_CAMPOS_PRECO)} FROM preco_mercado WHERE id=?", id))
 
 
-def listar_precos(con: sqlite3.Connection, insumo: int | None = None, termo: str = "", limite: int = 500) -> list[dict]:
+def _com_codigo(linha: dict) -> dict:
+    """`codigo`: o insumo como a base escreve (SICRO: "M0191")."""
+    return linha | {"codigo": codigos.texto(linha["base"], linha["insumo"]) if linha["insumo"] is not None else None}
+
+
+def listar_precos(con: sqlite3.Connection, insumo: int | None = None, termo: str = "", limite: int = 500,
+                  base: str = "SINAPI") -> list[dict]:
+    """Sem `insumo`, lista tudo; com ele, só os preços daquele insumo na `base` (o número sozinho não identifica)."""
     sql = f"SELECT id, {', '.join(_CAMPOS_PRECO)} FROM preco_mercado WHERE excluido_em IS NULL"
     params: list = []
     if insumo is not None:
-        sql += " AND insumo=?"
-        params.append(insumo)
-    linhas = obras._linhas(con, sql + " ORDER BY data DESC, criado_em DESC", *params)
+        sql += " AND insumo=? AND base=?"
+        params += [insumo, base]
+    linhas = [_com_codigo(l) for l in obras._linhas(con, sql + " ORDER BY data DESC, criado_em DESC", *params)]
     palavras = [bases.normalizar(p) for p in termo.split()]
     if palavras:
-        linhas = [l for l in linhas if all(p in bases.normalizar(f"{l['insumo'] or ''} {l['descricao']} {l['fornecedor']}")
+        linhas = [l for l in linhas if all(p in bases.normalizar(f"{l['codigo'] or ''} {l['descricao']} {l['fornecedor']}")
                                            for p in palavras)]
     return linhas[:limite]
 
@@ -105,11 +113,12 @@ def excluir_preco(con: sqlite3.Connection, id: str) -> None:
 
 
 def comparacao(con: sqlite3.Connection, insumo: int, oficial: Decimal | None, hoje: date,
-               limite_ok: Decimal = Decimal(10), limite_atencao: Decimal = Decimal(25)) -> tuple[regra.Comparacao, list[dict]]:
+               limite_ok: Decimal = Decimal(10), limite_atencao: Decimal = Decimal(25),
+               base: str = "SINAPI") -> tuple[regra.Comparacao, list[dict]]:
     """Preço oficial × fontes de mercado registradas para o insumo. Devolve também as fontes, com a origem de cada uma."""
     fontes = [{"tipo": l["fonte_tipo"], "preco": l["preco"], "data": l["data"], "fornecedor": l["fornecedor"] or "",
                "documento": l["documento"] or l["link"] or "", "cidade": l["cidade"] or ""}
-              for l in listar_precos(con, insumo)]
+              for l in listar_precos(con, insumo, base=base)]
     entrada = [regra.Fonte(Decimal(f["preco"]), f["tipo"], date.fromisoformat(f["data"])) for f in fontes]
     return regra.comparar(oficial, entrada, hoje, limite_ok, limite_atencao), fontes
 
@@ -168,7 +177,7 @@ def comparativo(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
                  "mediana": None, "fontes": 0, "fontes_web": 0, "mais_recente": None, "dif_pct": None, "estado": None,
                  "desatualizado": False, "indicativa": False, "pode_usar": False, "motivo": "sem preço de mercado registrado"}
         if isinstance(i["codigo"], int):
-            comp, _ = comparacao(con, i["codigo"], i["preco_oficial"], hoje, limite_ok, limite_atencao)
+            comp, _ = comparacao(con, i["codigo"], i["preco_oficial"], hoje, limite_ok, limite_atencao, orc["base"])
             if comp.mediana is not None:
                 pode, porque = regra.pode_usar_mercado(modo_obra, orc["tipo"], i["preco_oficial"] is not None, comp.fontes)
                 linha |= {"mediana": _texto(comp.mediana), "fontes": comp.fontes, "fontes_web": comp.fontes_web,

@@ -38,8 +38,9 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 
 ## Estrutura
 
-- `hnobra/nucleo/` regras de cálculo puras (sem banco, sem interface): dinheiro, composição, orçamento, BDI, EAP, ABC, revisão, mercado, margem, conferência
-- `hnobra/importadores/` um módulo por base; arquivos reais de teste em `amostras/`
+- `hnobra/nucleo/` regras de cálculo puras (sem banco, sem interface): dinheiro, composição, orçamento, BDI, EAP, ABC, revisão, mercado, margem, conferência,
+  `sicro.py` (regra de custo do SICRO) e `codigos.py` (código como cada base escreve)
+- `hnobra/importadores/` um módulo por base (`sinapi.py`, `sicro.py`); amostras de teste em `tests/amostras/`
 - `hnobra/dados/` banco SQLite, esquema e migrações (`bases.py` preços oficiais, `obras.py` obras e orçamentos,
   `precos.py` composições HN, troca em lote e conferência, `mercado.py` preços de mercado, fornecedores e CUB)
 - `hnobra/api/` FastAPI local (127.0.0.1)
@@ -52,9 +53,12 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 
 ## Situação
 
-Fases 0, 1, 2 e 3 concluídas. Próxima: Fase 4 (base SICRO e orçamento de pavimentação).
+Fases 0, 1, 2, 3 e 4 concluídas. Próxima: Fase 5 (planejamento: cronograma, CPM, Gantt, físico-financeiro).
 Pendências assumidas estão em `docs/decisoes.md` (desfazer geral, colar do Excel, Ctrl+K, troca por outra base
-sem tela, limites de mercado sem tela de configuração).
+sem tela, limites de mercado sem tela de configuração, orçamento com duas bases, aquisição de ligante betuminoso).
+
+Código de insumo só identifica o material junto com a base (SINAPI 20191 ≠ SICRO M0191): tabela nova que guarde
+código de insumo guarda também a base.
 
 ## Comandos
 
@@ -65,6 +69,7 @@ npm --prefix interface install
 npm --prefix interface run build # gera interface/dist, servida pela API
 pytest
 HNOBRA_SINAPI_ZIP=<pacote real.zip> pytest -k completo   # confere o pacote inteiro da Caixa
+HNOBRA_SICRO_PACOTE=<uf-mm-aaaa.7z> pytest -k completo   # confere o pacote inteiro do DNIT
 python -m hnobra.desktop         # abre o programa
 npm --prefix interface run dev   # interface em modo desenvolvimento (abrir no Chrome)
 ```

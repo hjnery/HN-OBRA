@@ -1,11 +1,20 @@
-export type Referencia = { base: string; mes: string; uf: string; regime: string; conferidas: number; importado_em: string };
-export type Achado = { codigo: number; descricao: string; unidade: string; valor: string | null; classe: string; mes: string; uf: string; regime: string };
+export type Referencia = { base: string; mes: string; uf: string; regime: string; conferidas: number; importado_em: string; calculado?: boolean };
+export type Achado = { codigo: number; descricao: string; unidade: string; valor: string | null; classe: string; base: string; mes: string; uf: string; regime: string };
 export type ItemAnalitico = { tipo: string; codigo: number | null; descricao: string; unidade: string; coeficiente: string; preco: string | null; atribuido_sp: number;
   trocado?: boolean; preco_oficial?: string | null; classe?: string | null; fonte?: string };
-export type Verificacao = { mes: string; situacao: "disponivel" | "nao_publicado" | "erro"; url: string; detalhe: string };
+/** Linha de composição do SICRO: seção A equipamento, B mão de obra, C material, D atividade auxiliar, E tempo fixo. */
+export type LinhaSicro = ItemAnalitico & { secao: "A" | "B" | "C" | "D" | "E"; total: string; operativa?: string; improdutiva?: string;
+  codigo_improdutivo?: number; preco_improdutivo?: string | null };
+export type TransporteSicro = { tipo: string; codigo: number; descricao: string; quantidade: string; ln: number | null; rp: number | null; pav: number | null; fe: number | null };
+export type SicroAberta = { codigo: number; descricao: string; unidade: string; producao: string; fic: string | null; linhas: LinhaSicro[];
+  totais: { equipamento_horario: string; mao_obra_horario: string; execucao: string; fic: string; material: string; auxiliares: string; subtotal: string; tempo_fixo: string; custo: string };
+  transporte: TransporteSicro[]; sem_preco: { tipo: string; codigo: number; descricao: string }[];
+  /** Insumos sem preço na tabela do DNIT em qualquer nível (ex.: CAP dentro da usinagem), por unidade do serviço. */
+  nao_incluso: { codigo: number; descricao: string; unidade: string; quantidade: string }[] };
+export type Verificacao = { mes: string; situacao: "disponivel" | "nao_publicado" | "erro"; url: string; detalhe: string; base: string; uf: string };
 export type ResultadoImportacao = {
   base: string; mes: string; ufs: string[];
-  conferencias: { uf: string; regime: string; conferidas: number; sem_dados: number; divergentes: number }[];
+  conferencias: { uf: string; regime: string; conferidas: number; sem_dados: number; divergentes: number; calculado?: boolean }[];
 };
 
 async function pedir<T>(url: string, opcoes?: RequestInit): Promise<T> {
@@ -20,10 +29,12 @@ async function pedir<T>(url: string, opcoes?: RequestInit): Promise<T> {
 
 export const api = {
   referencias: () => pedir<Referencia[]>("/api/bases/referencias"),
-  busca: (q: string, tipo: string, uf: string, regime: string, mes?: string) =>
-    pedir<Achado[]>(`/api/bases/busca?${new URLSearchParams({ q, tipo, uf, regime, ...(mes ? { mes } : {}) })}`),
+  busca: (q: string, tipo: string, uf: string, regime: string, mes?: string, base = "SINAPI") =>
+    pedir<Achado[]>(`/api/bases/busca?${new URLSearchParams({ q, tipo, uf, regime, base, ...(mes ? { mes } : {}) })}`),
   composicao: (codigo: number, uf: string, regime: string, mes: string) =>
     pedir<ItemAnalitico[]>(`/api/bases/composicao/${codigo}?${new URLSearchParams({ uf, regime, mes })}`),
+  sicro: (codigo: number, uf: string, regime: string, mes: string) =>
+    pedir<SicroAberta>(`/api/bases/sicro/${codigo}?${new URLSearchParams({ uf, regime, mes })}`),
   importar: (arquivo: File, ufs: string) => {
     const f = new FormData();
     f.append("arquivo", arquivo);
@@ -35,11 +46,21 @@ export const api = {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mes, uf }),
     }),
   verificar: () => pedir<Verificacao[]>("/api/bases/verificar"),
-  baixar: (mes: string) =>
+  baixar: (mes: string, base = "SINAPI", uf = "") =>
     pedir<ResultadoImportacao>("/api/bases/baixar", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mes }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mes, base, uf }),
     }),
 };
+
+/** Código como a base publica. SINAPI: o número. SICRO: composição com 7 dígitos ("0307731"); insumo com letra + 4 dígitos
+ *  ("M0191" material, "P9824" mão de obra, "E9545" equipamento). Espelha `hnobra.nucleo.codigos.texto`. */
+export function cod(base: string | undefined, codigo: number | string | null | undefined): string {
+  if (codigo == null) return "";
+  if (base !== "SICRO" || typeof codigo !== "number") return String(codigo);
+  if (codigo >= 100000) return String(codigo).padStart(7, "0");
+  return `${"?EMPEAA"[Math.floor(codigo / 10000)] ?? "?"}${String(codigo % 10000).padStart(4, "0")}`;
+}
+export const BASES: Record<string, string> = { SINAPI: "SINAPI — edificações (Caixa)", SICRO: "SICRO — infraestrutura e pavimentação (DNIT)" };
 
 export const brl = (v: string | null) =>
   v == null ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -108,6 +129,7 @@ export const obrasApi = {
   restaurar: (no: string) => pedir<Orcamento>(`/api/nos/${no}/restaurar`, json("POST")),
   excluirNo: (no: string) => pedir<Orcamento>(`/api/nos/${no}`, { method: "DELETE" }),
   analitico: (no: string) => pedir<ItemAnalitico[]>(`/api/nos/${no}/analitico`),
+  sicro: (no: string) => pedir<SicroAberta>(`/api/nos/${no}/sicro`),
 
   salvarBdi: (orc: string, dados: Record<string, Record<string, string>>) => pedir<Orcamento>(`/api/orcamentos/${orc}/bdi`, json("PUT", dados)),
   regimes: (orc: string) => pedir<Record<string, RegimeTotal>>(`/api/orcamentos/${orc}/regimes`),
@@ -131,6 +153,7 @@ export const obrasApi = {
     pedir<ResultadoTroca>(`/api/orcamentos/${orc}/trocas`, json("POST", { trocas, aplicar, motivo })),
   mercado: (orc: string) => pedir<ComparativoMercado>(`/api/orcamentos/${orc}/mercado`),
   conferencia: (orc: string) => pedir<Conferencia>(`/api/orcamentos/${orc}/conferencia`),
+  naoIncluso: (orc: string) => pedir<NaoIncluso[]>(`/api/orcamentos/${orc}/nao-incluso`),
 };
 
 const comOrc = (orc?: string) => (orc ? `?orcamento=${orc}` : "");
@@ -143,8 +166,8 @@ export const hnApi = {
 };
 
 export const mercadoApi = {
-  precos: (filtro: { insumo?: number; termo?: string } = {}) =>
-    pedir<PrecoMercado[]>(`/api/mercado/precos?${new URLSearchParams({ ...(filtro.insumo ? { insumo: String(filtro.insumo) } : {}), termo: filtro.termo ?? "" })}`),
+  precos: (filtro: { insumo?: number; termo?: string; base?: string } = {}) =>
+    pedir<PrecoMercado[]>(`/api/mercado/precos?${new URLSearchParams({ ...(filtro.insumo ? { insumo: String(filtro.insumo), base: filtro.base ?? "SINAPI" } : {}), termo: filtro.termo ?? "" })}`),
   registrar: (dados: Record<string, unknown>) => pedir<PrecoMercado>("/api/mercado/precos", json("POST", dados)),
   excluirPreco: (id: string) => pedir<unknown>(`/api/mercado/precos/${id}`, { method: "DELETE" }),
   fornecedores: () => pedir<Fornecedor[]>("/api/mercado/fornecedores"),
@@ -175,15 +198,17 @@ export type ComparativoMercado = { tipo: string; modo: string; hoje: string; lim
   cub: { area: string; custo_m2: string; mes: string | null; projeto: string | null; valor: string | null; dif_pct: string | null } | null };
 export type LinhaConferencia = { id: string; numero: string; codigo: number | string; descricao: string; unidade: string; custo: string; custo_oficial: string | null;
   diferenca: string | null; situacao: string; motivo: string };
+/** Insumo que as composições consomem mas a base não precifica (SICRO: ligantes betuminosos). */
+export type NaoIncluso = { codigo: number; descricao: string; unidade: string; quantidade: string; itens: { id: string; numero: string; descricao: string }[] };
 export type Conferencia = { linhas: LinhaConferencia[]; resumo: Record<string, number>; aprovado: boolean };
 export type ItemHN = { tipo: "INSUMO" | "COMPOSICAO" | "LIVRE"; codigo: number | null; descricao: string; unidade: string; coeficiente: string;
   preco: string | null; classe: string | null; fonte: string; trocado?: boolean };
-export type ComposicaoHN = { id: string; codigo: string; descricao: string; unidade: string; motivo: string; justificativa: string;
+export type ComposicaoHN = { id: string; codigo: string; base: string; descricao: string; unidade: string; motivo: string; justificativa: string;
   origem: { base: string; uf: string; mes: string; regime: string; codigo: number } | null;
   referencia: { base: string; uf: string; regime: string; mes: string }; itens: ItemHN[]; custo: string | null; alteracoes: string[];
   usos: { obra_id: string; obra: string; tipo: string }[] };
-export type ResumoHN = { id: string; codigo: string; descricao: string; unidade: string; motivo: string; origem: ComposicaoHN["origem"]; usos: number };
-export type PrecoMercado = { id: string; insumo: number | null; descricao: string; unidade: string; preco: string; fonte_tipo: "nf" | "cotacao" | "web";
+export type ResumoHN = { id: string; codigo: string; base: string; descricao: string; unidade: string; motivo: string; origem: ComposicaoHN["origem"]; usos: number };
+export type PrecoMercado = { id: string; base: string; insumo: number | null; codigo: string | null; descricao: string; unidade: string; preco: string; fonte_tipo: "nf" | "cotacao" | "web";
   fornecedor_id: string | null; fornecedor: string; cidade: string; data: string; documento: string; link: string };
 export type Fornecedor = { id: string; nome: string; cnpj: string; cidade: string; contato: string; familias: string };
 export type Cub = { id: string; uf: string; mes: string; projeto: string; valor: string };
