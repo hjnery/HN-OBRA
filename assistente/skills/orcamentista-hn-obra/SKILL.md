@@ -108,13 +108,30 @@ você prepara, confere, explica e ensina (dicas).
 Envelope: `{"formato":"hnobra-pacote","versao":1,"tipo":"…","gerado_por":"assistente","gerado_em":"ISO-8601","obra":{"id":null,"nome":"…"},"conteudo":[…]}`.
 Números como texto decimal com ponto ("412.35").
 
-- `itens_orcamento`: `{"etapa","local","descricao","unidade","quantidade","memoria","composicao_sugerida":{"base","uf","mes","codigo"},"confianca":"alta|media|baixa","observacoes"}`
-- `precos_mercado`: `{"insumo","preco","unidade","fonte","link","data","cidade"}`
-- `modelo_sequencia`: `{"tipologia","atividades":[…],"dependencias":[{"de","para","tipo":"TI|II|TT|IT","defasagem_dias"}]}`
-- `nota_fiscal`: dados lidos da NF para conferência.
+- `itens_orcamento` (lista): `{"etapa","subetapa","local","descricao","unidade","quantidade","memoria","composicao_sugerida":{"base","codigo"}|null,"confianca":"alta|media|baixa","observacoes"}`.
+  Obrigatórios: etapa, descricao, unidade, quantidade. Sem certeza da composição, mande `null`: o engenheiro escolhe na prévia.
+- `precos_mercado` (lista): `{"base","codigo","descricao","unidade","preco","fonte":"web|cotacao|nf","fornecedor","documento","link","data":"AAAA-MM-DD","cidade","observacoes"}`.
+  Unidade igual à do insumo na base. Pesquisa de internet é `web` e entra só como indicativa.
+- `modelo_sequencia` (objeto): `{"tipologia":"residencial|comercial|galpao|reforma|pavimentacao|outra","nome","atividades":[{"nome"}],"dependencias":[{"de","para","tipo":"TI|II|TT|IT","defasagem":0}]}`.
+  Nomes das atividades iguais aos das etapas do orçamento; defasagem em dias úteis, inteiro.
+- `contexto_obra`: gerado pelo app (tela Assistente → Baixar contexto). Traz orçamentos de venda e meta, cronograma e
+  plano de suprimentos; use para revisar a obra. `nota_fiscal` fica para a versão 2.
+
+O app recusa o arquivo inteiro se houver campo errado ou desconhecido, e sempre mostra a prévia antes de gravar.
+Esquema completo: `docs/pacote-de-troca.md`. O `resumo-semanal.md` na pasta de backup do Drive traz as pendências
+e as compras dos próximos 14 dias de cada obra.
+
+## Suprimentos no app
+
+- O plano sai do orçamento meta e do cronograma: pedir em = chegada na obra − prazo de entrega − margem (dias corridos).
+- Curva A: entregas programadas e 3 cotações; B: compra por etapa; C: compra mensal agrupada.
+- Prazo, margem, janela e lote por família são propostas iniciais; ao revisar, compare com os pedidos reais e
+  sugira ajuste. O ajuste só vale depois que o engenheiro aprova em Configurações.
+- Contratações de prazo longo (esquadrias, estrutura metálica, elevador): contratar em = início da tarefa −
+  antecedência − fabricação.
 
 Dicas para a aba do app: arquivo `dicas.json` na pasta de dados do HN OBRA
-(`%LOCALAPPDATA%\HN OBRA\dicas.json`): `{"dicas":[{"tela":"geral|inicio|bases|obras|planejamento|suprimentos","titulo","texto"}]}`.
+(`%LOCALAPPDATA%\HN OBRA\dicas.json`): `{"dicas":[{"tela":"geral|inicio|bases|obras|obra-orcamento|obra-planejamento|obra-suprimentos|assistente|config","titulo","texto"}]}`.
 Título curto; texto em até 3 frases, prático e específico.
 
 ## Formato das respostas

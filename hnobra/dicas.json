@@ -341,6 +341,66 @@
       "tela": "obra-fisico",
       "titulo": "Curva S muito empinada no fim é sinal de risco",
       "texto": "Uma curva S saudável acelera no meio e desacelera no fim. Se a maior parte do valor fica nos últimos períodos, qualquer atraso estoura o prazo e o caixa: antecipe frentes ou reveja a sequência."
+    },
+    {
+      "tela": "obra-suprimentos",
+      "titulo": "Comece por \"O que fazer agora\"",
+      "texto": "A lista junta os pedidos e as contratações por prazo: atrasados, nos próximos 7 dias e nos próximos 14. Feito o pedido, clique em \"Registrar pedido\" para ele sair da lista e abater do saldo."
+    },
+    {
+      "tela": "obra-suprimentos",
+      "titulo": "Pedir em = chegar na obra − prazo − margem",
+      "texto": "A data de pedir é a data em que o material precisa estar na obra menos o prazo de entrega e a margem de segurança da família, em dias corridos. Se o fornecedor desta obra demora mais, ajuste o prazo no painel do material."
+    },
+    {
+      "tela": "obra-suprimentos",
+      "titulo": "Curva A se compra programado",
+      "texto": "Material da faixa A ganha 5 dias a mais para cotar com 3 fornecedores e entra em entregas programadas. Faixa B é comprada por etapa e faixa C em compra mensal, para não gastar tempo de cotação com miudeza."
+    },
+    {
+      "tela": "obra-suprimentos",
+      "titulo": "O plano sai do orçamento meta e do cronograma",
+      "texto": "As quantidades vêm das composições do meta e as datas vêm das tarefas. Mudou o cronograma? O plano se refaz sozinho; os pedidos já registrados continuam abatendo do total."
+    },
+    {
+      "tela": "obra-suprimentos",
+      "titulo": "Contratações têm prazo longo",
+      "texto": "Esquadrias, estrutura metálica e elevador pedem semanas de fabricação. Cadastre a contratação ligada à tarefa: o programa mostra a data limite para fechar o contrato."
+    },
+    {
+      "tela": "config",
+      "titulo": "Guarde o backup numa pasta sincronizada",
+      "texto": "Aponte a pasta de backup para o Google Drive do computador. O programa faz uma cópia por dia, mantém as 30 últimas e grava ali o resumo semanal que o assistente lê."
+    },
+    {
+      "tela": "config",
+      "titulo": "Regras de compra valem para todas as obras",
+      "texto": "Prazo, margem, janela e lote por família são o ponto de partida de toda obra. Exceção de uma obra ou de um material se ajusta na aba Suprimentos, sem mexer aqui."
+    },
+    {
+      "tela": "config",
+      "titulo": "Restaurar troca os dados atuais",
+      "texto": "Antes de restaurar, o programa guarda uma cópia do estado atual (\"antes de restaurar\"), então dá para voltar atrás."
+    },
+    {
+      "tela": "assistente",
+      "titulo": "O pacote sempre mostra a prévia",
+      "texto": "Nada entra no orçamento sem você ver linha a linha o que entra, o que muda e o que precisa de escolha manual. Arquivo fora do formato é recusado inteiro, com a lista dos erros."
+    },
+    {
+      "tela": "assistente",
+      "titulo": "Mande o contexto antes de pedir",
+      "texto": "Baixe o contexto da obra e envie ao assistente no Projeto HN OBRA: ele passa a enxergar orçamento, cronograma e compras e responde com um pacote pronto para importar."
+    },
+    {
+      "tela": "assistente",
+      "titulo": "Preço de mercado vindo do assistente",
+      "texto": "Pesquisa de internet entra só como indicativa. Para valer no orçamento meta continua a regra: 1 nota fiscal ou 3 cotações do insumo."
+    },
+    {
+      "tela": "inicio",
+      "titulo": "Pendências do dia",
+      "texto": "A tela inicial lista o que vence: pedidos e contratações em 7 e 14 dias, revisão não emitida, licitação sem conferência e base nova publicada. \"Já vi\" esconde o aviso até a situação mudar."
     }
   ]
 }

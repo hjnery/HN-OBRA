@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Database, HardHat, Layers, LayoutDashboard, Settings, Store, Truck } from "lucide-react";
+import { Database, HardHat, Layers, LayoutDashboard, Settings, Sparkles, Store } from "lucide-react";
+import Assistente from "./Assistente";
+import Configuracoes from "./Configuracoes";
 import ComposicoesHN from "./ComposicoesHN";
 import Mercado from "./Mercado";
 import Bases from "./Bases";
@@ -14,13 +16,13 @@ const MENU: { id: string; rotulo: string; icone: JSX.Element; fase?: string }[] 
   { id: "obras", rotulo: "Obras", icone: <HardHat size={18} /> },
   { id: "mercado", rotulo: "Mercado", icone: <Store size={18} /> },
   { id: "composicoes", rotulo: "Composições HN", icone: <Layers size={18} /> },
-  { id: "sup", rotulo: "Suprimentos", icone: <Truck size={18} />, fase: "Fase 6" },
-  { id: "config", rotulo: "Configurações", icone: <Settings size={18} />, fase: "Fase 6" },
+  { id: "assistente", rotulo: "Assistente", icone: <Sparkles size={18} /> },
+  { id: "config", rotulo: "Configurações", icone: <Settings size={18} /> },
 ];
 
 const rotaAtual = () => decodeURIComponent(location.hash.slice(1)) || "inicio";
 
-/** Rotas: #inicio, #bases, #obras, #mercado, #composicoes, #obra/<id>/<aba>. */
+/** Rotas: #inicio, #bases, #obras, #mercado, #composicoes, #assistente, #config, #obra/<id>/<aba>. */
 export default function App() {
   const [rota, setRota] = useState(rotaAtual);
   useEffect(() => {
@@ -52,6 +54,8 @@ export default function App() {
           : tela === "obras" ? <Obras abrir={(id) => ir(`obra/${id}/orcamento`)} />
           : tela === "mercado" ? <Mercado />
           : tela === "composicoes" ? <ComposicoesHN />
+          : tela === "assistente" ? <Assistente irPara={ir} />
+          : tela === "config" ? <Configuracoes />
           : tela === "obra" && obraId ? <ObraTela id={obraId} aba={aba} ir={ir} />
           : <Inicio irPara={ir} />}
       </main>

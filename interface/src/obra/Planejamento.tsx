@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, ChevronRight, ChevronUp, Diamond, FileSpreadsheet, FileText, Flag, GitBranch, Plus, Redo2, RefreshCw, Target, Trash2, Undo2, X } from "lucide-react";
-import { brl, diaBR, diaNum, diaSemana, hojeISO, numDia, planoApi, TIPOS_DEPENDENCIA, type Obra, type Plano, type Tarefa } from "../api";
+import { brl, diaBR, diaNum, diaSemana, hojeISO, numDia, planoApi, sistemaApi, TIPOS_DEPENDENCIA, TIPOLOGIAS, type ModeloSequencia, type Obra, type Plano, type Tarefa } from "../api";
 import Estado from "../Estado";
 
 const ALTURA = 32; // altura da linha, igual na tabela e no Gantt
@@ -333,6 +333,9 @@ function Gerar({ obra, erro, temPlano, gerar, cancelar }: { obra: Obra; erro: st
   const [sequencia, setSequencia] = useState("serie");
   const [equipe, setEquipe] = useState("1");
   const [ocupado, setOcupado] = useState(false);
+  const [modelos, setModelos] = useState<ModeloSequencia[]>([]);
+  const [modeloId, setModeloId] = useState("");
+  useEffect(() => { sistemaApi.modelos().then((m) => { setModelos(m); setModeloId((m.find((x) => x.tipologia === obra.tipologia) ?? m[0])?.id ?? ""); }).catch(() => setModelos([])); }, [obra.tipologia]);
   const opcao = (valor: string, atual: string, escolher: (v: string) => void, titulo: string, texto: string) => (
     <button type="button" className={`opcao ${atual === valor ? "ativo" : ""}`} onClick={() => escolher(valor)}><b>{titulo}</b><span>{texto}</span></button>);
   return (
@@ -343,7 +346,7 @@ function Gerar({ obra, erro, temPlano, gerar, cancelar }: { obra: Obra; erro: st
           composição{obra.tipologia === "pavimentacao" ? " (no SICRO, da produção da equipe)" : ""} e as tarefas entram em sequência. Depois é só corrigir durações, equipes e dependências no Gantt.</p>
         {temPlano && <div className="faixa atencao">▲ Gerar de novo substitui todas as tarefas e dependências atuais. As linhas de base salvas continuam guardadas, e dá para desfazer (Ctrl+Z).</div>}
         {erro && <div className="faixa erro">{erro}</div>}
-        <form className="form gerar" onSubmit={async (e) => { e.preventDefault(); setOcupado(true); await gerar({ inicio, agrupamento, sequencia, equipe, substituir: temPlano }); setOcupado(false); }}>
+        <form className="form gerar" onSubmit={async (e) => { e.preventDefault(); setOcupado(true); await gerar({ inicio, agrupamento, sequencia, equipe, substituir: temPlano, modelo_id: modeloId }); setOcupado(false); }}>
           <div className="form-linha">
             <label>Início da obra<input type="date" required value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
             <label title="Número de profissionais (ou de equipes, no SICRO) de cada tarefa; dá para mudar tarefa a tarefa depois">Profissionais por tarefa
@@ -358,7 +361,12 @@ function Gerar({ obra, erro, temPlano, gerar, cancelar }: { obra: Obra; erro: st
           <div className="opcoes">
             {opcao("serie", sequencia, setSequencia, "Em série, na ordem do orçamento", "Cada tarefa começa quando a anterior termina. Você solta as que podem andar em paralelo.")}
             {opcao("nenhuma", sequencia, setSequencia, "Sem dependências", "Todas começam no primeiro dia; você liga uma a uma.")}
+            {modelos.length > 0 && opcao("modelo", sequencia, setSequencia, "Pelo modelo de sequência", "As etapas são ligadas como no modelo enviado pelo assistente; dentro de cada etapa, em série.")}
           </div>
+          {sequencia === "modelo" && (
+            <label>Modelo
+              <select value={modeloId} onChange={(e) => setModeloId(e.target.value)}>
+                {modelos.map((m) => <option key={m.id} value={m.id}>{m.nome} — {TIPOLOGIAS[m.tipologia] ?? m.tipologia} ({m.atividades.length} atividades)</option>)}</select></label>)}
           <div className="acoes">
             <button className="btn primario" disabled={ocupado}>{ocupado ? "Gerando…" : temPlano ? "Substituir o cronograma" : "Gerar cronograma"}</button>
             {temPlano && <button type="button" className="btn" onClick={cancelar}>Cancelar</button>}

@@ -1,0 +1,150 @@
+import { useEffect, useState } from "react";
+import { CalendarDays, FolderSync, GitBranch, HardDriveDownload, RotateCcw, Trash2, Truck } from "lucide-react";
+import { sistemaApi, supApi, TIPOLOGIAS, type CalendarioPadrao, type Familia, type ModeloSequencia, type SituacaoBackup } from "./api";
+import Estado from "./Estado";
+
+const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const dataHora = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)} ${iso.slice(11, 16)}`;
+const tamanho = (bytes: number) => (bytes > 1048576 ? `${(bytes / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1024))} kB`);
+
+/** Configurações do programa: backup, parâmetros de compra por família, calendário padrão e modelos de sequência. */
+export default function Configuracoes() {
+  const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const tentar = async <T,>(op: () => Promise<T>, depois: (r: T) => void, ok?: string) => {
+    try { depois(await op()); setErro(null); setAviso(ok ?? null); } catch (e) { setErro((e as Error).message); setAviso(null); }
+  };
+  return (
+    <div className="pagina config">
+      <header className="pagina-topo"><div><h1>Configurações</h1><p className="sub">Backup, regras de compra, calendário padrão e modelos de sequência.</p></div></header>
+      {erro && <div className="faixa erro">■ {erro}</div>}
+      {aviso && <div className="faixa ok">● {aviso}</div>}
+      <Backup tentar={tentar} />
+      <Familias tentar={tentar} />
+      <Calendario tentar={tentar} />
+      <Modelos tentar={tentar} />
+    </div>
+  );
+}
+type Tentar = <T,>(op: () => Promise<T>, depois: (r: T) => void, ok?: string) => Promise<void>;
+
+function Backup({ tentar }: { tentar: Tentar }) {
+  const [b, setB] = useState<SituacaoBackup | null>(null);
+  const [pasta, setPasta] = useState("");
+  const [confirmar, setConfirmar] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  useEffect(() => { sistemaApi.backup().then((x) => { setB(x); setPasta(x.pasta ?? ""); }).catch(() => undefined); }, []);
+  if (!b) return null;
+  const fazer = async () => { setOcupado(true); await tentar(sistemaApi.fazerBackup, setB, "Cópia feita agora."); setOcupado(false); };
+  const restaurar = async (arquivo: string) => {
+    setOcupado(true); setConfirmar(null);
+    await tentar(() => sistemaApi.restaurar(arquivo), setB, "Cópia restaurada. O estado anterior ficou guardado como “antes de restaurar”. Reabra as obras para ver os dados restaurados.");
+    setOcupado(false);
+  };
+  const ultima = b.copias[0];
+  return (
+    <section className="cartao">
+      <div className="cartao-titulo"><FolderSync size={16} /> Backup no Google Drive
+        <span className="direita">{!b.pasta ? <Estado tipo="erro">sem pasta</Estado> : !b.pasta_ok ? <Estado tipo="erro">pasta não encontrada</Estado>
+          : ultima ? <Estado tipo="ok">última cópia em {dataHora(ultima.data)}</Estado> : <Estado tipo="atencao">nenhuma cópia ainda</Estado>}</span></div>
+      <p className="mudo">O programa copia os bancos uma vez por dia, ao abrir, e também antes de importar uma base e antes de emitir uma revisão. Guarda as últimas {b.manter} cópias
+        e grava o <span className="mono">resumo-semanal.md</span> na mesma pasta. Escolha uma pasta dentro do Google Drive para computador (por exemplo <span className="mono">G:\Meu Drive\HN OBRA\backup</span>).</p>
+      <form className="form sup-nova" onSubmit={(e) => { e.preventDefault(); tentar(() => sistemaApi.definirPasta(pasta), setB, "Pasta de backup gravada."); }}>
+        <label className="cresce">Pasta de backup<input value={pasta} onChange={(e) => setPasta(e.target.value)} placeholder="Cole aqui o caminho da pasta (ela precisa existir)" spellCheck={false} /></label>
+        <button className="btn" disabled={!pasta.trim() || pasta === b.pasta}>Usar esta pasta</button>
+        <button type="button" className="btn primario" disabled={!b.pasta_ok || ocupado} onClick={fazer}><HardDriveDownload size={14} /> {ocupado ? "Copiando…" : "Fazer cópia agora"}</button>
+      </form>
+      {b.copias.length > 0 && (
+        <div className="tabela-rolagem baixa">
+          <table className="tabela compacta">
+            <thead><tr><th>Data</th><th>Motivo</th><th className="num">Tamanho</th><th /></tr></thead>
+            <tbody>{b.copias.map((c) => (
+              <tr key={c.arquivo}><td className="mono">{dataHora(c.data)}</td><td>{c.motivo_nome}</td><td className="num mono">{tamanho(c.tamanho)}</td>
+                <td className="direita-acoes">{confirmar === c.arquivo
+                  ? <><span className="texto-erro pequeno">Trocar os dados atuais pelos desta cópia?</span> <button className="btn pequeno primario" onClick={() => restaurar(c.arquivo)}>Sim, restaurar</button> <button className="btn pequeno" onClick={() => setConfirmar(null)}>Não</button></>
+                  : <button className="btn pequeno" disabled={ocupado} onClick={() => setConfirmar(c.arquivo)}><RotateCcw size={13} /> Restaurar</button>}</td></tr>))}</tbody>
+          </table>
+        </div>)}
+      <p className="mudo pequeno">Para levar o programa a outro computador: instale, informe aqui a mesma pasta do Drive e restaure a cópia mais recente. Dados deste computador: <span className="mono">{b.pasta_dados}</span></p>
+    </section>
+  );
+}
+
+function Familias({ tentar }: { tentar: Tentar }) {
+  const [fs, setFs] = useState<Familia[]>([]);
+  useEffect(() => { supApi.familias().then(setFs).catch(() => undefined); }, []);
+  const lotes = (l: Record<string, string>) => Object.entries(l).map(([u, v]) => `${u}=${v.replace(".", ",")}`).join("; ");
+  const lerLotes = (texto: string) => Object.fromEntries(texto.split(";").map((p) => p.split("=").map((x) => x.trim())).filter((p) => p.length === 2 && p[0] && p[1])
+    .map(([u, v]) => [u, v.replace(",", ".")]));
+  const campo = (f: Familia, nome: "prazo" | "margem" | "janela" | "perda", largura = 64) => (
+    <input className="celula-num" style={{ width: largura }} inputMode="decimal" defaultValue={String(f[nome]).replace(".", ",")} key={`${f.familia}-${nome}-${f[nome]}`}
+      onBlur={(e) => { const v = e.target.value.trim().replace(",", "."); if (v !== String(f[nome])) tentar(() => supApi.salvarFamilia(f.familia, { [nome]: v }), setFs); }}
+      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />);
+  return (
+    <section className="cartao">
+      <div className="cartao-titulo"><Truck size={16} /> Regras de compra por família de material</div>
+      <p className="mudo">Valem para todas as obras; em cada obra dá para ajustar um material específico. São propostas iniciais, para calibrar com as compras reais da HN.
+        Prazos em dias corridos. Janela 0 = comprar tudo de uma vez. Lote: um por unidade do insumo, como <span className="mono">KG=50</span>.</p>
+      <table className="tabela compacta config-familias">
+        <thead><tr><th>Família</th><th className="num" title="Dias entre pedir e receber">Prazo de entrega</th><th className="num" title="Folga antes do dia em que o material precisa estar na obra">Margem</th>
+          <th className="num" title="Dias de consumo que cada pedido cobre">Janela</th><th title="O pedido sobe para o múltiplo do lote">Lote de compra</th>
+          <th className="num" title="Acréscimo sobre o consumo da composição">Perda a mais (%)</th><th /></tr></thead>
+        <tbody>{fs.map((f) => (
+          <tr key={f.familia}>
+            <td><b>{f.nome}</b><div className="mudo pequeno">{f.lote_nome}</div></td>
+            <td className="num">{campo(f, "prazo")}</td><td className="num">{campo(f, "margem")}</td><td className="num">{campo(f, "janela")}</td>
+            <td><input className="celula-edit mono" defaultValue={lotes(f.lotes)} key={`${f.familia}-${lotes(f.lotes)}`} placeholder="sem lote"
+              onBlur={(e) => { if (e.target.value !== lotes(f.lotes)) tentar(() => supApi.salvarFamilia(f.familia, { lotes: lerLotes(e.target.value) }), setFs); }} /></td>
+            <td className="num">{campo(f, "perda")}</td>
+            <td className="direita-acoes">{f.origem === "editado"
+              ? <button className="btn pequeno" title={`Padrão: prazo ${f.padrao.prazo}, margem ${f.padrao.margem}, janela ${f.padrao.janela}`} onClick={() => tentar(() => supApi.salvarFamilia(f.familia, { padrao: true }), setFs)}><RotateCcw size={13} /> Voltar ao padrão</button>
+              : <span className="mudo pequeno">padrão</span>}</td>
+          </tr>))}</tbody>
+      </table>
+    </section>
+  );
+}
+
+function Calendario({ tentar }: { tentar: Tentar }) {
+  const [c, setC] = useState<CalendarioPadrao | null>(null);
+  useEffect(() => { sistemaApi.calendario().then(setC).catch(() => undefined); }, []);
+  if (!c) return null;
+  const salvar = (dados: Record<string, unknown>) => tentar(() => sistemaApi.salvarCalendario(dados), setC);
+  return (
+    <section className="cartao">
+      <div className="cartao-titulo"><CalendarDays size={16} /> Calendário padrão das obras novas</div>
+      <p className="mudo">Jornada e período chuvoso com que cada obra começa; depois, cada obra tem o seu calendário (aba Planejamento). Os feriados nacionais, do Piauí e de Teresina já vêm no programa.</p>
+      <div className="jornada">{DIAS.map((d, i) => (
+        <label key={d}><span>{d}</span>
+          <input type="number" min={0} max={24} step={0.5} defaultValue={c.jornada[i]} key={c.jornada[i]}
+            onBlur={(e) => { if (e.target.value !== c.jornada[i]) salvar({ jornada: c.jornada.map((h, n) => (n === i ? e.target.value || "0" : h)) }); }} /></label>))}</div>
+      <h3 className="secao">Período chuvoso</h3>
+      <div className="meses">{MESES.map((m, i) => (
+        <button key={m} className={c.chuva_meses.includes(i + 1) ? "ativo" : ""}
+          onClick={() => salvar({ chuva_meses: c.chuva_meses.includes(i + 1) ? c.chuva_meses.filter((x) => x !== i + 1) : [...c.chuva_meses, i + 1] })}>{m}</button>))}</div>
+      <div className="form curto"><label>Rendimento das tarefas a céu aberto nesses meses (%)
+        <input type="number" min={1} max={100} defaultValue={Math.round(Number(c.chuva_fator) * 100)} key={c.chuva_fator}
+          onBlur={(e) => { const f = String(Number(e.target.value) / 100); if (f !== c.chuva_fator) salvar({ chuva_fator: f }); }} /></label></div>
+    </section>
+  );
+}
+
+function Modelos({ tentar }: { tentar: Tentar }) {
+  const [ms, setMs] = useState<ModeloSequencia[]>([]);
+  useEffect(() => { sistemaApi.modelos().then(setMs).catch(() => undefined); }, []);
+  return (
+    <section className="cartao">
+      <div className="cartao-titulo"><GitBranch size={16} /> Modelos de sequência</div>
+      <p className="mudo">Sequência padrão das etapas por tipo de obra. O assistente monta o modelo e envia pelo pacote de troca (tela Assistente); ao gerar o cronograma de uma obra, escolha “Pelo modelo de sequência”.</p>
+      {ms.length === 0 ? <p className="mudo">Nenhum modelo ainda. Peça ao assistente: “monte um modelo de sequência para casa térrea e gere o pacote”.</p> : (
+        <table className="tabela compacta">
+          <thead><tr><th>Modelo</th><th>Tipo de obra</th><th>Atividades</th><th className="num">Dependências</th><th /></tr></thead>
+          <tbody>{ms.map((m) => (
+            <tr key={m.id}><td><b>{m.nome}</b></td><td>{TIPOLOGIAS[m.tipologia] ?? m.tipologia}</td>
+              <td className="mudo pequeno">{m.atividades.map((a) => a.nome).join(" → ")}</td><td className="num mono">{m.dependencias.length}</td>
+              <td className="direita-acoes"><button className="btn-icone" title="Excluir o modelo" onClick={() => tentar(() => sistemaApi.excluirModelo(m.id), setMs)}><Trash2 size={14} /></button></td></tr>))}</tbody>
+        </table>)}
+    </section>
+  );
+}

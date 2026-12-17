@@ -40,27 +40,34 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 
 - `hnobra/nucleo/` regras de cálculo puras (sem banco, sem interface): dinheiro, composição, orçamento, BDI, EAP, ABC, revisão, mercado, margem, conferência,
   `sicro.py` (regra de custo do SICRO), `codigos.py` (código como cada base escreve), `cpm.py` (caminho crítico), `calendario.py` (jornada, feriados,
-  chuva) e `fisico.py` (duração pela mão de obra, distribuição no centavo, períodos)
+  chuva), `fisico.py` (duração pela mão de obra, distribuição no centavo, períodos), `suprimentos.py` (pedidos pela janela de
+  consumo, lote, famílias de material) e `pacote.py` (validação do pacote de troca)
 - `hnobra/importadores/` um módulo por base (`sinapi.py`, `sicro.py`); amostras de teste em `tests/amostras/`
 - `hnobra/dados/` banco SQLite, esquema e migrações (`bases.py` preços oficiais, `obras.py` obras e orçamentos,
   `precos.py` composições HN, troca em lote e conferência, `mercado.py` preços de mercado, fornecedores e CUB,
-  `planejamento.py` cronograma, calendário, linha de base e físico-financeiro)
+  `planejamento.py` cronograma, calendário, linha de base e físico-financeiro, `suprimentos.py` plano de compras e
+  contratações, `avisos.py` pendências e resumo semanal, `backup.py` cópias e restauração, `troca.py` pacote do
+  assistente, `configuracao.py` ajustes gerais)
 - `hnobra/api/` FastAPI local (127.0.0.1)
 - `hnobra/relatorios/` Excel e PDF (`pdf.py` no padrão HN, com logo e fontes em `recursos/`)
 - `hnobra/desktop.py` janela desktop (pywebview)
 - `interface/` React + TypeScript + Vite
 - `assistente/skills/` skill do assistente (orçamentista e planejador) usada no Projeto "HN OBRA" do Claude
+- `instalador/` PyInstaller para Windows (`gerar.bat`); ainda não testado no Windows
 - `ferramentas/` scripts de apoio (ex.: gerar a amostra de testes do SINAPI)
 - `tests/` pytest
 
 ## Situação
 
-Fases 0, 1, 2, 3, 4 e 5 concluídas. Próxima: Fase 6 (suprimentos, pacote de troca com o assistente, configurações).
+Fases 0 a 6 implementadas. Falta o aceite da v1 pelo usuário: obra-piloto real orçada e planejada de ponta a ponta,
+instalador testado no Windows e backup restaurado em outro computador.
 Pendências assumidas estão em `docs/decisoes.md` (desfazer geral, colar do Excel, Ctrl+K, troca por outra base
 sem tela, limites de mercado sem tela de configuração, orçamento com duas bases, aquisição de ligante betuminoso,
-modelos de sequência por tipologia, defasagem em dias corridos, conferir feriados municipais).
+defasagem em dias corridos, conferir feriados municipais, notificação do Windows, nota fiscal no pacote de troca,
+telas para faixas de BDI e modelos de EAP, aprendizado dos parâmetros de compra).
 
-Datas, folgas e valores das tarefas nunca são gravados: `planejamento.plano()` calcula ao ler. O Gantt é SVG próprio
+Datas, folgas e valores das tarefas nunca são gravados: `planejamento.plano()` calcula ao ler. O mesmo vale para os
+pedidos sugeridos e os avisos (`suprimentos.plano()`, `avisos.listar()`); gravam-se só os pedidos feitos. O Gantt é SVG próprio
 em `interface/src/obra/Planejamento.tsx`.
 
 Código de insumo só identifica o material junto com a base (SINAPI 20191 ≠ SICRO M0191): tabela nova que guarde

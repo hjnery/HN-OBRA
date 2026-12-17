@@ -300,3 +300,84 @@ const DIA_MS = 86400000;
 export const diaNum = (iso: string) => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / DIA_MS);
 export const numDia = (n: number) => new Date(n * DIA_MS).toISOString().slice(0, 10);
 export const diaSemana = (n: number) => (new Date(n * DIA_MS).getUTCDay() + 6) % 7; // 0 = segunda
+
+// ---------------------------------------------------------------- Fase 6: suprimentos, avisos, backup, pacote de troca
+export type PrazoEstado = "atrasado" | "7dias" | "14dias" | "adiante";
+export type PedidoSugerido = { pedir_em: string; na_obra: string; quantidade: string; percentual: string; saldo: string; prazo: PrazoEstado; valor: string };
+export type PedidoFeito = { id: string; data: string; quantidade: string; fornecedor: string; observacao: string };
+export type InsumoSup = {
+  base: string; insumo: string; codigo: string; descricao: string; unidade: string; familia: string; familia_nome: string; faixa: "A" | "B" | "C";
+  estrategia: string; preco: string; valor: string; total: string; pedido: string; saldo: string; pct_pedido: string; pct_falta: string; sem_data: string;
+  parametros: { prazo: number; margem: number; janela: number; lote: string; proprios: string[]; familia_propria: boolean };
+  proximos: PedidoSugerido[]; feitos: PedidoFeito[]; semanas: { inicio: string; quantidade: string }[] };
+export type Contratacao = { id: string; servico: string; tarefa_id: string | null; tarefa: string | null; antecedencia: number; prazo: number;
+  situacao: "a_contratar" | "contratado"; contratado_em: string | null; fornecedor: string; observacao: string; inicio: string | null;
+  contratar_em: string | null; prazo_estado: PrazoEstado | null };
+export type ItemAgenda = { tipo: "pedido" | "contratacao"; data: string; prazo: PrazoEstado; na_obra: string; descricao: string; base?: string; insumo?: string;
+  codigo?: string; unidade?: string; quantidade?: string; valor?: string; faixa?: string; id?: string; tarefa?: string | null };
+export type PlanoSup = {
+  obra_id: string; hoje: string; tem_meta: boolean; tem_cronograma: boolean; insumos: InsumoSup[]; contratacoes: Contratacao[]; agenda: ItemAgenda[];
+  avisos: { tipo: string; texto: string }[]; familias?: { familia: string; nome: string }[];
+  tarefas?: { id: string; numero: string; nome: string; tipo: string }[];
+  resumo: { atrasados: number; em_7_dias: number; em_14_dias: number; valor_material: string; valor_pedido: string; pct_pedido: string; insumos: number } };
+export type Familia = { familia: string; nome: string; lote_nome: string; prazo: number; margem: number; janela: number; lotes: Record<string, string>;
+  perda: string; origem: "padrao" | "editado"; n_obras: number; padrao: { prazo: number; margem: number; janela: number; lotes: Record<string, string> } };
+
+export const supApi = {
+  obter: (obra: string) => pedir<PlanoSup>(`/api/obras/${obra}/suprimentos`),
+  registrarPedido: (obra: string, dados: Record<string, unknown>) => pedir<PlanoSup>(`/api/obras/${obra}/suprimentos/pedidos`, json("POST", dados)),
+  excluirPedido: (id: string) => pedir<PlanoSup>(`/api/pedidos/${id}`, { method: "DELETE" }),
+  ajustarInsumo: (obra: string, dados: Record<string, unknown>) => pedir<PlanoSup>(`/api/obras/${obra}/suprimentos/insumo`, json("PUT", dados)),
+  criarContratacao: (obra: string, dados: Record<string, unknown>) => pedir<PlanoSup>(`/api/obras/${obra}/suprimentos/contratacoes`, json("POST", dados)),
+  editarContratacao: (id: string, dados: Record<string, unknown>) => pedir<PlanoSup>(`/api/contratacoes/${id}`, json("PATCH", dados)),
+  excluirContratacao: (id: string) => pedir<PlanoSup>(`/api/contratacoes/${id}`, { method: "DELETE" }),
+  familias: () => pedir<Familia[]>("/api/suprimentos/familias"),
+  salvarFamilia: (familia: string, dados: Record<string, unknown>) => pedir<Familia[]>(`/api/suprimentos/familias/${familia}`, json("PUT", dados)),
+  excel: (obra: string) => `/api/obras/${obra}/excel/suprimentos`,
+  pdf: (obra: string) => `/api/obras/${obra}/pdf/suprimentos`,
+};
+
+export type Aviso = { chave: string; tipo: string; gravidade: "alto" | "medio" | "baixo"; texto: string; obra_id: string | null; obra: string | null;
+  aba?: string; tela?: string; visto: boolean };
+export type CopiaBackup = { arquivo: string; data: string; motivo: string; motivo_nome: string; tamanho: number };
+export type SituacaoBackup = { pasta: string | null; pasta_ok: boolean; copias: CopiaBackup[]; manter: number; pasta_dados: string;
+  restauracao?: { restaurado: CopiaBackup; bancos: string[]; copia_anterior: CopiaBackup } };
+export type CalendarioPadrao = { jornada: string[]; chuva_meses: number[]; chuva_fator: string };
+export type ModeloSequencia = { id: string; tipologia: string; nome: string; atividades: { nome: string }[];
+  dependencias: { de: string; para: string; tipo: string; defasagem: number }[]; alterado_em: string };
+export type SituacaoPacote = "entra" | "muda" | "ja_existe" | "manual" | "erro";
+export type LinhaPacote = { n: number; situacao: SituacaoPacote; detalhe: string; descricao: string; notas: string[]; etapa?: string; unidade?: string;
+  quantidade?: string; confianca?: string; local?: string; observacoes?: string; codigo?: string | null; composicao?: string; unidade_base?: string;
+  preco?: string; fonte?: string; data?: string; cidade?: string; link?: string; fornecedor?: string; insumo_base?: string;
+  atividades?: string[]; dependencias?: string[] };
+export type PreviaPacote = { tipo: "itens_orcamento" | "precos_mercado" | "modelo_sequencia"; gerado_em: string; aplicado: boolean;
+  obra_do_pacote: { id: string | null; nome: string }; resumo: Record<SituacaoPacote, number>; linhas: LinhaPacote[]; novas_etapas?: string[];
+  obra?: { id: string; nome: string }; orcamento?: { id: string; tipo: string; base: string; uf: string; mes: string; regime: string } };
+
+export const sistemaApi = {
+  avisos: () => pedir<Aviso[]>("/api/avisos"),
+  visto: (chave: string) => pedir<Aviso[]>("/api/avisos/visto", json("POST", { chave })),
+  rotina: () => pedir<{ backup: string; erro?: string }>("/api/rotina", { method: "POST" }),
+  backup: () => pedir<SituacaoBackup>("/api/backup"),
+  definirPasta: (pasta: string) => pedir<SituacaoBackup>("/api/backup/pasta", json("PUT", { pasta })),
+  fazerBackup: () => pedir<SituacaoBackup>("/api/backup", { method: "POST" }),
+  restaurar: (arquivo: string) => pedir<SituacaoBackup>("/api/backup/restaurar", json("POST", { arquivo })),
+  calendario: () => pedir<CalendarioPadrao>("/api/configuracoes/calendario"),
+  salvarCalendario: (dados: Record<string, unknown>) => pedir<CalendarioPadrao>("/api/configuracoes/calendario", json("PUT", dados)),
+  modelos: () => pedir<ModeloSequencia[]>("/api/modelos-sequencia"),
+  excluirModelo: (id: string) => pedir<ModeloSequencia[]>(`/api/modelos-sequencia/${id}`, { method: "DELETE" }),
+  pacote: (arquivo: File, opcoes: { obra_id?: string; orcamento?: string; escolhas?: Record<string, string>; aplicar?: boolean }) => {
+    const f = new FormData();
+    f.append("arquivo", arquivo);
+    f.append("obra_id", opcoes.obra_id ?? "");
+    f.append("orcamento", opcoes.orcamento ?? "venda");
+    f.append("escolhas", JSON.stringify(opcoes.escolhas ?? {}));
+    f.append("aplicar", opcoes.aplicar ? "true" : "false");
+    return pedir<PreviaPacote>("/api/pacote", { method: "POST", body: f });
+  },
+  contexto: (obra: string, formato: "json" | "xlsx" = "json") => `/api/obras/${obra}/pacote/contexto?formato=${formato}`,
+  resumoSemanal: () => fetch("/api/resumo-semanal").then((r) => r.text()),
+};
+export const ROTULO_PRAZO: Record<PrazoEstado, { rotulo: string; estado: EstadoCor | "neutro" }> = {
+  atrasado: { rotulo: "atrasado", estado: "erro" }, "7dias": { rotulo: "em 7 dias", estado: "atencao" },
+  "14dias": { rotulo: "em 14 dias", estado: "ok" }, adiante: { rotulo: "adiante", estado: "neutro" } };

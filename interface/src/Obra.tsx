@@ -10,12 +10,13 @@ import OrcamentoGrade from "./obra/Orcamento";
 import Planejamento from "./obra/Planejamento";
 import Relatorios from "./obra/Relatorios";
 import Revisoes from "./obra/Revisoes";
+import Suprimentos from "./obra/Suprimentos";
 
 export const ABAS: { id: string; rotulo: string; fase?: string }[] = [
   { id: "orcamento", rotulo: "Orçamento de venda" }, { id: "meta", rotulo: "Orçamento meta" }, { id: "mercado", rotulo: "Mercado" },
   { id: "bdi", rotulo: "BDI e encargos" }, { id: "planejamento", rotulo: "Planejamento" }, { id: "fisico", rotulo: "Físico-financeiro" },
+  { id: "suprimentos", rotulo: "Suprimentos" },
   { id: "revisoes", rotulo: "Revisões" }, { id: "relatorios", rotulo: "Relatórios" }, { id: "dados", rotulo: "Dados da obra" },
-  { id: "suprimentos", rotulo: "Suprimentos", fase: "Fase 6" },
 ];
 
 export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir: (destino: string) => void }) {
@@ -83,8 +84,6 @@ export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir:
           <button key={a.id} className={aba === a.id ? "ativo" : ""} onClick={() => ir(`obra/${id}/${a.id}`)}>
             {a.rotulo}{a.id === "meta" && !meta && <span className="ponto-novo" title="Ainda não criado" />}</button>
         ))}
-        <span className="abas-futuras" title={ABAS.filter((a) => a.fase).map((a) => `${a.rotulo} (${a.fase})`).join(" · ")}>
-          + {ABAS.filter((a) => a.fase).length} aba na próxima fase</span>
       </nav>
       <div className="obra-corpo">
         {aba === "dados" && <Dados obra={obra} setObra={setObra} recarregar={carregar} sair={() => ir("obras")} />}
@@ -113,6 +112,7 @@ export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir:
         {aba === "bdi" && <Bdi orc={orc} setOrc={setOrc} obra={obra} />}
         {aba === "planejamento" && <Planejamento obra={obra} temMeta={!!meta} irParaMeta={() => ir(`obra/${id}/meta`)} />}
         {aba === "fisico" && <FisicoFinanceiro obra={obra} temMeta={!!meta} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
+        {aba === "suprimentos" && <Suprimentos obra={obra} temMeta={!!meta} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "revisoes" && <>{seletor}<Revisoes key={escolhido.id} orc={escolhido} setOrc={escolhido === orc ? setOrc : setMeta} /></>}
         {aba === "relatorios" && <>{seletor}<Relatorios key={escolhido.id} orc={escolhido} temMeta={!!meta} /></>}
       </div>

@@ -42,14 +42,14 @@ def _da_obra(con, con_bases, obra: dict, hoje: date) -> list[dict]:
         for prazo, gravidade, quando in (("atrasado", "alto", "com a data de pedir já vencida"),
                                          ("7dias", "medio", "para fazer nos próximos 7 dias"),
                                          ("14dias", "baixo", "para fazer entre 8 e 14 dias")):
-            for tipo, nome, aba in (("pedido", "pedido(s) de material", "suprimentos"),
-                                    ("contratacao", "contratação(ões)", "suprimentos")):
+            for tipo, nome, aba in (("pedido", ("pedido de material", "pedidos de material"), "suprimentos"),
+                                    ("contratacao", ("contratação", "contratações"), "suprimentos")):
                 itens = [a for a in s["agenda"] if a["tipo"] == tipo and a["prazo"] == prazo]
                 if itens:
                     primeiro = min(a["data"] for a in itens)
-                    exemplos = ", ".join(a["descricao"][:32].strip() for a in itens[:2]) + ("…" if len(itens) > 2 else "")
+                    exemplos = ", ".join(a["descricao"][:32].strip(" /,") for a in itens[:2]) + ("…" if len(itens) > 2 else "")
                     aviso(f"{tipo}_{prazo}", f"{len(itens)}:{primeiro}", gravidade,
-                          f"{len(itens)} {nome} {quando} (a partir de {_br(primeiro)}): {exemplos}.", aba)
+                          f"{len(itens)} {nome[len(itens) > 1]} {quando} (a partir de {_br(primeiro)}): {exemplos}.", aba)
     return saida
 
 

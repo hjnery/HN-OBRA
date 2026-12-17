@@ -30,6 +30,7 @@ from conftest import ok
 from hnobra.dados import bases, obras, suprimentos
 from hnobra.dados.banco import abrir
 from test_fase3 import criar_meta
+from test_fase4 import rua  # noqa: F401
 from test_fase5 import gerar, tarefa
 
 HOJE = date(2026, 7, 20)
@@ -401,3 +402,19 @@ def test_contexto_da_obra_para_o_assistente(obra_planejada):
     r = cliente.get(f"/api/obras/{obra['id']}/pacote/contexto", params={"formato": "xlsx"})
     assert r.status_code == 200
     assert load_workbook(io.BytesIO(r.content)).sheetnames == ["Obra", "Orçamento venda", "Orçamento meta", "Cronograma", "Suprimentos"]
+
+
+# ---------------------------------------------------------------- obra de pavimentação (SICRO)
+
+def test_plano_de_suprimentos_de_obra_no_sicro(rua):  # noqa: F811
+    cliente, obra, _ = rua
+    criar_meta(cliente, obra)
+    ok(cliente.post(f"/api/obras/{obra['id']}/planejamento/gerar", json={"inicio": "2026-08-03", "agrupamento": "item"}))
+    p = ok(cliente.get(f"/api/obras/{obra['id']}/suprimentos"))
+    assert p["insumos"] and all(i["base"] == "SICRO" for i in p["insumos"])
+    assert all(i["proximos"] or i["sem_data"] for i in p["insumos"] if Decimal(i["saldo"]) > 0)
+    # o que se pede soma o que falta comprar (ou mais, pelo arredondamento do lote)
+    for i in p["insumos"]:
+        if not i["sem_data"]:
+            assert sum(Decimal(q["quantidade"]) for q in i["proximos"]) >= Decimal(i["saldo"])
+    assert cliente.get(f"/api/obras/{obra['id']}/pdf/suprimentos").status_code == 200
