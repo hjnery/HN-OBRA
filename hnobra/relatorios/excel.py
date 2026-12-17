@@ -198,7 +198,8 @@ def analitico(orcamento: dict, obra: dict, composicoes: dict[str, list[dict]]) -
     ws.title = "Analítico"
     topo = _cabecalho(ws, "Orçamento analítico — composições abertas", orcamento, obra)
     ws.cell(topo - 1, 1, "Total de cada linha = coeficiente × preço, truncado em 2 casas (regra do SINAPI). "
-                         "I = insumo; C = composição auxiliar; “SP” = sem coleta no estado, preço de São Paulo.")
+                         "I = insumo; C = composição auxiliar; “SP” = sem coleta no estado, preço de São Paulo; "
+                         "“troca” = preço trocado neste orçamento (ver histórico).")
     _titulos(ws, topo, [("Item", 9), ("Código", 10), ("Descrição", 80), ("Un.", 8), ("Coeficiente", 14),
                         ("Preço unit.", 14), ("Total", 14), ("Obs.", 8)])
     r = topo + 1
@@ -223,7 +224,7 @@ def analitico(orcamento: dict, obra: dict, composicoes: dict[str, list[dict]]) -
             ws.cell(cab, col).border = _FINA
         for i in itens:
             r += 1
-            ws.cell(r, 1, "C" if i["tipo"] == "COMPOSICAO" else "I")
+            ws.cell(r, 1, {"COMPOSICAO": "C", "LIVRE": "HN"}.get(i["tipo"], "I"))
             ws.cell(r, 2, i["codigo"])
             ws.cell(r, 3, i["descricao"]).alignment = Alignment(wrap_text=True, indent=1, vertical="top")
             ws.cell(r, 4, i["unidade"])
@@ -232,9 +233,148 @@ def analitico(orcamento: dict, obra: dict, composicoes: dict[str, list[dict]]) -
                 ws.cell(r, 6, _num(i["preco"])).number_format = _DINHEIRO
                 ws[f"G{r}"] = f"=TRUNC(E{r}*F{r},2)"
                 ws[f"G{r}"].number_format = _DINHEIRO
-            if i.get("atribuido_sp"):
+            if i.get("trocado"):
+                ws.cell(r, 8, "troca")
+            elif i.get("atribuido_sp"):
                 ws.cell(r, 8, "SP")
         ws[f"G{cab}"] = f"=SUM(G{cab + 1}:G{r})" if itens else 0
         ws[f"G{cab}"].number_format = _DINHEIRO
         r += 2
+    return _salvar(wb)
+
+
+# ---------------------------------------------------------------- comparativos e conferência (Fase 3)
+
+def _moeda(ws, linha: int, col: int, valor) -> None:
+    if valor not in (None, ""):
+        ws.cell(linha, col, _num(valor) if isinstance(valor, str) and not valor.startswith("=") else valor)
+    ws.cell(linha, col).number_format = _DINHEIRO
+
+
+def margem(orcamento: dict, obra: dict, dados: dict) -> bytes:
+    """Venda × meta por item e etapa. Margem e percentual são fórmulas; o total soma os itens."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Venda × meta"
+    topo = _cabecalho(ws, "Comparativo venda × meta — margem por item e por etapa", orcamento, obra)
+    ws.cell(topo - 1, 1, "Margem = venda − meta; % sobre a venda. Valores das etapas já consideram o multiplicador da etapa.")
+    _titulos(ws, topo, [("Item", 9), ("Descrição", 70), ("Venda (R$)", 16), ("Meta (R$)", 16), ("Margem (R$)", 16),
+                        ("Margem (%)", 12), ("Observação", 16)])
+    r = topo
+    raizes = []
+    for l in dados["linhas"]:
+        r += 1
+        ws.cell(r, 1, l["numero"])
+        ws.cell(r, 2, l["descricao"]).alignment = Alignment(wrap_text=True, vertical="top", indent=max(l["nivel"] - 1, 0))
+        _moeda(ws, r, 3, l["venda"])
+        _moeda(ws, r, 4, l["meta"])
+        _moeda(ws, r, 5, f"=C{r}-D{r}")
+        ws[f"F{r}"] = f'=IF(C{r}=0,"",E{r}/C{r})'
+        ws[f"F{r}"].number_format = _PCT
+        ws.cell(r, 7, {"so_venda": "só na venda", "so_meta": "só no meta"}.get(l["situacao"], ""))
+        if l["nivel"] == 1:
+            raizes.append(r)
+        if l["tipo"] == "grupo":
+            for col in range(1, 8):
+                ws.cell(r, col).font = _NEGRITO
+                ws.cell(r, col).fill = _NIVEL.get(l["nivel"], _NIVEL[3])
+    r += 2
+    ws.cell(r, 2, "Total")
+    for col, letra in ((3, "C"), (4, "D")):
+        _moeda(ws, r, col, "=" + "+".join(f"{letra}{x}" for x in raizes) if raizes else 0)
+    _moeda(ws, r, 5, f"=C{r}-D{r}")
+    ws[f"F{r}"] = f'=IF(C{r}=0,"",E{r}/C{r})'
+    ws[f"F{r}"].number_format = _PCT
+    for col in range(1, 8):
+        ws.cell(r, col).font = _NEGRITO
+    return _salvar(wb)
+
+
+def mercado(orcamento: dict, obra: dict, dados: dict) -> bytes:
+    """Oficial × mercado por insumo (a diferença é fórmula) e por serviço."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Insumos"
+    topo = _cabecalho(ws, "Comparativo oficial × mercado — insumos", orcamento, obra)
+    ws.cell(topo - 1, 1, f"Mediana de notas fiscais e cotações; pesquisa web é só indicativa. Verde até ±{dados['limite_ok']}%, "
+                         f"amarelo até ±{dados['limite_atencao']}%, vermelho acima. Fonte com mais de 6 meses = desatualizada.")
+    _titulos(ws, topo, [("Código", 10), ("Insumo", 70), ("Un.", 8), ("ABC", 6), ("Quantidade", 14), ("Preço oficial", 14),
+                        ("Mediana de mercado", 14), ("Fontes", 8), ("Mais recente", 13), ("Diferença (%)", 12),
+                        ("Situação", 22), ("Valor oficial", 16), ("Valor a mercado", 16)])
+    r = topo
+    primeira = r + 1
+    for i in dados["insumos"]:
+        r += 1
+        ws.cell(r, 1, i["codigo"])
+        ws.cell(r, 2, i["descricao"]).alignment = Alignment(wrap_text=True, vertical="top")
+        ws.cell(r, 3, i["unidade"])
+        ws.cell(r, 4, i["faixa"])
+        ws.cell(r, 5, _num(i["quantidade"])).number_format = "#,##0.0000"
+        _moeda(ws, r, 6, i["preco_oficial"])
+        _moeda(ws, r, 7, None if i["indicativa"] else i["mediana"])
+        ws.cell(r, 8, i["fontes"])
+        ws.cell(r, 9, i["mais_recente"])
+        ws[f"J{r}"] = f'=IF(OR(F{r}="",G{r}=""),"",G{r}/F{r}-1)'
+        ws[f"J{r}"].number_format = _PCT
+        situacao = {"ok": "dentro", "atencao": "atenção", "erro": "fora"}.get(i["estado"], "sem preço de mercado")
+        ws.cell(r, 11, situacao + (" · só web" if i["indicativa"] else "") + (" · desatualizado" if i["desatualizado"] else ""))
+        _moeda(ws, r, 12, f"=E{r}*F{r}")
+        _moeda(ws, r, 13, f'=E{r}*IF(G{r}="",F{r},G{r})')
+    r += 2
+    ws.cell(r, 2, "Total (quantidade × preço, sem o truncamento das composições)").font = _NEGRITO
+    if dados["insumos"]:
+        _moeda(ws, r, 12, f"=SUM(L{primeira}:L{r - 2})")
+        _moeda(ws, r, 13, f"=SUM(M{primeira}:M{r - 2})")
+
+    ws = wb.create_sheet("Serviços")
+    topo = _cabecalho(ws, "Comparativo oficial × mercado — serviços", orcamento, obra)
+    ws.cell(topo - 1, 1, "Custo unitário recalculado pela composição com os preços de mercado (item a item truncado, como no SINAPI).")
+    _titulos(ws, topo, [("Item", 9), ("Código", 10), ("Serviço", 70), ("Un.", 8), ("Quantidade", 14), ("Custo oficial", 14),
+                        ("Custo a mercado", 14), ("Diferença (%)", 12), ("Total oficial", 16), ("Total a mercado", 16)])
+    r = topo
+    for i in dados["itens"]:
+        r += 1
+        ws.cell(r, 1, i["numero"])
+        ws.cell(r, 2, i["codigo"])
+        ws.cell(r, 3, i["descricao"]).alignment = Alignment(wrap_text=True, vertical="top")
+        ws.cell(r, 4, i["unidade"])
+        ws.cell(r, 5, _num(i["quantidade"])).number_format = "#,##0.00##"
+        _moeda(ws, r, 6, i["custo_oficial"])
+        _moeda(ws, r, 7, i["custo_mercado"])
+        ws[f"H{r}"] = f'=IF(F{r}=0,"",G{r}/F{r}-1)'
+        ws[f"H{r}"].number_format = _PCT
+        _moeda(ws, r, 9, i["total_oficial"])
+        _moeda(ws, r, 10, i["total_mercado"])
+    r += 2
+    ws.cell(r, 3, "Total da obra (custo, com multiplicadores de etapa)").font = _NEGRITO
+    _moeda(ws, r, 9, dados["totais"]["oficial"])
+    _moeda(ws, r, 10, dados["totais"]["mercado"])
+    return _salvar(wb)
+
+
+def conferencia(orcamento: dict, obra: dict, dados: dict) -> bytes:
+    """Custo de cada item × custo publicado pela base, com a situação e o motivo."""
+    rotulos = {"confere": "confere", "arredondamento": "arredondamento", "preco_trocado": "preço trocado",
+               "propria": "composição própria", "sem_referencia": "sem referência", "diverge": "diverge"}
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Conferência"
+    topo = _cabecalho(ws, "Conferência contra a base oficial", orcamento, obra)
+    ws.cell(topo - 1, 1, "Resumo: " + "; ".join(f"{rotulos[s]} {n}" for s, n in dados["resumo"].items()) + (
+        ". Sem divergência sem explicação." if dados["aprovado"] else ". HÁ ITENS QUE DIVERGEM SEM EXPLICAÇÃO."))
+    _titulos(ws, topo, [("Item", 9), ("Código", 10), ("Descrição", 70), ("Un.", 8), ("Custo no orçamento", 16),
+                        ("Custo publicado", 16), ("Diferença", 14), ("Situação", 20), ("Por quê", 80)])
+    r = topo
+    for l in dados["linhas"]:
+        r += 1
+        ws.cell(r, 1, l["numero"])
+        ws.cell(r, 2, l["codigo"])
+        ws.cell(r, 3, l["descricao"]).alignment = Alignment(wrap_text=True, vertical="top")
+        ws.cell(r, 4, l["unidade"])
+        _moeda(ws, r, 5, l["custo"])
+        _moeda(ws, r, 6, l["custo_oficial"])
+        ws[f"G{r}"] = f'=IF(F{r}="","",E{r}-F{r})'
+        ws[f"G{r}"].number_format = _DINHEIRO
+        ws.cell(r, 8, rotulos[l["situacao"]])
+        ws.cell(r, 9, l["motivo"]).alignment = Alignment(wrap_text=True, vertical="top")
     return _salvar(wb)

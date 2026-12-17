@@ -430,8 +430,11 @@ def excluir_composicao_hn(con: sqlite3.Connection, hn_id: str) -> None:
         obras._excluir(con, "composicao_hn_item", "composicao_hn_id=?", hn_id)
 
 
-def _numero(d: Decimal) -> str:
-    return obras._texto(d.normalize()) if d == d.to_integral() else obras._texto(d)
+def _numero(d: Decimal | None) -> str:
+    """Número para frases lidas pelo usuário: vírgula decimal, sem zeros sobrando em inteiros."""
+    if d is None:
+        return "sem preço"
+    return (obras._texto(d.normalize()) if d == d.to_integral() else obras._texto(d)).replace(".", ",")
 
 
 def _alteracoes(con_bases: sqlite3.Connection, origem: dict | None, itens: list[dict]) -> list[str]:
@@ -650,6 +653,8 @@ def conferencia(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
                       else "composição própria criada do zero", *hn["alteracoes"], f"motivo: {hn['motivo']}"]
             if hn["justificativa"]:
                 partes.append(f"justificativa: {hn['justificativa']}")
+            usados = _insumos_de(oficial, _para_arvore(_itens_hn(con, o["composicao_hn_id"]))) & set(trocas)
+            partes += [f"insumo {c} de {_numero(oficial.insumo(c)['preco'])} para {_numero(trocas[c])}" for c in sorted(usados)]
             motivo = "; ".join(partes)
         else:
             publicado = bases.custo_unitario(con_bases, o["base"], o["uf"], o["regime"], o["mes"], o["tipo"], o["codigo"])
@@ -657,9 +662,8 @@ def conferencia(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
             motivo = _MOTIVOS.get(situacao, "")
             if situacao == "preco_trocado":
                 usados = {o["codigo"]} if o["tipo"] == "INSUMO" else set(oficial.explosao(o["codigo"]))
-                motivo = "; ".join(
-                    f"insumo {c} de {obras._texto(oficial.insumo(c)['preco']) if oficial.insumo(c)['preco'] is not None else 'sem preço'}"
-                    f" para {obras._texto(trocas[c])}" for c in sorted(usados & set(trocas)))
+                motivo = "; ".join(f"insumo {c} de {_numero(oficial.insumo(c)['preco'])} para {_numero(trocas[c])}"
+                                   for c in sorted(usados & set(trocas)))
         resumo[situacao] = resumo.get(situacao, 0) + 1
         linhas.append({"id": l["id"], "numero": l["numero"], "codigo": o["codigo"], "descricao": l["descricao"],
                        "unidade": l["unidade"], "custo": obras._texto(custo),

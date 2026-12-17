@@ -227,7 +227,7 @@ def test_composicao_hn_copiada_de_uma_oficial(casa):
     comp = ok(cliente.put(f"/api/composicoes-hn/{hn}", json={"itens": itens, "motivo": "perda de bloco medida nas obras HN"},
                           params={"orcamento": meta}))
     assert comp["custo"] == "106.10"
-    assert any("27.0638" in a and "25" in a for a in comp["alteracoes"])  # origem registrada: de X para Y
+    assert any("27,0638" in a and "25" in a for a in comp["alteracoes"])  # origem registrada: de X para Y
 
     orc = ok(cliente.get(f"/api/orcamentos/{meta}"))  # o orçamento que usa a composição é recalculado
     alvenaria = next(l for l in orc["linhas"] if l["id"] == item["id"])
@@ -271,7 +271,7 @@ def test_conferencia_aponta_preco_trocado(casa):
     conf = ok(cliente.get(f"/api/orcamentos/{venda}/conferencia"))
     alvenaria = next(l for l in conf["linhas"] if l["codigo"] == 103328)
     assert (alvenaria["situacao"], alvenaria["custo"], alvenaria["custo_oficial"]) == ("preco_trocado", "104.56", "108.34")
-    assert "7271" in alvenaria["motivo"] and "1.09" in alvenaria["motivo"] and "0.95" in alvenaria["motivo"]
+    assert "7271" in alvenaria["motivo"] and "1,09" in alvenaria["motivo"] and "0,95" in alvenaria["motivo"]
 
 
 def test_data_base_nova_mantem_trocas_e_gera_revisao(casa):

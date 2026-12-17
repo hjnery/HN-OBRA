@@ -12,6 +12,7 @@ dependencies = [
   "uvicorn>=0.29",
   "openpyxl>=3.1",
   "python-multipart>=0.0.9",
+  "fpdf2>=2.8",
 ]
 
 [project.optional-dependencies]
@@ -25,4 +26,4 @@ include = ["hnobra*"]
 testpaths = ["tests"]
 
 [tool.setuptools.package-data]
-hnobra = ["dicas.json"]
+hnobra = ["dicas.json", "relatorios/recursos/*"]
