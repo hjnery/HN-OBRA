@@ -1,40 +1,56 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Database, HardHat, LayoutDashboard, Settings, CalendarRange, Truck } from "lucide-react";
 import Bases from "./Bases";
 import Inicio from "./Inicio";
 import Dicas from "./Dicas";
+import Obras from "./Obras";
+import ObraTela from "./Obra";
 
-type Tela = "inicio" | "bases";
-
-const MENU: { id: Tela | string; rotulo: string; icone: JSX.Element; fase?: string }[] = [
+const MENU: { id: string; rotulo: string; icone: JSX.Element; fase?: string }[] = [
   { id: "inicio", rotulo: "Início", icone: <LayoutDashboard size={18} /> },
   { id: "bases", rotulo: "Bases de preços", icone: <Database size={18} /> },
-  { id: "obras", rotulo: "Obras", icone: <HardHat size={18} />, fase: "Fase 2" },
+  { id: "obras", rotulo: "Obras", icone: <HardHat size={18} /> },
   { id: "plan", rotulo: "Planejamento", icone: <CalendarRange size={18} />, fase: "Fase 5" },
   { id: "sup", rotulo: "Suprimentos", icone: <Truck size={18} />, fase: "Fase 6" },
   { id: "config", rotulo: "Configurações", icone: <Settings size={18} />, fase: "Fase 6" },
 ];
 
+const rotaAtual = () => decodeURIComponent(location.hash.slice(1)) || "inicio";
+
+/** Rotas: #inicio, #bases, #obras, #obra/<id>/<aba>. */
 export default function App() {
-  const [tela, setTela] = useState<Tela>(() => (location.hash.slice(1) as Tela) || "inicio");
-  useEffect(() => { location.hash = tela; }, [tela]);
+  const [rota, setRota] = useState(rotaAtual);
+  useEffect(() => {
+    const ouvir = () => setRota(rotaAtual());
+    window.addEventListener("hashchange", ouvir);
+    return () => window.removeEventListener("hashchange", ouvir);
+  }, []);
+  const ir = useCallback((destino: string) => { location.hash = destino; }, []);
+
+  const [tela, obraId, aba = "orcamento"] = rota.split("/");
+  const menu = tela === "obra" ? "obras" : tela;
 
   return (
-    <div className="casca">
+    <div className={`casca ${tela === "obra" ? "compacta" : ""}`}>
       <nav className="lateral">
         <div className="marca">
-          <div className="marca-nome">HN OBRA</div>
+          <div className="marca-nome"><span className="marca-hn">HN</span><span className="marca-resto"> OBRA</span></div>
           <div className="marca-sub">HN Engenharia</div>
         </div>
         {MENU.map((m) => (
-          <button key={m.id} className={`nav ${tela === m.id ? "ativo" : ""}`} disabled={!!m.fase}
-            onClick={() => !m.fase && setTela(m.id as Tela)} title={m.fase ? `Chega na ${m.fase}` : undefined}>
+          <button key={m.id} className={`nav ${menu === m.id ? "ativo" : ""}`} disabled={!!m.fase}
+            onClick={() => !m.fase && ir(m.id)} title={m.fase ? `${m.rotulo}: chega na ${m.fase}` : m.rotulo}>
             {m.icone}<span>{m.rotulo}</span>{m.fase && <span className="em-breve">{m.fase}</span>}
           </button>
         ))}
       </nav>
-      <main className="area">{tela === "bases" ? <Bases /> : <Inicio irPara={setTela} />}</main>
-      <Dicas tela={tela} />
+      <main className="area">
+        {tela === "bases" ? <Bases />
+          : tela === "obras" ? <Obras abrir={(id) => ir(`obra/${id}/orcamento`)} />
+          : tela === "obra" && obraId ? <ObraTela id={obraId} aba={aba} ir={ir} />
+          : <Inicio irPara={ir} />}
+      </main>
+      <Dicas tela={tela === "obra" ? `obra-${aba}` : tela} />
     </div>
   );
 }

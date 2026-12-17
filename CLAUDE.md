@@ -38,9 +38,9 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 
 ## Estrutura
 
-- `hnobra/nucleo/` regras de cálculo puras (sem banco, sem interface)
+- `hnobra/nucleo/` regras de cálculo puras (sem banco, sem interface): dinheiro, composição, orçamento, BDI, EAP, ABC, revisão
 - `hnobra/importadores/` um módulo por base; arquivos reais de teste em `amostras/`
-- `hnobra/dados/` banco SQLite, esquema e migrações
+- `hnobra/dados/` banco SQLite, esquema e migrações (`bases.py` preços oficiais, `obras.py` obras e orçamentos)
 - `hnobra/api/` FastAPI local (127.0.0.1)
 - `hnobra/relatorios/` Excel e PDF
 - `hnobra/desktop.py` janela desktop (pywebview)
@@ -48,6 +48,11 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 - `assistente/skills/` skill do assistente (orçamentista e planejador) usada no Projeto "HN OBRA" do Claude
 - `ferramentas/` scripts de apoio (ex.: gerar a amostra de testes do SINAPI)
 - `tests/` pytest
+
+## Situação
+
+Fases 0, 1 e 2 concluídas. Próxima: Fase 3 (orçamento meta, composições HN, troca em lote, mercado, PDF).
+Pendências de usabilidade assumidas na Fase 2 estão em `docs/decisoes.md` (desfazer geral, colar do Excel, Ctrl+K).
 
 ## Comandos
 

@@ -117,6 +117,11 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         with bancos() as (con, _):
             return obras.duplicar_no(con, no_id)
 
+    @r.post("/nos/{no_id}/restaurar")
+    def restaurar_no(no_id: str):
+        with bancos() as (con, _):
+            return obras.restaurar_no(con, no_id)
+
     @r.delete("/nos/{no_id}")
     def excluir_no(no_id: str):
         with bancos() as (con, _):

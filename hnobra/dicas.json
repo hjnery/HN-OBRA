@@ -56,6 +56,86 @@
       "tela": "bases",
       "titulo": "Obra em outro estado",
       "texto": "Use “+ estado” no mês desejado. O app reaproveita o pacote já baixado e confere tudo de novo para a UF nova."
+    },
+    {
+      "tela": "obras",
+      "titulo": "Uma obra, uma data-base",
+      "texto": "Ao criar a obra você escolhe o mês do SINAPI e o regime de encargos. Esse par fica congelado: base nova não mexe no orçamento. Para atualizar, use “Atualizar data-base” na aba Revisões."
+    },
+    {
+      "tela": "obras",
+      "titulo": "Privado ou licitação",
+      "texto": "Marque licitação quando o orçamento for para órgão público: as faixas de BDI do TCU deixam de ser só informativas e, nas próximas fases, o app bloqueia a troca de preço oficial por mercado."
+    },
+    {
+      "tela": "obra-orcamento",
+      "titulo": "Monte a EAP antes dos itens",
+      "texto": "Crie primeiro as etapas na ordem de execução (serviços preliminares, fundação, estrutura, alvenaria…). São até 4 níveis e a numeração se refaz sozinha ao inserir, mover ou excluir."
+    },
+    {
+      "tela": "obra-orcamento",
+      "titulo": "Lançar rápido",
+      "texto": "Insert abre a busca; clique na composição e ela entra abaixo da linha selecionada. Depois digite a quantidade e tecle Enter: o cursor desce para o próximo item, como numa planilha."
+    },
+    {
+      "tela": "obra-orcamento",
+      "titulo": "Etapa multiplicada",
+      "texto": "Dez casas iguais? Monte uma só e dê duplo clique no ×1 da etapa para pôr ×10. O total da etapa multiplica sem duplicar itens, e a curva ABC já considera o multiplicador."
+    },
+    {
+      "tela": "obra-orcamento",
+      "titulo": "Registre a memória de cálculo",
+      "texto": "No painel do item (ícone no fim da linha) anote de onde veio a quantidade: eixos, descontos de vãos, prancha. É o que permite conferir e defender o orçamento depois."
+    },
+    {
+      "tela": "obra-orcamento",
+      "titulo": "Confira a unidade",
+      "texto": "Antes de digitar a quantidade, veja a unidade da composição (m², m³, kg, un). Erro de unidade é o mais caro e o mais comum em orçamento."
+    },
+    {
+      "tela": "obra-bdi",
+      "titulo": "ISS e CPRB são por sua conta",
+      "texto": "O app começa com os valores médios do TCU e ISS zerado. Ponha a alíquota efetiva de ISS do município (considerando a parcela de mão de obra) e, se a obra for desonerada, a CPRB."
+    },
+    {
+      "tela": "obra-bdi",
+      "titulo": "BDI diferenciado",
+      "texto": "Para fornecimento relevante de materiais e equipamentos (elevador, estrutura metálica, grupo gerador) use o BDI diferenciado, menor. Marque isso no painel de cada item."
+    },
+    {
+      "tela": "obra-bdi",
+      "titulo": "Fora da faixa não é erro",
+      "texto": "Triângulo amarelo ou quadrado vermelho indicam valor fora dos quartis do Acórdão 2622/2013. Em obra privada é só um aviso; em licitação, precisa de justificativa."
+    },
+    {
+      "tela": "obra-revisoes",
+      "titulo": "Emita antes de enviar",
+      "texto": "Sempre que o orçamento for para o cliente ou para o órgão, emita uma revisão. Ela fica congelada com data, motivo e totais, e nada que você mudar depois altera o que foi enviado."
+    },
+    {
+      "tela": "obra-revisoes",
+      "titulo": "Comparativo explica a diferença",
+      "texto": "Ao reapresentar um orçamento, use o comparativo entre revisões: ele mostra item a item o que mudou em quantidade, preço e total."
+    },
+    {
+      "tela": "obra-relatorios",
+      "titulo": "Curva A primeiro",
+      "texto": "Os serviços da faixa A somam cerca de 80% do preço. Revise quantidade e composição deles antes de fechar; na curva de insumos, são os que valem cotação com três fornecedores."
+    },
+    {
+      "tela": "obra-relatorios",
+      "titulo": "Excel com fórmulas",
+      "texto": "O sintético recalcula sozinho se você mudar quantidade, custo ou BDI nas células amarelas. Serve para simular, mas o que vale é o que está no app: mudanças feitas no Excel não voltam para cá."
+    },
+    {
+      "tela": "obra-dados",
+      "titulo": "Locais para repetir pavimentos",
+      "texto": "Cadastre Térreo, Tipo × 10, Cobertura. Depois, em cada item, informe a quantidade por local: o app multiplica pela repetição e, nas próximas fases, usa os locais no planejamento."
+    },
+    {
+      "tela": "obra-dados",
+      "titulo": "Área construída",
+      "texto": "Informe a área para o rodapé mostrar o preço por m². Compare com o CUB do Sinduscon-PI para checar a ordem de grandeza."
     }
   ]
 }

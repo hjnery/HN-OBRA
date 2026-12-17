@@ -7,6 +7,6 @@ comparação com o mercado, planejamento (cronograma, caminho crítico, físico-
 - Instruções do assistente (Projeto "HN OBRA" no Claude): [`docs/instrucoes-assistente.md`](docs/instrucoes-assistente.md)
 - Regras para desenvolvimento: [`CLAUDE.md`](CLAUDE.md)
 
-Situação: Fase 0 (fundação).
+Situação: Fases 0 a 2 concluídas (fundação, base SINAPI, obra e orçamento de venda). Próxima: Fase 3 (orçamento meta e mercado).
 
 Responsável técnico: Henrique Nery · CREA RNP 0711938121 · HN Engenharia, Teresina (PI).

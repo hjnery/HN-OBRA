@@ -35,6 +35,7 @@ def main() -> None:
     threading.Thread(target=servidor.run, daemon=True).start()
     url = f"http://127.0.0.1:{porta}"
     _esperar(url + "/api/saude")
+    webview.settings["ALLOW_DOWNLOADS"] = True  # relatórios em Excel são baixados pela janela
     webview.create_window("HN OBRA · HN Engenharia", url, width=1440, height=900, min_size=(1100, 700))
     webview.start()
     servidor.should_exit = True

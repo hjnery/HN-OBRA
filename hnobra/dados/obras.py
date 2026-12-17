@@ -549,6 +549,31 @@ def excluir_no(con: sqlite3.Connection, no_id: str) -> dict:
     return montar(con, no["orcamento_id"])
 
 
+def restaurar_no(con: sqlite3.Connection, no_id: str) -> dict:
+    """Desfaz a exclusão de um item ou de uma etapa (com o que foi excluído junto) e devolve ao lugar."""
+    no = _linha(con, "SELECT * FROM item_eap WHERE id=?", no_id)
+    if no["excluido_em"] is None:
+        raise Invalido("este item não está excluído")
+    if no["pai_id"] and not con.execute("SELECT 1 FROM item_eap WHERE id=? AND excluido_em IS NULL",
+                                        (no["pai_id"],)).fetchone():
+        raise Invalido("a etapa deste item também foi excluída; restaure a etapa primeiro")
+    orc_id = no["orcamento_id"]
+    with con:
+        voltar, fila = [], [no_id]
+        while fila:
+            atual = fila.pop()
+            voltar.append(atual)
+            fila += [f for (f,) in con.execute("SELECT id FROM item_eap WHERE pai_id=? AND excluido_em>=?",
+                                               (atual, no["excluido_em"]))]
+        for id in voltar:
+            con.execute("UPDATE item_eap SET excluido_em=NULL, alterado_em=? WHERE id=?", (agora(), id))
+            con.execute("UPDATE item_orcamento SET excluido_em=NULL, alterado_em=? WHERE item_eap_id=?", (agora(), id))
+        nos = _eap(_nos_do_banco(con, orc_id))
+        _gravar_estrutura(con, nos, eap.mover(nos, no_id, no["pai_id"], no["ordem"]))
+        _historico(con, orc_id, no["tipo"], no_id, no["descricao"], "incluido", None, "exclusão desfeita")
+    return montar(con, orc_id)
+
+
 def duplicar_no(con: sqlite3.Connection, no_id: str) -> dict:
     """Copia o item (ou a etapa com tudo dentro) logo abaixo do original."""
     no = _no(con, no_id)

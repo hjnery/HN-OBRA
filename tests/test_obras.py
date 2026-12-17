@@ -233,3 +233,22 @@ def test_toda_tabela_tem_as_colunas_padrao(casa, tmp_path):
             "historico_alteracao"} <= set(tabelas)
     for t in tabelas:
         assert set(COLUNAS_PADRAO) <= {c[1] for c in con.execute(f"PRAGMA table_info({t})")}, t
+
+
+def test_desfazer_exclusao_devolve_tudo_ao_lugar(casa):
+    cliente, _, orc = casa
+    antes = _orc(cliente, orc)
+    n = _por_numero(antes)
+    etapa, item = n["2"]["id"], n["3.1"]["id"]
+    ok(cliente.delete(f"/api/nos/{etapa}"))
+    o = ok(cliente.post(f"/api/nos/{etapa}/restaurar"))
+    assert [(l["numero"], l["id"]) for l in o["linhas"]] == [(l["numero"], l["id"]) for l in antes["linhas"]]
+    assert o["totais"] == antes["totais"]
+    ok(cliente.delete(f"/api/nos/{item}"))
+    assert _por_numero(ok(cliente.post(f"/api/nos/{item}/restaurar")))["3.1"]["id"] == item
+    assert cliente.post(f"/api/nos/{item}/restaurar").status_code == 422  # não está excluído
+    # item cuja etapa foi excluída depois não volta sozinho
+    ok(cliente.delete(f"/api/nos/{item}"))
+    ok(cliente.delete(f"/api/nos/{n['3']['id']}"))
+    r = cliente.post(f"/api/nos/{item}/restaurar")
+    assert r.status_code == 422 and "etapa" in r.json()["detail"]

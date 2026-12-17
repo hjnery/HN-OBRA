@@ -21,6 +21,14 @@ class No:
     tipo: str  # "grupo" (etapa, subetapa, grupo) ou "item"
 
 
+def _indice(nos: list[No]) -> dict[str | None, list[No]]:
+    """Filhos de cada pai, já em ordem. Montado uma vez por operação, para a EAP grande não ficar lenta."""
+    indice: dict[str | None, list[No]] = {}
+    for n in sorted(nos, key=lambda n: n.ordem):
+        indice.setdefault(n.pai, []).append(n)
+    return indice
+
+
 def _filhos(nos: list[No], pai: str | None) -> list[No]:
     return sorted((n for n in nos if n.pai == pai), key=lambda n: n.ordem)
 
@@ -34,23 +42,34 @@ def _por_id(nos: list[No], id: str) -> No:
 
 def nivel(nos: list[No], id: str | None) -> int:
     """Etapa = 1; None (raiz) = 0."""
+    pais = {n.id: n.pai for n in nos}
     n = 0
     while id is not None:
-        id = _por_id(nos, id).pai
+        if id not in pais:
+            raise ErroEAP("item não encontrado na EAP")
+        id = pais[id]
         n += 1
     return n
 
 
 def _altura(nos: list[No], id: str) -> int:
     """Níveis ocupados pelo nó e sua descendência (item ou grupo vazio = 1)."""
-    return 1 + max((_altura(nos, f.id) for f in nos if f.pai == id), default=0)
+    indice = _indice(nos)
+
+    def medir(i: str) -> int:
+        return 1 + max((medir(f.id) for f in indice.get(i, ())), default=0)
+
+    return medir(id)
 
 
 def _descendentes(nos: list[No], id: str) -> set[str]:
-    achados = set()
-    for f in nos:
-        if f.pai == id:
-            achados |= {f.id} | _descendentes(nos, f.id)
+    indice = _indice(nos)
+    achados: set[str] = set()
+    pilha = [id]
+    while pilha:
+        for f in indice.get(pilha.pop(), ()):
+            achados.add(f.id)
+            pilha.append(f.id)
     return achados
 
 
@@ -104,10 +123,11 @@ def excluir(nos: list[No], id: str) -> list[No]:
 
 def em_ordem(nos: list[No]) -> list[No]:
     """Nós na ordem de leitura da planilha (pai antes dos filhos)."""
+    indice = _indice(nos)
     saida: list[No] = []
 
     def descer(pai: str | None) -> None:
-        for n in _filhos(nos, pai):
+        for n in indice.get(pai, ()):
             saida.append(n)
             descer(n.id)
 
@@ -116,10 +136,11 @@ def em_ordem(nos: list[No]) -> list[No]:
 
 
 def numerar(nos: list[No]) -> dict[str, str]:
+    indice = _indice(nos)
     numeros: dict[str, str] = {}
 
     def descer(pai: str | None, prefixo: str) -> None:
-        for i, n in enumerate(_filhos(nos, pai), start=1):
+        for i, n in enumerate(indice.get(pai, ()), start=1):
             numeros[n.id] = f"{prefixo}{i}"
             descer(n.id, f"{prefixo}{i}.")
 

@@ -1,0 +1,453 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Check, Copy, FolderPlus, GripVertical, Keyboard, PanelRight, Plus, Search, Trash2, Undo2, X } from "lucide-react";
+import { api, brl, mesBR, obrasApi, pct, qtd, REGIMES, type Achado, type ItemAnalitico, type Linha, type Obra, type Orcamento } from "../api";
+
+type Campo = "quantidade" | "descricao" | "multiplicador";
+type Acao = "selecionar" | "editar" | "confirmar" | "cancelar" | "detalhe" | "soltar";
+type Painel = { tipo: "adicionar" } | { tipo: "detalhe"; id: string } | null;
+type Edicao = { id: string; campo: Campo; inicial?: string } | null;
+
+export default function OrcamentoGrade({ orc, setOrc, obra }: { orc: Orcamento; setOrc: (o: Orcamento) => void; obra: Obra }) {
+  const [sel, setSel] = useState<string | null>(null);
+  const [editando, setEditando] = useState<Edicao>(null);
+  const [painel, setPainel] = useState<Painel>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [gravando, setGravando] = useState(0);
+  const [salvo, setSalvo] = useState(false);
+  const [desfazer, setDesfazer] = useState<{ id: string; descricao: string } | null>(null);
+  const [ajuda, setAjuda] = useState(false);
+  const arrastado = useRef<string | null>(null);
+  const grade = useRef<HTMLDivElement>(null);
+
+  const porId = useMemo(() => new Map(orc.linhas.map((l) => [l.id, l])), [orc]);
+  const filhos = useMemo(() => {
+    const m = new Map<string | null, string[]>();
+    orc.linhas.forEach((l) => m.set(l.pai, [...(m.get(l.pai) ?? []), l.id]));
+    return m;
+  }, [orc]);
+  /** Peso de cada linha no preço total, já com os multiplicadores das etapas acima. */
+  const pesos = useMemo(() => {
+    const total = Number(orc.totais.preco_total), fator = new Map<string, number>(), m = new Map<string, string>();
+    orc.linhas.forEach((l) => {
+      const acima = l.pai ? fator.get(l.pai) ?? 1 : 1;
+      fator.set(l.id, l.tipo === "grupo" ? acima * Number(l.multiplicador) : acima);
+      m.set(l.id, total > 0 ? ((Number(l.preco_total) * acima * 100) / total).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "");
+    });
+    return m;
+  }, [orc]);
+  const selecionada = sel ? porId.get(sel) : undefined;
+  const semQuantidade = useMemo(() => orc.linhas.filter((l) => l.tipo === "item" && Number(l.quantidade) === 0).length, [orc]);
+
+  async function executar(acao: Promise<Orcamento>, depois?: (o: Orcamento) => void) {
+    setErro(null); setGravando((n) => n + 1); setSalvo(false);
+    try { const o = await acao; setOrc(o); setSalvo(true); depois?.(o); }
+    catch (e) { setErro((e as Error).message); obrasApi.orcamento(orc.id).then(setOrc).catch(() => {}); }
+    finally { setGravando((n) => n - 1); }
+  }
+  useEffect(() => { if (!desfazer) return; const t = setTimeout(() => setDesfazer(null), 12000); return () => clearTimeout(t); }, [desfazer]);
+
+  /** Onde entra um item novo: dentro do grupo selecionado, ou logo abaixo do item selecionado. */
+  function destino(): { pai_id: string; posicao?: number } | null {
+    if (selecionada?.tipo === "grupo") return { pai_id: selecionada.id };
+    if (selecionada?.pai) return { pai_id: selecionada.pai, posicao: (filhos.get(selecionada.pai) ?? []).indexOf(selecionada.id) + 1 };
+    const etapas = filhos.get(null) ?? [];
+    return etapas.length ? { pai_id: etapas[etapas.length - 1] } : null;
+  }
+
+  function novoGrupo(dentro: boolean) {
+    const pai = dentro ? (selecionada?.tipo === "grupo" ? selecionada.id : selecionada?.pai ?? null) : null;
+    if (dentro && !pai) { setErro("Selecione a etapa que vai receber a subetapa."); return; }
+    executar(obrasApi.inserir(orc.id, { tipo: "grupo", pai_id: pai, descricao: dentro ? "Nova subetapa" : "Nova etapa" }), (o) => {
+      setSel(o.novo_id!); setEditando({ id: o.novo_id!, campo: "descricao" });
+    });
+  }
+
+  async function adicionar(a: Achado, tipo: "COMPOSICAO" | "INSUMO"): Promise<Linha | null> {
+    const d = destino();
+    if (!d) { setErro("Crie uma etapa antes de lançar itens."); return null; }
+    let nova: Linha | null = null;
+    await executar(obrasApi.inserir(orc.id, { tipo: "item", ...d, origem: { tipo, codigo: a.codigo } }), (o) => {
+      setSel(o.novo_id!); nova = o.linhas.find((l) => l.id === o.novo_id) ?? null;
+    });
+    return nova;
+  }
+
+  function mover(delta: number) {
+    if (!selecionada) return;
+    const irmaos = filhos.get(selecionada.pai) ?? [];
+    const pos = irmaos.indexOf(selecionada.id) + delta;
+    if (pos >= 0 && pos < irmaos.length) executar(obrasApi.mover(selecionada.id, selecionada.pai, pos));
+  }
+
+  function excluir() {
+    if (!selecionada) return;
+    const alvo = selecionada, i = orc.linhas.findIndex((l) => l.id === alvo.id);
+    executar(obrasApi.excluirNo(alvo.id), (o) => {
+      setSel(o.linhas[Math.min(i, o.linhas.length - 1)]?.id ?? null);
+      setDesfazer({ id: alvo.id, descricao: `${alvo.numero} ${alvo.descricao}` });
+    });
+  }
+
+  const comLocais = (l: Linha) => l.tipo === "item" && !!l.quantidades_local?.length;
+  function editar(l: Linha, inicial?: string) {
+    if (comLocais(l)) setPainel({ tipo: "detalhe", id: l.id }); // a quantidade vem dos locais
+    else setEditando({ id: l.id, campo: l.tipo === "item" ? "quantidade" : "descricao", inicial });
+  }
+
+  // as linhas são memorizadas; as ações chegam por uma função estável que lê o estado mais recente
+  const tratar = useRef<(acao: Acao, id: string, valor?: string, campo?: Campo) => void>(() => {});
+  tratar.current = (acao, id, valor, campo) => {
+    const l = porId.get(id);
+    if (!l) return;
+    if (acao === "selecionar") setSel(id);
+    else if (acao === "editar") { setSel(id); if (campo === "quantidade" && comLocais(l)) setPainel({ tipo: "detalhe", id }); else setEditando({ id, campo: campo! }); }
+    else if (acao === "cancelar") { setEditando(null); grade.current?.focus(); }
+    else if (acao === "detalhe") { setSel(id); setPainel({ tipo: "detalhe", id }); }
+    else if (acao === "confirmar") {
+      if (editando?.id !== id) return; // o blur da célula que já foi confirmada com Enter chega atrasado
+      const c = editando.campo;
+      setEditando(null);
+      grade.current?.focus();
+      if (valor === undefined) return;
+      const atual = c === "descricao" ? l.descricao : c === "quantidade" ? l.quantidade : l.multiplicador;
+      const texto = valor.trim();
+      if (texto !== "" && texto !== atual) {
+        // a célula mostra o valor na hora; os totais chegam do servidor logo em seguida
+        const naHora = c === "descricao" ? { descricao: texto } : c === "quantidade" && /^\d+([.,]\d+)?$/.test(texto) ? { quantidade: texto.replace(",", ".") } : null;
+        if (naHora) setOrc({ ...orc, linhas: orc.linhas.map((x) => (x.id === id ? { ...x, ...naHora } : x)) });
+        executar(obrasApi.editar(id, { [c]: texto }));
+      }
+      if (campo === "quantidade") { // Enter na quantidade desce para o próximo item, como numa planilha
+        const i = orc.linhas.findIndex((x) => x.id === id);
+        const prox = orc.linhas.slice(i + 1).find((x) => x.tipo === "item" && !comLocais(x));
+        if (prox) { setSel(prox.id); setEditando({ id: prox.id, campo: "quantidade" }); }
+      }
+    } else if (acao === "soltar") {
+      const origem = arrastado.current;
+      arrastado.current = null;
+      if (!origem || origem === id) return;
+      if (l.tipo === "grupo" && porId.get(origem)?.pai !== l.pai) {
+        executar(obrasApi.mover(origem, l.id, (filhos.get(l.id) ?? []).filter((x) => x !== origem).length));
+      } else {
+        executar(obrasApi.mover(origem, l.pai, (filhos.get(l.pai) ?? []).filter((x) => x !== origem).indexOf(id)));
+      }
+    }
+  };
+  const despachar = useCallback((acao: Acao, id: string, valor?: string, campo?: Campo) => tratar.current(acao, id, valor, campo), []);
+  const aoArrastar = useCallback((id: string) => { arrastado.current = id; }, []);
+
+  function teclado(e: React.KeyboardEvent) {
+    if (editando || (e.target as HTMLElement).tagName === "INPUT") return;
+    const i = orc.linhas.findIndex((l) => l.id === sel);
+    const feito = () => e.preventDefault();
+    if (e.altKey && e.key === "ArrowUp") { mover(-1); feito(); }
+    else if (e.altKey && e.key === "ArrowDown") { mover(1); feito(); }
+    else if (e.key === "ArrowDown") { setSel(orc.linhas[Math.min(i + 1, orc.linhas.length - 1)]?.id ?? null); feito(); }
+    else if (e.key === "ArrowUp") { setSel(orc.linhas[Math.max(i - 1, 0)]?.id ?? null); feito(); }
+    else if (e.key === "Insert") { setPainel({ tipo: "adicionar" }); feito(); }
+    else if ((e.key === "F2" || e.key === "Enter") && selecionada) { editar(selecionada); feito(); }
+    else if (e.key === "Delete" && selecionada) { excluir(); feito(); }
+    else if (e.ctrlKey && e.key.toLowerCase() === "d" && selecionada) { executar(obrasApi.duplicar(selecionada.id), (o) => setSel(o.novo_id!)); feito(); }
+    else if (e.ctrlKey && e.key.toLowerCase() === "z" && desfazer) { restaurar(); feito(); }
+    else if (/^[0-9,]$/.test(e.key) && !e.ctrlKey && !e.altKey && selecionada?.tipo === "item") { editar(selecionada, e.key); feito(); } // digitar já edita a quantidade
+  }
+
+  function restaurar() {
+    if (!desfazer) return;
+    const id = desfazer.id;
+    setDesfazer(null);
+    executar(obrasApi.restaurar(id), () => setSel(id));
+  }
+
+  useEffect(() => {
+    if (sel) grade.current?.querySelector(`[data-id="${sel}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [sel]);
+
+  return (
+    <div className="orc">
+      <div className="barra-ferramentas">
+        <button className="btn pequeno primario" onClick={() => setPainel({ tipo: "adicionar" })} title="Lançar composição ou insumo da base (Insert)"><Plus size={14} /> Item</button>
+        <button className="btn pequeno" onClick={() => novoGrupo(false)} title="Nova etapa no fim do orçamento"><FolderPlus size={14} /> Etapa</button>
+        <button className="btn pequeno" onClick={() => novoGrupo(true)} disabled={!selecionada} title="Subetapa dentro da etapa selecionada"><FolderPlus size={14} /> Subetapa</button>
+        <span className="separador" />
+        <button className="btn pequeno icone" disabled={!selecionada} onClick={() => mover(-1)} title="Subir (Alt+↑)"><ArrowUp size={14} /></button>
+        <button className="btn pequeno icone" disabled={!selecionada} onClick={() => mover(1)} title="Descer (Alt+↓)"><ArrowDown size={14} /></button>
+        <button className="btn pequeno icone" disabled={!selecionada} onClick={() => selecionada && executar(obrasApi.duplicar(selecionada.id), (o) => setSel(o.novo_id!))} title="Duplicar (Ctrl+D)"><Copy size={14} /></button>
+        <button className="btn pequeno icone" disabled={!selecionada} onClick={excluir} title="Excluir (Delete) — dá para desfazer"><Trash2 size={14} /></button>
+        <span className="direita">
+          {semQuantidade > 0 && <span className="estado atencao" title="Itens lançados que ainda estão com quantidade zero">{semQuantidade} sem quantidade</span>}
+          <span className={`salvo ${gravando ? "gravando" : salvo ? "ok" : ""}`}>{gravando ? "Salvando…" : salvo ? <><Check size={13} /> Salvo</> : "Salvamento automático"}</span>
+          <button className={`btn pequeno icone ${ajuda ? "ligado" : ""}`} onClick={() => setAjuda(!ajuda)} title="Atalhos do teclado"><Keyboard size={14} /></button>
+        </span>
+      </div>
+      {ajuda && (
+        <div className="atalhos">
+          <span><kbd>Insert</kbd> lançar item</span><span><kbd>0–9</kbd> digitar a quantidade</span><span><kbd>Enter</kbd> confirma e desce</span>
+          <span><kbd>F2</kbd> editar</span><span><kbd>Esc</kbd> cancela</span><span><kbd>↑</kbd><kbd>↓</kbd> mudar de linha</span><span><kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> mover</span>
+          <span><kbd>Ctrl</kbd>+<kbd>D</kbd> duplicar</span><span><kbd>Delete</kbd> excluir</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> desfaz a exclusão</span>
+          <span>duplo clique na descrição ou no ×1 da etapa para editar · arraste a linha para trocar de etapa</span>
+        </div>
+      )}
+      {erro && <div className="faixa erro">{erro}<button className="fechar" onClick={() => setErro(null)}><X size={14} /></button></div>}
+
+      <div className="grade" ref={grade} tabIndex={0} onKeyDown={teclado}>
+        <table className="tabela planilha">
+          <thead><tr>
+            <th className="c-pega" /><th className="c-item">Item</th><th className="c-cod">Código</th><th>Descrição</th><th className="c-un">Un.</th>
+            <th className="num c-qtd">Quantidade</th><th className="num c-val">Custo unit.</th><th className="num c-bdi">BDI</th>
+            <th className="num c-val">Preço unit.</th><th className="num c-tot">Total (R$)</th><th className="num c-peso" title="Peso no preço total da obra">%</th><th className="c-acao" />
+          </tr></thead>
+          <tbody>
+            {orc.linhas.map((l) => (
+              <LinhaGrade key={l.id} l={l} sel={sel === l.id} campo={editando?.id === l.id ? editando.campo : null}
+                inicial={editando?.id === l.id ? editando.inicial : undefined} peso={pesos.get(l.id) ?? ""} despachar={despachar} aoArrastar={aoArrastar} />
+            ))}
+          </tbody>
+        </table>
+        {orc.linhas.length === 0 && (
+          <div className="vazio-grande">
+            <p><b>Orçamento vazio.</b> Comece pelas etapas, na ordem da obra (serviços preliminares, fundação, estrutura…). Depois lance os itens de cada uma com <kbd>Insert</kbd>.</p>
+            <button className="btn primario" onClick={() => novoGrupo(false)}><FolderPlus size={16} /> Criar a primeira etapa</button>
+          </div>
+        )}
+      </div>
+
+      {desfazer && (
+        <div className="aviso-flutuante" role="status">
+          <span>Excluído: <b>{desfazer.descricao}</b></span>
+          <button className="btn pequeno" onClick={restaurar}><Undo2 size={14} /> Desfazer</button>
+          <button className="fechar" onClick={() => setDesfazer(null)} title="Dispensar"><X size={14} /></button>
+        </div>
+      )}
+
+      {painel?.tipo === "adicionar" && (
+        <Adicionar orc={orc} onde={selecionada ? `${selecionada.tipo === "grupo" ? "dentro de" : "abaixo de"} ${selecionada.numero} ${selecionada.descricao.length > 48 ? `${selecionada.descricao.slice(0, 48)}…` : selecionada.descricao}` : "na última etapa"}
+          adicionar={adicionar} quantidade={(id, q) => executar(obrasApi.editar(id, { quantidade: q }))} fechar={() => { setPainel(null); grade.current?.focus(); }} />
+      )}
+      {painel?.tipo === "detalhe" && porId.get(painel.id) && (
+        <Detalhe l={porId.get(painel.id)!} obra={obra} orc={orc} salvar={(dados) => executar(obrasApi.editar(painel.id, dados))} fechar={() => setPainel(null)} />
+      )}
+    </div>
+  );
+}
+
+const LinhaGrade = memo(function LinhaGrade({ l, sel, campo, inicial, peso, despachar, aoArrastar }: {
+  l: Linha; sel: boolean; campo: Campo | null; inicial?: string; peso: string;
+  despachar: (acao: Acao, id: string, valor?: string, campo?: Campo) => void; aoArrastar: (id: string) => void;
+}) {
+  const grupo = l.tipo === "grupo";
+  const zerado = !grupo && Number(l.quantidade) === 0;
+  const celula = (c: Campo, valor: string, classe = "") => (
+    <input className={`celula-edit ${classe}`} autoFocus defaultValue={inicial ?? valor} onFocus={(e) => inicial === undefined && e.target.select()}
+      inputMode={c === "descricao" ? "text" : "decimal"} onClick={(e) => e.stopPropagation()}
+      onBlur={(e) => despachar("confirmar", l.id, e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") { e.preventDefault(); despachar("confirmar", l.id, e.currentTarget.value, c); }
+        else if (e.key === "Escape") { e.preventDefault(); despachar("cancelar", l.id); }
+        e.stopPropagation();
+      }} />
+  );
+  return (
+    <tr data-id={l.id} className={`${grupo ? `grupo n${l.nivel}` : "item"} ${sel ? "sel" : ""}`} onClick={() => despachar("selecionar", l.id)}
+      draggable={!campo} onDragStart={() => aoArrastar(l.id)} onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => { e.preventDefault(); despachar("soltar", l.id); }}>
+      <td className="c-pega" title="Arraste para mover"><GripVertical size={12} /></td>
+      <td className="mono c-item">{l.numero}</td>
+      <td className="mono c-cod">{l.origem ? <span title={`${l.origem.base} ${mesBR(l.origem.mes)} ${l.origem.uf} · ${REGIMES[l.origem.regime]}`}>{l.origem.codigo}{l.origem.tipo === "INSUMO" && <span className="tag ins" title="Insumo lançado direto">I</span>}</span> : ""}</td>
+      <td className="c-desc" title={campo ? undefined : l.descricao} style={{ paddingLeft: 10 + (l.nivel - 1) * 16 }} onDoubleClick={() => despachar("editar", l.id, undefined, "descricao")}>
+        {campo === "descricao" ? celula("descricao", l.descricao) : <span className="duas-linhas">{l.descricao}</span>}
+      </td>
+      <td className="mono c-un">{grupo ? "" : l.unidade}</td>
+      <td className={`num mono c-qtd ${grupo ? "" : "editavel"} ${zerado ? "zerado" : ""}`}
+        onClick={grupo || campo ? undefined : () => despachar("editar", l.id, undefined, "quantidade")}
+        onDoubleClick={grupo ? () => despachar("editar", l.id, undefined, "multiplicador") : undefined}>
+        {grupo
+          ? (campo === "multiplicador" ? celula("multiplicador", l.multiplicador, "num") : <span className={l.multiplicador === "1" ? "vezes fraco" : "vezes"} title="Etapa multiplicada (ex.: 10 casas iguais): duplo clique para mudar">×{qtdSimples(l.multiplicador)}</span>)
+          : (campo === "quantidade" ? celula("quantidade", (l.quantidade ?? "").replace(".", ","), "num")
+            : <>{l.quantidades_local?.length ? <span className="tag comp" title="Quantidade distribuída por locais">L</span> : null}{zerado ? <span title="Falta a quantidade">▲ 0,00</span> : qtd(l.quantidade)}</>)}
+      </td>
+      <td className="num mono">{grupo ? "" : brl(l.custo_unitario ?? null)}</td>
+      <td className="num mono c-bdi">{grupo ? "" : l.bdi_tipo === "nenhum" ? <span className="mudo">sem</span> : <>{pct(l.bdi)}{l.bdi_tipo === "diferenciado" && <span className="tag ins" title="BDI diferenciado">D</span>}</>}</td>
+      <td className="num mono">{grupo ? "" : brl(l.preco_unitario ?? null)}</td>
+      <td className="num mono c-tot">{brl(l.preco_total)}</td>
+      <td className="num mono c-peso">{peso}</td>
+      <td className="c-acao">{!grupo && <button className="btn-icone" title="Composição aberta, memória de cálculo, BDI e locais" onClick={(e) => { e.stopPropagation(); despachar("detalhe", l.id); }}><PanelRight size={14} /></button>}</td>
+    </tr>
+  );
+});
+
+const qtdSimples = (v: string) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 4 });
+
+/** Busca na base e lança: digitar → ↓↑ escolhe → Enter lança → quantidade → Enter volta para a busca. */
+function Adicionar({ orc, onde, adicionar, quantidade, fechar }: {
+  orc: Orcamento; onde: string; adicionar: (a: Achado, tipo: "COMPOSICAO" | "INSUMO") => Promise<Linha | null>;
+  quantidade: (id: string, q: string) => void; fechar: () => void;
+}) {
+  const [q, setQ] = useState("");
+  const [tipo, setTipo] = useState<"composicao" | "insumo">("composicao");
+  const [achados, setAchados] = useState<Achado[]>([]);
+  const [foco, setFoco] = useState(0);
+  const [lancado, setLancado] = useState<Linha | null>(null);
+  const [qtdNova, setQtdNova] = useState("");
+  const busca = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (q.trim().length < 2) { setAchados([]); return; }
+    const t = setTimeout(() => api.busca(q, tipo, orc.uf, orc.regime, orc.mes).then((a) => { setAchados(a); setFoco(0); }).catch(() => setAchados([])), 200);
+    return () => clearTimeout(t);
+  }, [q, tipo, orc.uf, orc.regime, orc.mes]);
+  useEsc(fechar);
+  const semPreco = (a: Achado) => a.valor == null || Number(a.valor) === 0;
+
+  async function lancar(a: Achado) {
+    if (semPreco(a)) return;
+    const nova = await adicionar(a, tipo === "insumo" ? "INSUMO" : "COMPOSICAO");
+    if (nova) { setLancado(nova); setQtdNova(""); }
+  }
+  function confirmarQuantidade() {
+    if (lancado && qtdNova.trim()) quantidade(lancado.id, qtdNova.trim());
+    setLancado(null); setQ(""); setAchados([]);
+    setTimeout(() => busca.current?.focus(), 0);
+  }
+
+  return (
+    <aside className="painel-lateral">
+      <div className="painel-cab">
+        <div><h2>Lançar item</h2><div className="mudo pequeno">{orc.base} {mesBR(orc.mes)} · {orc.uf} · {REGIMES[orc.regime]} — entra {onde}</div></div>
+        <button className="fechar" onClick={fechar} title="Fechar (Esc)"><X size={18} /></button>
+      </div>
+      {lancado ? (
+        <div className="lancado">
+          <div className="estado ok">lançado em {lancado.numero}</div>
+          <div className="forte">{lancado.descricao}</div>
+          <div className="mono mudo">{lancado.origem?.codigo} · R$ {brl(lancado.custo_unitario ?? null)} / {lancado.unidade}</div>
+          <label>Quantidade ({lancado.unidade})
+            <input autoFocus className="mono num" inputMode="decimal" value={qtdNova} placeholder="0,00" onChange={(e) => setQtdNova(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); confirmarQuantidade(); } }} />
+          </label>
+          <div className="acoes"><button className="btn primario" onClick={confirmarQuantidade}>Confirmar e lançar outro</button>
+            <span className="mudo pequeno"><kbd>Enter</kbd> confirma · pode deixar em branco e preencher depois na planilha</span></div>
+        </div>
+      ) : (
+        <>
+          <div className="barra-busca"><Search size={18} />
+            <input ref={busca} autoFocus placeholder="Código ou palavras (ex.: alvenaria 9x19x19)" value={q} onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") { e.preventDefault(); setFoco(Math.min(foco + 1, achados.length - 1)); }
+                else if (e.key === "ArrowUp") { e.preventDefault(); setFoco(Math.max(foco - 1, 0)); }
+                else if (e.key === "Enter" && achados[foco]) { e.preventDefault(); lancar(achados[foco]); }
+              }} />
+          </div>
+          <div className="filtros">
+            <div className="segmentado">
+              <button className={tipo === "composicao" ? "ativo" : ""} onClick={() => setTipo("composicao")}>Composições</button>
+              <button className={tipo === "insumo" ? "ativo" : ""} onClick={() => setTipo("insumo")}>Insumos</button>
+            </div>
+            <span className="mudo pequeno"><kbd>↓</kbd><kbd>↑</kbd> escolhe · <kbd>Enter</kbd> lança</span>
+          </div>
+          <table className="tabela compacta clicavel">
+            <tbody>
+              {achados.map((a, i) => (
+                <tr key={a.codigo} onClick={() => lancar(a)} className={`${semPreco(a) ? "inativo" : ""} ${i === foco ? "sel" : ""}`}
+                  title={semPreco(a) ? "Sem preço nesta referência: falta preço de algum insumo no estado" : "Lançar no orçamento"}>
+                  <td className="mono">{a.codigo}</td>
+                  <td><div>{a.descricao}</div><div className="mudo pequeno">{a.classe}</div></td>
+                  <td className="mono">{a.unidade}</td>
+                  <td className="num mono">{semPreco(a) ? "sem preço" : brl(a.valor)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {q.trim().length < 2 && <p className="mudo centro">Digite pelo menos 2 letras ou o código da composição.</p>}
+          {q.trim().length >= 2 && achados.length === 0 && <p className="mudo centro">Nada encontrado em {orc.base} {mesBR(orc.mes)}. Tente menos palavras ou procure em Insumos.</p>}
+        </>
+      )}
+    </aside>
+  );
+}
+
+function Detalhe({ l, obra, orc, salvar, fechar }: { l: Linha; obra: Obra; orc: Orcamento; salvar: (dados: Record<string, unknown>) => void; fechar: () => void }) {
+  const [itens, setItens] = useState<ItemAnalitico[]>([]);
+  const [memoria, setMemoria] = useState(l.memoria ?? "");
+  const [locais, setLocais] = useState<Record<string, string>>({});
+  useEffect(() => { obrasApi.analitico(l.id).then(setItens).catch(() => setItens([])); }, [l.id, l.origem?.mes, l.origem?.regime]);
+  useEffect(() => {
+    setMemoria(l.memoria ?? "");
+    setLocais(Object.fromEntries((l.quantidades_local ?? []).map((q) => [q.local_id, q.quantidade])));
+  }, [l.id, l.memoria, l.quantidades_local]);
+  const o = l.origem!;
+  useEsc(fechar);
+  return (
+    <aside className="painel-lateral">
+      <div className="painel-cab">
+        <div>
+          <div className="mono mudo">{l.numero} · {o.base} {o.codigo} · {o.uf} · {REGIMES[o.regime]} · {mesBR(o.mes)}</div>
+          <h2>{l.descricao}</h2>
+          <div className="total mono">R$ {brl(l.custo_unitario ?? null)} / {l.unidade}</div>
+          <div className="mudo pequeno mono">material {brl(l.custo_material ?? null)} · mão de obra {brl(l.custo_mao_obra ?? null)} · equipamento {brl(l.custo_equipamento ?? null)}</div>
+        </div>
+        <button className="fechar" onClick={fechar}><X size={18} /></button>
+      </div>
+
+      <div className="form">
+        <label>BDI do item
+          <select value={l.bdi_tipo} onChange={(e) => salvar({ bdi_tipo: e.target.value })}>
+            <option value="geral">Geral ({pct(orc.bdi.geral.bdi)})</option>
+            <option value="diferenciado">Diferenciado — fornecimento ({pct(orc.bdi.diferenciado.bdi)})</option>
+            <option value="nenhum">Sem BDI</option>
+          </select>
+        </label>
+        <label>Memória de cálculo da quantidade
+          <textarea rows={3} value={memoria} onChange={(e) => setMemoria(e.target.value)} onBlur={() => memoria !== (l.memoria ?? "") && salvar({ memoria })}
+            placeholder="Ex.: paredes dos eixos A a F, descontados vãos acima de 2 m²" />
+        </label>
+        {obra.locais.length > 0 && (
+          <fieldset>
+            <legend>Quantidade por local</legend>
+            {obra.locais.map((loc) => (
+              <div className="form-linha alinhada" key={loc.id}>
+                <span>{loc.nome}{loc.repeticao > 1 && <span className="mudo"> × {loc.repeticao}</span>}</span>
+                <input className="curto num mono" inputMode="decimal" value={locais[loc.id!] ?? ""} placeholder="0"
+                  onChange={(e) => setLocais({ ...locais, [loc.id!]: e.target.value })} />
+                <span className="mono mudo">{l.unidade}</span>
+              </div>
+            ))}
+            <div className="acoes">
+              <button className="btn pequeno primario" onClick={() => salvar({ quantidades_local: Object.entries(locais).filter(([, v]) => v.trim()).map(([local_id, quantidade]) => ({ local_id, quantidade })) })}>Aplicar</button>
+              <span className="mudo pequeno">Total do item = soma de quantidade × repetição. Hoje: <b className="mono">{qtd(l.quantidade)} {l.unidade}</b></span>
+            </div>
+          </fieldset>
+        )}
+      </div>
+
+      <h3 className="secao">Composição aberta</h3>
+      <table className="tabela compacta">
+        <thead><tr><th>Item</th><th className="num">Coef.</th><th className="num">Preço</th><th className="num">Total</th></tr></thead>
+        <tbody>
+          {itens.map((i, n) => {
+            const total = i.preco == null ? null : Math.trunc(Number(i.coeficiente) * Number(i.preco) * 100 + 1e-7) / 100;
+            return (
+              <tr key={n}>
+                <td><span className={`tag ${i.tipo === "COMPOSICAO" ? "comp" : "ins"}`}>{i.tipo === "COMPOSICAO" ? "C" : "I"}</span> <span className="mono mudo">{i.codigo}</span><div>{i.descricao}</div></td>
+                <td className="num mono">{Number(i.coeficiente).toLocaleString("pt-BR", { maximumFractionDigits: 7 })} {i.unidade}</td>
+                <td className="num mono">{brl(i.preco)}{i.atribuido_sp ? <span className="sp" title="Sem coleta no estado: preço de São Paulo, como faz a Caixa">SP</span> : null}</td>
+                <td className="num mono">{total == null ? "—" : brl(String(total))}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="mudo pequeno">Preços da data-base em que o item foi orçado. O Excel analítico traz estas contas com fórmulas.</p>
+    </aside>
+  );
+}
+
+/** Esc fecha o painel lateral, onde quer que esteja o foco. */
+function useEsc(fechar: () => void) {
+  const atual = useRef(fechar);
+  atual.current = fechar;
+  useEffect(() => {
+    const ouvir = (e: KeyboardEvent) => { if (e.key === "Escape") atual.current(); };
+    window.addEventListener("keydown", ouvir);
+    return () => window.removeEventListener("keydown", ouvir);
+  }, []);
+}
