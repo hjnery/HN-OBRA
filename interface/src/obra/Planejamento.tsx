@@ -49,7 +49,14 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
       setPlano(novo); setErro(null);
       if (guardar && antes) { setDesfazer((d) => [...d, antes]); setRefazer([]); }
       return true;
-    } catch (e) { setErro((e as Error).message); return false; }
+    } catch (e) {
+      const msg = (e as Error).message;
+      // a tela pode estar com um cronograma velho (gerado ou restaurado em outro lugar): recarrega e avisa
+      if (/não encontrad/i.test(msg)) {
+        try { setPlano(await planoApi.obter(obra.id, baseId ?? undefined)); setErro("O cronograma tinha mudado fora desta tela; recarreguei. Tente de novo."); return false; } catch { /* segue */ }
+      }
+      setErro(msg); return false;
+    }
   }, [plano, baseId, obra.id]);
 
   const voltar = useCallback(async (de: Record<string, unknown>[], setDe: typeof setDesfazer, setPara: typeof setDesfazer) => {
@@ -136,7 +143,7 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
   }
   if (!plano) return <div className="pagina-aba mudo">{erro ? <div className="faixa erro">{erro}</div> : "Abrindo o planejamento…"}</div>;
   if (tarefas.length === 0 || gerando) {
-    return <Gerar obra={obra} erro={erro} temPlano={tarefas.length > 0} cancelar={() => setGerando(false)}
+    return <Gerar obra={obra} erro={erro} temPlano={tarefas.length > 0} inicioAtual={plano.prazo?.inicio ?? null} cancelar={() => setGerando(false)}
       gerar={async (dados) => { if (await aplicar(() => planoApi.gerar(obra.id, dados), tarefas.length > 0)) setGerando(false); }} />;
   }
   const prazo = plano.prazo!, g = geo!;
@@ -329,10 +336,11 @@ function FundoDoGantt({ plano, d0, d1, px, altura, parados, zoom }: { plano: Pla
 
 // ---------------------------------------------------------------- gerar o cronograma
 
-function Gerar({ obra, erro, temPlano, gerar, cancelar }: { obra: Obra; erro: string | null; temPlano: boolean; gerar: (d: Record<string, unknown>) => Promise<void>; cancelar: () => void }) {
-  const [inicio, setInicio] = useState(hojeISO());
+function Gerar({ obra, erro, temPlano, inicioAtual, gerar, cancelar }: { obra: Obra; erro: string | null; temPlano: boolean; inicioAtual: string | null; gerar: (d: Record<string, unknown>) => Promise<void>; cancelar: () => void }) {
+  const [inicio, setInicio] = useState(inicioAtual ?? hojeISO());
+  const [manter, setManter] = useState(true);
   const [agrupamento, setAgrupamento] = useState("etapa");
-  const [sequencia, setSequencia] = useState("serie");
+  const [sequencia, setSequencia] = useState("construtiva");
   const [equipe, setEquipe] = useState("1");
   const [ocupado, setOcupado] = useState(false);
   const [modelos, setModelos] = useState<ModeloSequencia[]>([]);
@@ -345,15 +353,16 @@ function Gerar({ obra, erro, temPlano, gerar, cancelar }: { obra: Obra; erro: st
       <section className="cartao intro">
         <div className="cartao-titulo"><GitBranch size={16} /> {temPlano ? "Gerar o cronograma de novo" : "Gerar o cronograma a partir do orçamento meta"}</div>
         <p>O programa monta um rascunho para você ajustar: cada {agrupamento === "etapa" ? "subetapa" : "item"} do orçamento meta vira uma tarefa, a duração sai da mão de obra da
-          composição{obra.tipologia === "pavimentacao" ? " (no SICRO, da produção da equipe)" : ""} e as tarefas entram em sequência. Depois é só corrigir durações, equipes e dependências no Gantt.</p>
-        {temPlano && <div className="faixa atencao">▲ Gerar de novo substitui todas as tarefas e dependências atuais. As linhas de base salvas continuam guardadas, e dá para desfazer (Ctrl+Z).</div>}
+          composição{obra.tipologia === "pavimentacao" ? " (no SICRO, da produção da equipe)" : ""} e as tarefas são ligadas pela lógica da obra (fundação, estrutura, alvenaria com as instalações, cobertura, revestimento, acabamentos), com frentes em paralelo. Depois é só ajustar no Gantt.</p>
+        {temPlano && <div className="faixa atencao">▲ Gerar de novo refaz as tarefas a partir do orçamento meta. {manter ? "As tarefas que continuam com o mesmo nome voltam com a duração, a equipe, as datas e as ligações que você ajustou; marcos também. Só o que é novo recebe a sequência padrão." : "Tudo volta ao padrão: durações, equipes e ligações ajustadas se perdem."} As linhas de base continuam guardadas, e dá para desfazer (Ctrl+Z).</div>}
         {erro && <div className="faixa erro">{erro}</div>}
-        <form className="form gerar" onSubmit={async (e) => { e.preventDefault(); setOcupado(true); await gerar({ inicio, agrupamento, sequencia, equipe, substituir: temPlano, modelo_id: modeloId }); setOcupado(false); }}>
+        <form className="form gerar" onSubmit={async (e) => { e.preventDefault(); setOcupado(true); await gerar({ inicio, agrupamento, sequencia, equipe, substituir: temPlano, manter_ajustes: manter, modelo_id: modeloId }); setOcupado(false); }}>
           <div className="form-linha">
             <label>Início da obra<input type="date" required value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
             <label title="Número de profissionais (ou de equipes, no SICRO) de cada tarefa; dá para mudar tarefa a tarefa depois">Profissionais por tarefa
               <input type="number" min={1} value={equipe} onChange={(e) => setEquipe(e.target.value)} /></label>
           </div>
+          {temPlano && <label className="marcar"><input type="checkbox" checked={manter} onChange={(e) => setManter(e.target.checked)} /> Manter os ajustes que já fiz (durações, equipes, datas, ligações e marcos)</label>}
           <div className="rotulo-grupo">Uma tarefa para cada…</div>
           <div className="opcoes">
             {opcao("etapa", agrupamento, setAgrupamento, "Subetapa", "Junta os itens de cada subetapa (e de cada local, se houver quantidades por local). Cronograma enxuto, bom para começar.")}
@@ -361,6 +370,7 @@ function Gerar({ obra, erro, temPlano, gerar, cancelar }: { obra: Obra; erro: st
           </div>
           <div className="rotulo-grupo">Sequência inicial</div>
           <div className="opcoes">
+            {opcao("construtiva", sequencia, setSequencia, "Pela lógica da obra (recomendado)", "Reconhece as etapas pelo nome e liga as frentes em paralelo: alvenaria durante a estrutura, instalações com a alvenaria, revestimento quando há parede, forro depois da cobertura. Ninguém fica solto.")}
             {opcao("serie", sequencia, setSequencia, "Em série, na ordem do orçamento", "Cada tarefa começa quando a anterior termina. Você solta as que podem andar em paralelo.")}
             {opcao("nenhuma", sequencia, setSequencia, "Sem dependências", "Todas começam no primeiro dia; você liga uma a uma.")}
             {modelos.length > 0 && opcao("modelo", sequencia, setSequencia, "Pelo modelo de sequência", "As etapas são ligadas como no modelo enviado pelo assistente; dentro de cada etapa, em série.")}

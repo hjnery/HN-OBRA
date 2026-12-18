@@ -117,7 +117,7 @@ def test_gerar_de_novo_so_substituindo(plano):
     cliente, obra, _ = plano
     r = gerar(cliente, obra)
     assert r.status_code == 422 and "substituir" in r.json()["detail"]
-    p = ok(gerar(cliente, obra, substituir=True, equipe=2))
+    p = ok(gerar(cliente, obra, substituir=True, equipe=2, manter_ajustes=False))  # do zero: recalcula tudo
     assert [t["duracao"] for t in folhas(p)] == [1, 15, 2, 1, 1] and len(p["dependencias"]) == 4
 
 

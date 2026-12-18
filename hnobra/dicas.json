@@ -264,8 +264,8 @@
     },
     {
       "tela": "obra-planejamento",
-      "titulo": "Comece pelo rascunho, depois solte o que anda em paralelo",
-      "texto": "O cronograma gerado vem em série: cada tarefa espera a anterior. Obra de verdade tem frentes simultâneas. Troque as dependências das tarefas que podem andar juntas (instalações com alvenaria, por exemplo) e veja o prazo cair."
+      "titulo": "O rascunho já vem com frentes em paralelo",
+      "texto": "O cronograma gerado já liga as etapas pela lógica da obra, com frentes em paralelo (alvenaria durante a estrutura, instalações com a alvenaria). Gerar de novo mantém o que você ajustou nas tarefas de mesmo nome; desmarque a opção para voltar tudo ao padrão."
     },
     {
       "tela": "obra-planejamento",

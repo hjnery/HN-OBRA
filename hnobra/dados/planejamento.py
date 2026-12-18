@@ -22,13 +22,13 @@ from decimal import Decimal
 from hnobra.dados import bases, configuracao, obras, precos
 from hnobra.dados.banco import agora
 from hnobra.dados.obras import Invalido, NaoEncontrado, _atualizar, _excluir, _inserir, _linha, _linhas, _texto
-from hnobra.nucleo import cpm, equipe as regra_equipe, fisico
+from hnobra.nucleo import cpm, equipe as regra_equipe, fisico, sequencia as regra_sequencia
 from hnobra.nucleo.calendario import CHUVA_MESES_PADRAO, JORNADA_PADRAO, Calendario, LinhaDoTempo, feriados
 from hnobra.nucleo.dinheiro import Modo, arredondar
 
 TIPOS_TAREFA = ("tarefa", "marco", "resumo")
 AGRUPAMENTOS = ("item", "etapa")
-SEQUENCIAS = ("serie", "nenhuma", "modelo")
+SEQUENCIAS = ("construtiva", "serie", "nenhuma", "modelo")
 CHUVA_FATOR_PADRAO = "0.7"
 _ANOS_DE_FERIADO = 12
 _EXTERNAS = ("cobertura", "telhado", "telhamento", "fachada", "terraplenagem", "terraplanagem", "pavimenta",
@@ -603,7 +603,7 @@ def gerar(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str, 
     if "meta" not in ids:
         raise Invalido("o cronograma nasce do orçamento meta: crie o orçamento meta antes de gerar o planejamento")
     agrupamento = obras._escolha(dados.get("agrupamento", "etapa"), AGRUPAMENTOS, "agrupamento")
-    sequencia = obras._escolha(dados.get("sequencia", "serie"), SEQUENCIAS, "sequência")
+    sequencia = obras._escolha(dados.get("sequencia", "construtiva"), SEQUENCIAS, "sequência")
     equipe = _inteiro(dados.get("equipe", 1), "equipe", 1)
     cfg = _config(con, obra_id) or _config_padrao(con)
     if dados.get("inicio"):
@@ -640,6 +640,7 @@ def gerar(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str, 
         return nomes
 
     ordem_das_folhas: list[str] = []
+    etapa_da_folha: dict[str, tuple[list[str], int]] = {}
 
     def criar(pai_id: str | None, ordem: int, nome: str, partes: list[tuple[dict, Decimal]], nomes: list[str],
               local_id: str | None = None) -> None:
@@ -656,6 +657,7 @@ def gerar(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str, 
         for l, fracao in partes:
             _inserir(con, "tarefa_item", obra_id=obra_id, tarefa_id=tarefa_id, item_eap_id=l["id"], fracao=_texto(fracao))
         ordem_das_folhas.append(tarefa_id)
+        etapa_da_folha[tarefa_id] = ([nome] + nomes, _duracao(total, equipe, horas_dia, _produtividade(cfg)))
 
     def por_local(grupo: list[dict]) -> dict[str | None, list[tuple[dict, Decimal]]]:
         """Itens de uma subetapa repartidos pelos locais em que têm quantidade (None = sem local)."""
@@ -704,13 +706,50 @@ def gerar(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str, 
         nome = grupo["descricao"] + (f" — {locais[local_id]['nome']}" if local_id else "")
         criar(pai_tarefa, ordem, nome, partes, caminho(grupo), local_id)
 
+    # Gerar de novo não joga fora o trabalho feito: tarefas que continuam existindo (mesmo nome) voltam com a
+    # duração, a equipe, as datas e as ligações que tinham; marcos voltam também. Só o que é novo ganha a
+    # sequência padrão. `manter_ajustes: false` gera do zero.
+    antigas = [t for t in _tarefas(con, obra_id) if t["tipo"] != "resumo"] if dados.get("manter_ajustes", True) else []
+    nome_antigo = {t["id"]: bases.normalizar(t["nome"]) for t in antigas}
+    ajustes = {nome_antigo[t["id"]]: t for t in antigas if t["tipo"] == "tarefa"}
+    ligacoes_antigas = [d for d in _dependencias(con, obra_id) if d["de"] in nome_antigo and d["para"] in nome_antigo]
+
     with con:
         for tabela in ("tarefa", "tarefa_item", "dependencia"):
             _excluir(con, tabela, "obra_id=?", obra_id)
         _gravar_config(con, obra_id, cfg)
         descer(None, None)
+        por_nome = {}
+        for tid in ordem_das_folhas:
+            chave_nome = bases.normalizar(etapa_da_folha[tid][0][0])
+            velha = ajustes.get(chave_nome)
+            if velha and chave_nome not in por_nome:
+                por_nome[chave_nome] = tid
+                _atualizar(con, "tarefa", tid, duracao=velha["duracao"], equipe=velha["equipe"],
+                           externa=velha["externa"], curva=velha["curva"], nao_antes=velha["nao_antes"],
+                           limite=velha["limite"])
+        for marco in (t for t in antigas if t["tipo"] == "marco"):
+            por_nome[nome_antigo[marco["id"]]] = _inserir(
+                con, "tarefa", obra_id=obra_id, pai_id=None, ordem=10_000, tipo="marco", nome=marco["nome"], duracao=0,
+                equipe=1, externa=0, curva="linear", nao_antes=marco["nao_antes"], limite=marco["limite"])
+        mantidas = set(por_nome.values())
+        for d in ligacoes_antigas:
+            de, para = por_nome.get(nome_antigo[d["de"]]), por_nome.get(nome_antigo[d["para"]])
+            if de and para and de != para:
+                _inserir(con, "dependencia", obra_id=obra_id, predecessora_id=de, sucessora_id=para, tipo=d["tipo"],
+                         defasagem=d["defasagem"], corridos=int(d["corridos"]))
+        if sequencia == "construtiva":
+            folhas_seq = [regra_sequencia.Tarefa(t, regra_sequencia.categoria(etapa_da_folha[t][0]), etapa_da_folha[t][1])
+                          for t in ordem_das_folhas]
+            for lig in regra_sequencia.ligacoes(folhas_seq):
+                if ligacoes_antigas and lig.de in mantidas and lig.para in mantidas:
+                    continue  # entre tarefas que já existiam valem as ligações de antes
+                _inserir(con, "dependencia", obra_id=obra_id, predecessora_id=lig.de, sucessora_id=lig.para,
+                         tipo=lig.tipo, defasagem=lig.defasagem)
         if sequencia == "serie":
             for de, para in zip(ordem_das_folhas, ordem_das_folhas[1:]):
+                if ligacoes_antigas and de in mantidas and para in mantidas:
+                    continue
                 _inserir(con, "dependencia", obra_id=obra_id, predecessora_id=de, sucessora_id=para, tipo="TI", defasagem=0)
         sem_par = _ligar_pelo_modelo(con, obra_id, dados.get("modelo_id")) if sequencia == "modelo" else None
     resposta = plano(con, obra_id)
