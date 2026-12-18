@@ -32,6 +32,10 @@ def api(caminho, dados=None, metodo=None):
         raise SystemExit(f"{erro.code}: {json.load(erro).get('detail')}")
 ```
 
+- No Git Bash do Windows, um argumento que começa com `/` (como `/api/claude/pedidos`) vira caminho do Windows
+  (`C:/Program Files/Git/api/...`). Passe o caminho da API dentro do código Python ou rode o comando com
+  `MSYS_NO_PATHCONV=1` na frente.
+
 ## 2. Ver a fila
 
 `GET /api/claude/pedidos` devolve os pedidos em aberto, do mais antigo para o mais novo. Cada um traz:
