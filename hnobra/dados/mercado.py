@@ -181,10 +181,15 @@ def comparativo(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
                  "preco_oficial": _texto(i["preco_oficial"]), "preco_orcamento": _texto(i["preco"]), "trocado": i["trocado"],
                  "valor_oficial": obras._texto(faixa[chave].valor), "faixa": faixa[chave].faixa,
                  "percentual": obras._texto(faixa[chave].percentual),
-                 "mediana": None, "fontes": 0, "fontes_web": 0, "mais_recente": None, "dif_pct": None, "estado": None,
+                 "referencias": [], "mediana": None, "fontes": 0, "fontes_web": 0, "mais_recente": None, "dif_pct": None, "estado": None,
                  "desatualizado": False, "indicativa": False, "pode_usar": False, "motivo": "sem preço de mercado registrado"}
         if isinstance(i["codigo"], int):
-            comp, _ = comparacao(con, i["codigo"], i["preco_oficial"], hoje, limite_ok, limite_atencao, orc["base"])
+            comp, fontes = comparacao(con, i["codigo"], i["preco_oficial"], hoje, limite_ok, limite_atencao, orc["base"])
+            # de onde vêm os preços da mediana (as fortes; se não houver, as da internet), para o preço HN citar
+            usadas = [f for f in fontes if f["tipo"] != "web"] or fontes
+            linha["referencias"] = [{"fornecedor": f["fornecedor"], "link": f["documento"] if f["tipo"] == "web" else "",
+                                     "documento": "" if f["tipo"] == "web" else f["documento"], "preco": f["preco"],
+                                     "unidade": i["unidade"], "data": f["data"], "tipo": f["tipo"]} for f in usadas]
             if comp.mediana is not None:
                 pode, porque = regra.pode_usar_mercado(modo_obra, orc["tipo"], i["preco_oficial"] is not None, comp.fontes)
                 linha |= {"mediana": _texto(comp.mediana), "fontes": comp.fontes, "fontes_web": comp.fontes_web,

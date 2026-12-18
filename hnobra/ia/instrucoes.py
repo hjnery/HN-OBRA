@@ -46,3 +46,16 @@ não importa; tente sinônimos se não achar). Confira se a unidade da composiç
 5. Não repita itens que já estão no orçamento (lista abaixo), a não ser que a quantidade esteja errada: nesse caso \
 mande o item com a quantidade certa e explique nas observações.
 6. No fim, liste as premissas adotadas e as pendências para o engenheiro conferir."""
+
+
+COTAR = """Tarefa: COTAR NA INTERNET os insumos que mais pesam no custo (faixas A e B da curva ABC), para o orçamento meta.
+
+1. Para cada insumo da lista, pesquise o preço atual em lojas e distribuidores, de preferência de Teresina e do Piauí; \
+na falta, lojas nacionais que entreguem no PI. Procure o mesmo produto (especificação, bitola, embalagem).
+2. Converta para a unidade do insumo na base (ex.: saco de 50 kg -> kg; barra de 12 m -> kg pelo peso nominal) e diga \
+a conversão na observação. Se não der para converter com segurança, não mande o preço.
+3. Mande de 1 a 3 preços por insumo, cada um com o link da página, a loja, a cidade e a data da consulta \
+(AAAA-MM-DD). Preço com ponto decimal, sem "R$" (ex.: "36.90"). Não invente preço: sem fonte, não mande.
+4. Use o código do insumo exatamente como veio na lista. Mão de obra e equipamento não se cotam aqui.
+5. Em observacoes, diga o que não achou, frete, preço à vista ou a prazo e o que o engenheiro deve conferir.
+Os preços entram como pesquisa web (só indicativa); o engenheiro decide se adota cada um como preço HN no meta."""

@@ -130,8 +130,8 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
 
     @r.get("/claude/pedidos")
     def fila_do_claude():
-        with bancos() as (con, _):
-            return pedidos.fila(con, pasta_dados)
+        with bancos() as (con, con_bases):
+            return pedidos.fila(con, pasta_dados, con_bases)
 
     @r.post("/claude/pedidos/{pedido_id}/assumir")
     def assumir_pedido(pedido_id: str, pedido: Progresso):
@@ -143,9 +143,9 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
 
     @r.post("/claude/pedidos/{pedido_id}/resultado")
     def resultado_do_claude(pedido_id: str, dados: dict):
-        with bancos() as (con, _):
+        with bancos() as (con, con_bases):
             try:
-                return pedidos.receber(con, pedido_id, dados)
+                return pedidos.receber(con, pedido_id, dados, con_bases)
             except pedidos.Encerrado as erro:
                 raise HTTPException(409, str(erro)) from None
 

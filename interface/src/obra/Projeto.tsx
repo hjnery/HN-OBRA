@@ -109,7 +109,7 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
   const semChave = chave && !chave.configurada;
   const pendentes = ctx.perguntas.filter((p) => !p.resposta).length;
   // as duas etapas leem o contexto: o aviso compara com a leitura concluída mais recente
-  const ultimaLida = leituras.find((l) => l.situacao === "concluida");
+  const ultimaLida = leituras.find((l) => l.situacao === "concluida" && l.etapa !== "cotar");
   const contextoMudou = ultimaLida && ctx.alterado_em && ctx.alterado_em > ultimaLida.alterado_em;
 
   return (
@@ -190,11 +190,11 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
         </div>
         {anexos.length === 0 && <p className="mudo pequeno">Anexe pelo menos um PDF de projeto para liberar a leitura.</p>}
         {rodando && rodando.situacao === "aguardando" && (
-          <div className="faixa atencao">▲ {rodando.etapa === "analisar" ? "Análise" : "Itens"} pedidos ao Claude. No app do Claude, numa sessão ligada a este computador, escreva: <b className="sem-quebra">“{FRASE}”</b>
+          <div className="faixa atencao">▲ {rodando.etapa === "analisar" ? "Análise" : rodando.etapa === "cotar" ? "Cotação na internet" : "Itens"} pedidos ao Claude. No app do Claude, numa sessão ligada a este computador, escreva: <b className="sem-quebra">“{FRASE}”</b>
             <button className="btn pequeno" onClick={() => navigator.clipboard?.writeText(FRASE)} title="Copiar a frase"><Copy size={12} /> Copiar</button>
             <button className="btn pequeno direita" onClick={() => projetoApi.cancelar(rodando.id).then(carregarLeituras)}>Cancelar pedido</button></div>)}
         {rodando && rodando.situacao !== "aguardando" && (
-          <div className="faixa info"><span className="girando" /> {rodando.situacao === "com_claude" ? "Com o Claude" : rodando.etapa === "analisar" ? "Analisando" : "Gerando itens"}: {rodando.progresso ?? "…"}
+          <div className="faixa info"><span className="girando" /> {rodando.situacao === "com_claude" ? "Com o Claude" : rodando.etapa === "analisar" ? "Analisando" : rodando.etapa === "cotar" ? "Cotando" : "Gerando itens"}: {rodando.progresso ?? "…"}
             {rodando.modelo !== PEDIDO_APP && <span className="mudo pequeno">({usd(rodando.custo_usd)} até agora)</span>}
             <button className="btn pequeno direita" onClick={() => projetoApi.cancelar(rodando.id).then(carregarLeituras)}>Cancelar</button></div>)}
         {ultima && !rodando && ultima.situacao !== "concluida" && (
@@ -206,7 +206,7 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
             <table className="tabela compacta">
               <thead><tr><th>Quando</th><th>Etapa</th><th>Situação</th><th>Por</th><th className="num">Tokens (entrada / cache / saída)</th><th className="num">Custo</th></tr></thead>
               <tbody>{leituras.map((l) => (
-                <tr key={l.id}><td className="mono">{new Date(l.criado_em).toLocaleString("pt-BR")}</td><td>{l.etapa === "analisar" ? "Análise" : "Itens"}</td>
+                <tr key={l.id}><td className="mono">{new Date(l.criado_em).toLocaleString("pt-BR")}</td><td>{l.etapa === "analisar" ? "Análise" : l.etapa === "cotar" ? "Cotação (aba Mercado)" : "Itens"}</td>
                   <td><Estado tipo={SITUACAO_LEITURA[l.situacao].estado}>{SITUACAO_LEITURA[l.situacao].rotulo}</Estado></td>
                   <td>{l.modelo === PEDIDO_APP ? "Claude (app)" : "API"}</td>
                   {l.modelo === PEDIDO_APP ? <><td className="num mudo">—</td><td className="num mudo">na assinatura</td></>

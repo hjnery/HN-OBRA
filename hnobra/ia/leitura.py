@@ -25,7 +25,7 @@ from hnobra.nucleo import pacote as regra
 from hnobra.nucleo.dinheiro import Modo, arredondar
 
 MODELO = "claude-opus-5-5"
-ETAPAS = ("analisar", "orcar")
+ETAPAS = ("analisar", "orcar", "cotar")  # "cotar": só pelo Pedir ao Claude (pesquisa na internet)
 MAX_TOKENS = {"analisar": 16000, "orcar": 64000}
 MAX_VOLTAS = 60
 # US$ por milhão de tokens (Claude Opus 5.5): entrada, gravação no cache, leitura do cache, saída
@@ -73,6 +73,13 @@ ESQUEMA_ITENS = _objeto({
         "quantidade": _TEXTO, "memoria": _TEXTO, "base": _TEXTO, "codigo": _TEXTO,
         "confianca": {"type": "string", "enum": list(regra.CONFIANCAS)}, "observacoes": _TEXTO})},
     "premissas": _LISTA_TEXTO, "pendencias": _LISTA_TEXTO,
+})
+
+ESQUEMA_COTACAO = _objeto({
+    "precos": {"type": "array", "items": _objeto({
+        "codigo": _TEXTO, "descricao": _TEXTO, "unidade": _TEXTO, "preco": _TEXTO, "fornecedor": _TEXTO,
+        "cidade": _TEXTO, "link": _TEXTO, "data": _TEXTO, "observacao": _TEXTO})},
+    "observacoes": _LISTA_TEXTO,
 })
 
 FERRAMENTA = {
@@ -140,7 +147,10 @@ def conferir_pedido(con: sqlite3.Connection, obra_id: str, etapa: str) -> dict:
     if etapa not in ETAPAS:
         raise Invalido(f"etapa desconhecida: {etapa} (use {', '.join(ETAPAS)})")
     obra = obras.obter_obra(con, obra_id)
-    if not contexto.listar_anexos(con, obra_id):
+    if etapa == "cotar":
+        if not any(o["tipo"] in ("venda", "meta") for o in obra["orcamentos"]):
+            raise Invalido("a obra ainda não tem orçamento com insumos para cotar")
+    elif not contexto.listar_anexos(con, obra_id):
         raise Invalido("anexe pelo menos um PDF de projeto antes de pedir a leitura")
     if etapa == "orcar" and not any(o["tipo"] == "venda" for o in obra["orcamentos"]):
         raise Invalido("a obra não tem orçamento de venda para receber os itens")
@@ -156,6 +166,8 @@ def iniciar(pasta_dados, obra_id: str, etapa: str, cliente=None, em_segundo_plan
     con = abrir(Path(pasta_dados), "obras")
     try:
         obras.criar_esquema(con)
+        if etapa == "cotar":
+            raise Invalido("a cotação na internet é feita pelo Pedir ao Claude (botão Pedir cotação ao Claude)")
         with _TRAVA:
             conferir_pedido(con, obra_id, etapa)
             with con:

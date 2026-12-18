@@ -8,6 +8,8 @@ mesmas conferências da leitura pela API: esquema fixo, pacote validado e prévi
 
 import json
 import sqlite3
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from hnobra.dados import contexto
@@ -15,6 +17,8 @@ from hnobra.dados.obras import Invalido, _atualizar, _inserir, _linhas
 from hnobra.ia import instrucoes, leitura
 
 MODELO = "claude-app"
+_TAREFA = {"analisar": instrucoes.ANALISAR, "orcar": instrucoes.ORCAR, "cotar": instrucoes.COTAR}
+_ESQUEMA = {"analisar": leitura.ESQUEMA_ANALISE, "orcar": leitura.ESQUEMA_ITENS, "cotar": leitura.ESQUEMA_COTACAO}
 ABERTAS = ("aguardando", "com_claude")
 
 
@@ -30,7 +34,25 @@ def pedir(con: sqlite3.Connection, obra_id: str, etapa: str) -> dict:
     return leitura.obter(con, pedido_id)
 
 
-def fila(con: sqlite3.Connection, pasta_dados: Path) -> list[dict]:
+def _orcamento_para_cotar(obra: dict) -> dict | None:
+    """O meta é o custo real da HN; sem meta, cota-se o de venda."""
+    por_tipo = {o["tipo"]: o for o in obra["orcamentos"]}
+    return por_tipo.get("meta") or por_tipo.get("venda")
+
+
+def insumos_para_cotar(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra: dict) -> list[dict]:
+    """Materiais das faixas A e B da curva ABC de insumos, do que mais pesa para o que menos pesa."""
+    from hnobra.dados import mercado  # evita import circular (mercado -> precos -> obras)
+    orc = _orcamento_para_cotar(obra)
+    if orc is None:
+        return []
+    linhas = mercado.comparativo(con, con_bases, orc["id"])["insumos"]
+    return [{k: l[k] for k in ("codigo", "descricao", "unidade", "quantidade", "preco_orcamento", "preco_oficial",
+                               "faixa", "percentual")} | {"base": orc["base"]}
+            for l in linhas if l["faixa"] in ("A", "B") and l["classe"] == "material" and isinstance(l["codigo"], int)]
+
+
+def fila(con: sqlite3.Connection, pasta_dados: Path, con_bases: sqlite3.Connection | None = None) -> list[dict]:
     """Pedidos em aberto, do mais antigo para o mais novo, com tudo o que o Claude precisa para trabalhar."""
     saida = []
     for p in _linhas(con, "SELECT id FROM leitura_ia WHERE modelo=? AND situacao IN (?, ?) AND excluido_em IS NULL "
@@ -46,9 +68,12 @@ def fila(con: sqlite3.Connection, pasta_dados: Path) -> list[dict]:
             "anexos": [{"nome": a["nome"], "paginas": a["paginas"], "caminho": str(caminho)} for a, caminho in anexos],
             "dados_da_obra": leitura._dados_da_obra(con, obra, l["etapa"]),
             "regras": instrucoes.SISTEMA,
-            "tarefa": instrucoes.ANALISAR if l["etapa"] == "analisar" else instrucoes.ORCAR,
-            "esquema": leitura.ESQUEMA_ANALISE if l["etapa"] == "analisar" else leitura.ESQUEMA_ITENS,
+            "tarefa": _TAREFA[l["etapa"]],
+            "esquema": _ESQUEMA[l["etapa"]],
         })
+        if l["etapa"] == "cotar":
+            saida[-1]["insumos"] = insumos_para_cotar(con, con_bases, obra) if con_bases is not None else []
+            saida[-1]["anexos"] = []
     return saida
 
 
@@ -93,15 +118,64 @@ def conferir(dados, esquema: dict, onde: str = "resposta") -> list[str]:
     return []
 
 
-def receber(con: sqlite3.Connection, pedido_id: str, dados) -> dict:
+def _conferir_precos(dados: dict, pedidos_de: dict[str, dict]) -> list[str]:
+    erros = []
+    for n, p in enumerate(dados["precos"], 1):
+        onde = f"precos[{n}]"
+        if p["codigo"].strip() not in pedidos_de:
+            erros.append(f"{onde}: o insumo {p['codigo']} não está na lista pedida")
+        try:
+            valor = Decimal(p["preco"].strip())
+            if not valor.is_finite() or valor <= 0:
+                erros.append(f"{onde}: o preço precisa ser maior que zero")
+        except InvalidOperation:
+            erros.append(f"{onde}: “{p['preco']}” não é um número (use ponto decimal, sem R$)")
+        if not p["link"].strip().startswith(("http://", "https://")):
+            erros.append(f"{onde}: falta o link da página onde o preço foi visto")
+        if not p["fornecedor"].strip():
+            erros.append(f"{onde}: falta a loja")
+        try:
+            date.fromisoformat(p["data"].strip())
+        except ValueError:
+            erros.append(f"{onde}: data “{p['data']}” fora do formato AAAA-MM-DD")
+    return erros
+
+
+def _receber_cotacao(con: sqlite3.Connection, con_bases: sqlite3.Connection | None, obra: dict, dados: dict) -> dict:
+    from hnobra.dados import mercado
+    pedidos_de = {str(i["codigo"]): i for i in (insumos_para_cotar(con, con_bases, obra) if con_bases is not None else [])}
+    erros = _conferir_precos(dados, pedidos_de)
+    if erros:
+        raise Invalido("Resultado recusado, nada foi gravado. " + " · ".join(erros[:20]))
+    gravados = []
+    try:
+        for p in dados["precos"]:
+            i = pedidos_de[p["codigo"].strip()]
+            obs = p["observacao"].strip()
+            gravados.append(mercado.registrar_preco(con, {
+                "fonte_tipo": "web", "base": i["base"], "insumo": i["codigo"], "preco": p["preco"].strip(),
+                "descricao": (p["descricao"].strip() or i["descricao"]) + (f" ({obs})" if obs else ""),
+                "unidade": p["unidade"].strip() or i["unidade"], "fornecedor": p["fornecedor"].strip(),
+                "cidade": p["cidade"].strip(), "link": p["link"].strip(), "data": p["data"].strip(),
+                "obra_id": obra["id"]}))
+    except Exception:
+        for g in gravados:  # tudo ou nada
+            mercado.excluir_preco(con, g["id"])
+        raise
+    return {"precos": gravados, "observacoes": dados["observacoes"]}
+
+
+def receber(con: sqlite3.Connection, pedido_id: str, dados, con_bases: sqlite3.Connection | None = None) -> dict:
     """Recebe o resultado do Claude. Fora do formato, recusa inteiro e o pedido continua em aberto."""
     l = _aberto(con, pedido_id)
-    esquema = leitura.ESQUEMA_ANALISE if l["etapa"] == "analisar" else leitura.ESQUEMA_ITENS
-    erros = conferir(dados, esquema)
+    erros = conferir(dados, _ESQUEMA[l["etapa"]])
     if erros:
         raise Invalido("Resultado recusado, nada foi gravado. " + " · ".join(erros[:20]))
     obra = leitura.obras.obter_obra(con, l["obra_id"])
-    if l["etapa"] == "analisar":
+    if l["etapa"] == "cotar":
+        resultado = _receber_cotacao(con, con_bases, obra, dados)
+        texto = f"Cotação devolvida pelo Claude: {len(resultado['precos'])} preços da internet"
+    elif l["etapa"] == "analisar":
         leitura._aplicar_analise(con, obra["id"], dados)
         resultado = {"analise": dados}
         texto = "Análise devolvida pelo Claude"

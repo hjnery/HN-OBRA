@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRightLeft, ChevronDown, ChevronRight, Plus, Scale, Search, Trash2, Undo2, X } from "lucide-react";
-import { brl, cod, diaBR, FONTES, mercadoApi, mesBR, obrasApi, pct, qtd, type ComparativoMercado, type InsumoMercado, type Obra, type Orcamento,
+import { brl, cod, diaBR, FONTES, mercadoApi, mesBR, obrasApi, pct, projetoApi, qtd, type ComparativoMercado, type InsumoMercado, type Obra, type Orcamento,
   type PedidoTroca, type PrecoMercado, type ResultadoTroca } from "../api";
 import Estado from "../Estado";
 import FormPreco, { type InsumoFixo } from "../FormPreco";
@@ -26,6 +26,20 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
   const [form, setForm] = useState<InsumoFixo | null>(null);
   const [previa, setPrevia] = useState<{ pedido: PedidoTroca[]; r: ResultadoTroca; titulo: string } | null>(null);
   const [motivo, setMotivo] = useState("");
+  const [cotacao, setCotacao] = useState<string | null>(null);
+
+  async function pedirCotacao() {
+    try {
+      await projetoApi.pedirAoClaude(obra.id, "cotar");
+      setCotacao("Pedido feito. Numa sessão do Claude ligada a este computador, escreva “atende o HN OBRA”: ele pesquisa na internet os materiais das faixas A e B e os preços aparecem aqui como pesquisa web.");
+    } catch (e) { setErro((e as Error).message); }
+  }
+  function adotarHN(i: InsumoMercado) {
+    const n = i.referencias.length;
+    simular([{ insumo: i.codigo as number, fonte: "hn", preco: i.mediana!, referencias: i.referencias,
+      motivo: `Mediana de ${n} preço${n > 1 ? "s" : ""} de mercado (${i.indicativa ? "pesquisa na internet" : "notas e cotações"}), conferida pelo engenheiro` }],
+      `Adotar ${brl(i.mediana!)} como preço HN de ${cod(orc.base, i.codigo)}`);
+  }
 
   const carregar = useCallback(() => obrasApi.mercado(orc.id).then((d) => { setDados(d); setErro(null); }).catch((e) => setErro(e.message)), [orc.id]);
   useEffect(() => { setDados(null); setSel(new Set()); carregar(); }, [carregar, orc.totais.custo_total]);
@@ -68,7 +82,10 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
           </div>
         )}
         <span className="mudo pequeno">Preço oficial: {orc.base} {mesBR(orc.mes)} · {orc.uf}. Mercado: mediana das notas fiscais e cotações registradas.</span>
+        <button className="btn pequeno" onClick={pedirCotacao} title="O Claude do app pesquisa na internet os materiais que mais pesam (faixas A e B) e devolve preço, loja, link e data">
+          <Search size={13} /> Pedir cotação ao Claude</button>
       </div>
+      {cotacao && <div className="faixa info">{cotacao}<button className="fechar" onClick={() => setCotacao(null)}><X size={14} /></button></div>}
       {licitacaoVenda && (
         <div className="faixa info"><Scale size={15} /> <b>Modo licitação.</b> No orçamento de venda o preço de referência é o da base oficial (art. 23, § 2º, da Lei 14.133/2021):
           aqui o mercado é só informativo. {meta ? "Para usar preço de mercado, escolha o orçamento Meta acima." : "Crie o orçamento meta para usar os preços de mercado no custo da HN."}</div>
@@ -124,7 +141,8 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
                   abrir={() => setAberto(aberto === i.codigo ? null : (i.codigo as number))}
                   novoPreco={() => setForm({ codigo: i.codigo as number, descricao: i.descricao, unidade: i.unidade, oficial: i.preco_oficial })}
                   voltar={() => simular([{ insumo: i.codigo as number, fonte: "remover" }], `Voltar ${cod(orc.base, i.codigo)} ao preço oficial`)}
-                  excluirFonte={(id) => mercadoApi.excluirPreco(id).then(carregar)} />)}
+                  excluirFonte={(id) => mercadoApi.excluirPreco(id).then(carregar)}
+                  adotar={licitacaoVenda && i.preco_oficial != null ? undefined : () => adotarHN(i)} />)}
                 {linhas.length === 0 && <tr><td colSpan={12} className="mudo centro">{dados.insumos.length === 0 ? "O orçamento ainda não tem itens." : "Nenhum insumo neste filtro."}</td></tr>}
               </tbody>
             </table>
@@ -193,9 +211,9 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
 const qtdInt = (v: string) => Number(v).toLocaleString("pt-BR");
 function FecharComEsc({ fechar }: { fechar: () => void }) { useEsc(fechar); return null; }
 
-function LinhaInsumo({ i, base, sel, alternar, aberto, fontes, abrir, novoPreco, voltar, excluirFonte }: {
+function LinhaInsumo({ i, base, sel, alternar, aberto, fontes, abrir, novoPreco, voltar, excluirFonte, adotar }: {
   i: InsumoMercado; base: string; sel: Set<number>; alternar: (c: number) => void; aberto: boolean; fontes: PrecoMercado[]; abrir: () => void;
-  novoPreco: () => void; voltar: () => void; excluirFonte: (id: string) => void;
+  novoPreco: () => void; voltar: () => void; excluirFonte: (id: string) => void; adotar?: () => void;
 }) {
   const daBase = typeof i.codigo === "number";
   return (
@@ -235,7 +253,13 @@ function LinhaInsumo({ i, base, sel, alternar, aberto, fontes, abrir, novoPreco,
               ))}
             </tbody></table>
           )}
-          {!i.pode_usar && i.mediana && <div className="mudo pequeno">Para usar no orçamento: {i.motivo}</div>}
+          {!i.pode_usar && i.mediana && <div className="mudo pequeno">Para usar como preço de mercado: {i.motivo}</div>}
+          {i.mediana && adotar && (
+            <div className="acoes"><button className="btn pequeno primario" onClick={adotar}
+              title="Grava a mediana como preço HN do insumo, citando as fontes; mostra a prévia antes">
+              Adotar {brl(i.mediana)} como preço HN</button>
+              <span className="mudo pequeno">Você decide: o preço da base continua guardado e dá para voltar a ele.</span></div>
+          )}
         </td></tr>
       )}
     </Fragment>

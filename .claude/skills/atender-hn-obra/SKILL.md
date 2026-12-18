@@ -1,6 +1,6 @@
 ---
 name: atender-hn-obra
-description: Atender os pedidos “Pedir ao Claude” do programa HN OBRA aberto no computador do usuário — ler os projetos em PDF e o contexto da obra, analisar ou levantar os itens do orçamento e devolver o resultado ao programa. Use quando o usuário escrever “atende o HN OBRA”, “atender pedidos do HN OBRA” ou parecido.
+description: Atender os pedidos “Pedir ao Claude” do programa HN OBRA aberto no computador do usuário — ler os projetos em PDF e o contexto da obra, analisar ou levantar os itens do orçamento, cotar insumos na internet e devolver o resultado ao programa. Use quando o usuário escrever “atende o HN OBRA”, “atender pedidos do HN OBRA” ou parecido.
 ---
 
 # Atender os pedidos do HN OBRA
@@ -39,10 +39,11 @@ def api(caminho, dados=None, metodo=None):
 ## 2. Ver a fila
 
 `GET /api/claude/pedidos` devolve os pedidos em aberto, do mais antigo para o mais novo. Cada um traz:
-`id`, `etapa` (`analisar` ou `orcar`), `obra`, `data_base` (base, UF, mês, regime), `anexos` (nome, páginas e
+`id`, `etapa` (`analisar`, `orcar` ou `cotar`), `obra`, `data_base` (base, UF, mês, regime), `anexos` (nome, páginas e
 caminho do PDF no computador), `dados_da_obra` (cadastro, contexto contado pelo engenheiro, perguntas já
 respondidas e, para `orcar`, os itens que já estão no orçamento), `regras`, `tarefa` e `esquema` (JSON Schema da
-resposta). Fila vazia: diga ao usuário que não há pedido e pare.
+resposta). No `cotar` não há anexos: vem `insumos` (materiais das faixas A e B da curva ABC, com código, descrição,
+unidade, quantidade e preço do orçamento). Fila vazia: diga ao usuário que não há pedido e pare.
 
 Atenda um pedido por vez. Ao começar: `POST /api/claude/pedidos/<id>/assumir` com `{"progresso": "lendo os projetos"}`
 (a tela mostra “com o Claude”). Atualize o progresso do mesmo jeito em trabalhos longos.
@@ -68,6 +69,11 @@ Atenda um pedido por vez. Ao começar: `POST /api/claude/pedidos/<id>/assumir` c
   `GET /api/bases/busca?q=<palavras>&tipo=composicao&base=<base>&uf=<uf>&regime=<regime>&mes=<mes>`
   (também `tipo=insumo`). Sem composição adequada: `base` e `codigo` vazios. Confira a unidade da composição.
   Não repita itens que já estão no orçamento. Liste premissas e pendências.
+- `cotar`: pesquise na web (WebSearch e WebFetch) o preço atual de cada insumo da lista, de preferência em lojas de
+  Teresina e do PI. De 1 a 3 preços por insumo, cada um com `codigo` igual ao da lista, preço na unidade do insumo
+  (converta embalagem e diga a conversão em `observacao`), `fornecedor` (loja), `cidade`, `link` da página e `data`
+  da consulta (AAAA-MM-DD). Sem link, não mande. Não leia os PDFs nesta etapa. Os preços entram como pesquisa web
+  (indicativa); o engenheiro decide na aba Mercado se adota cada um como preço HN no meta.
 - Grave o JSON num arquivo e envie: `POST /api/claude/pedidos/<id>/resultado` com o objeto do resultado no corpo.
   Resposta 422 traz todos os erros de uma vez: corrija e envie de novo (nada foi gravado). 409: o engenheiro
   cancelou o pedido; pare.
@@ -75,7 +81,8 @@ Atenda um pedido por vez. Ao começar: `POST /api/claude/pedidos/<id>/assumir` c
 ## 5. Avisar o engenheiro
 
 No chat, comece pelo resultado: o que entendeu da obra, quantos itens propôs, as perguntas mais importantes, as
-premissas e o que precisa de conferência. Diga que está tudo na aba “Projeto e contexto” da obra: lá ele responde às
+premissas e o que precisa de conferência. Na cotação, diga quantos insumos achou, a maior diferença para o preço da base e o que não achou; os preços
+estão na aba “Mercado” da obra, onde ele adota ou não cada um. Nas outras etapas, diga que está tudo na aba “Projeto e contexto” da obra: lá ele responde às
 perguntas, pede nova análise ou confere a prévia e lança os itens. Se houver outro pedido na fila, atenda-o em seguida.
 
 Nunca grave nada direto no orçamento, nos bancos ou na pasta de dados: o caminho é sempre `/resultado` e a prévia
