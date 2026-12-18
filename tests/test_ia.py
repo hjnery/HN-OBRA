@@ -14,7 +14,7 @@ import pytest
 
 from hnobra.dados import backup
 from hnobra.ia import chave, leitura, paginas
-from tests.conftest import ok
+from conftest import ok
 
 
 # ---------------------------------------------------------------- apoio

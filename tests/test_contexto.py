@@ -4,7 +4,7 @@ import io
 
 import pypdfium2 as pdfium
 
-from tests.conftest import ok
+from conftest import ok
 
 
 def _pdf(paginas: int = 2) -> bytes:

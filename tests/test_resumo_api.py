@@ -2,7 +2,7 @@
 
 from decimal import Decimal as D
 
-from tests.conftest import ok
+from conftest import ok
 
 
 def test_resumo_da_casa_sem_meta(casa):
