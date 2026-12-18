@@ -172,7 +172,7 @@ function PorQue({ e, obra, recarregar }: { e: EquipeT; obra: Obra; recarregar: (
                     {" "}Término {n.termino_depois === n.termino_antes ? <>continua em <b className="mono">{diaBR(n.termino_antes)}</b></>
                       : <>passa de <b className="mono">{diaBR(n.termino_antes)}</b> para <b className="mono">{diaBR(n.termino_depois)}</b></>}.
                     {n.dias_acima > 0 && <> Ainda ficam {n.dias_acima} dia(s) acima do limite (uma tarefa sozinha já passa dele).</>}</p>
-                  <ul className="lista-simples">{n.movidas.map((m) => <li key={m.id}><span className="mono mudo">{m.numero}</span> {m.nome}: começa em
+                  <ul className="lista-simples">{n.movidas.map((m) => <li key={m.id}><span className="mono mudo">{m.numero}</span> <span title={m.nome}>{m.nome.length > 60 ? m.nome.slice(0, 59) + "…" : m.nome}</span>: começa em
                     {" "}<span className="mono">{diaBR(m.inicio_depois)}</span> <span className="mudo">(era {diaBR(m.inicio_antes)})</span></li>)}</ul>
                   <div className="acoes"><button className="btn primario" disabled={ocupado} onClick={() => rodar(true)}>Aplicar no cronograma</button>
                     <span className="mudo pequeno">Grava “não iniciar antes de” nessas tarefas. Para voltar, apague essa data na tarefa, no Cronograma.</span></div>

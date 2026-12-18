@@ -1432,6 +1432,8 @@ def analise(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str
     cfg = _config(con, obra_id) or _config_padrao(con)
     horas_dia = max(Decimal(h) for h in cfg["jornada"])
     numero = {t["id"]: t["numero"] for t in pl["tarefas"]}
+    linha_obra = con.execute("SELECT modo FROM obra WHERE id=?", (obra_id,)).fetchone()
+    publica = bool(linha_obra) and linha_obra[0] == "licitacao"
 
     def estado(t: dict) -> str:
         return "critica" if t["critica"] else "quase" if t["folga_total"] <= _QUASE_CRITICA else "folga"
@@ -1508,8 +1510,8 @@ def analise(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str
     pct = Decimal(resumo["pct_criticas"])
     checagens.append(_checagem(
         "criticas", "Folga para absorver imprevistos", False, pct > 60,
-        f"{len(criticas)} de {len(tarefas)} tarefas são críticas ({_uma_casa(pct)}%)"
-        f" e somam {_uma_casa(Decimal(resumo['pct_custo_critico']))}% do custo.",
+        f"{len(criticas)} de {len(tarefas)} tarefas são críticas ({_num(pct, 1)}%)"
+        f" e somam {_num(Decimal(resumo['pct_custo_critico']), 1)}% do custo.",
         "Com quase tudo crítico, qualquer atraso atrasa a obra. Veja se alguma tarefa pode correr em paralelo "
         "(ligação início-início) ou se o prazo tem margem para uma folga no fim.",
         [t["numero"] for t in criticas] if pct > 60 else []))
@@ -1536,7 +1538,7 @@ def analise(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str
     desigual = media > 0 and pico > 2 * media
     checagens.append(_checagem(
         "equipe", "Equipe sem picos", False, desigual,
-        f"Pico de {_uma_casa(pico)} pessoas (equipe equivalente) para uma média de {_uma_casa(media)} no prazo."
+        f"Pico de {_num(pico, 1)} pessoas (equipe equivalente) para uma média de {_num(media, 1)} no prazo."
         if media else "Sem horas de mão de obra no cronograma.",
         "Use Nivelar equipe (aba Equipe): o programa atrasa as tarefas com folga para o pico caber no limite que "
         "você der, e mostra se o prazo muda."))
@@ -1546,7 +1548,7 @@ def analise(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str
     concentrado = len(meses) >= 3 and max(meses) > 40
     checagens.append(_checagem(
         "desembolso", "Desembolso distribuído", False, concentrado,
-        f"Maior mês com {_uma_casa(max(meses))}% do custo." if meses else "Sem valores no cronograma.",
+        f"Maior mês com {_num(max(meses), 1)}% do custo." if meses else "Sem valores no cronograma.",
         "Mês com mais de 40% do custo pede caixa e compras concentradas: confira o plano de suprimentos e a "
         "medição desse mês."))
     # 10. marcos
@@ -1554,8 +1556,10 @@ def analise(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str
     checagens.append(_checagem(
         "marcos", "Marcos de entrega e medição", False, not marcos,
         f"{len(marcos)} marco(s) no cronograma." if marcos else "O cronograma não tem marcos.",
-        "Cadastre marcos (ordem de serviço, fim da estrutura, entrega): em obra pública eles casam com os eventos de "
-        "medição; em obra privada, com as parcelas do cliente."))
+        ("Cadastre marcos (ordem de serviço, fim da estrutura, entrega) que casem com os eventos de medição do "
+         "contrato: são eles que liberam o pagamento e sustentam um pedido de aditivo de prazo.") if publica else
+        ("Cadastre marcos (início, fim da estrutura, entrega) que casem com as parcelas combinadas com o cliente: "
+         "assim cada cobrança tem uma etapa concluída por trás.")))
     # 11. chuva
     chuva = {int(m) for m in cfg["chuva_meses"]}
     externas = [t["numero"] for t in tarefas if t["externa"] and (
@@ -1575,6 +1579,7 @@ def analise(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str
         "Nenhuma linha de base salva." if not atual else
         (f"A última linha de base ({atual['nome']}) não bate com o cronograma de hoje." if desatualizada else
          f"Última linha de base: {atual['nome']}."),
-        "Salve a linha de base quando o cronograma for aprovado (pelo cliente ou na proposta): é contra ela que o "
-        "avanço da obra é medido."))
+        ("Salve a linha de base com o cronograma da proposta ou o aprovado na ordem de serviço: é contra ela que a "
+         "medição e qualquer aditivo de prazo são conferidos.") if publica else
+        ("Salve a linha de base quando o cliente aprovar o cronograma: é contra ela que o avanço da obra é medido.")))
     return {"obra_id": obra_id, "resumo": resumo, "cadeia": cadeia, "tarefas": tarefas, "checagens": checagens}

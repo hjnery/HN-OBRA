@@ -32,7 +32,7 @@ export default function CaminhoCritico({ obra, vista, versao, irPara }: {
   const r = a.resumo;
   const kpis = (
     <div className="cartoes-kpi">
-      <div className="kpi"><span>Prazo</span><b className="mono">{diaBR(r.inicio)} a {diaBR(r.termino)}</b><small>{r.dias_uteis} dias úteis · {r.dias_corridos} corridos</small></div>
+      <div className="kpi"><span>Prazo</span><b className="mono">{diaBR(r.inicio).slice(0, 5)} a {diaBR(r.termino)}</b><small>{r.dias_uteis} dias úteis · {r.dias_corridos} corridos</small></div>
       <div className="kpi"><span>Tarefas críticas</span><b className="mono">{r.criticas} de {r.tarefas}</b><small>{pct(r.pct_criticas)}% das tarefas · {pct(r.pct_custo_critico)}% do custo</small></div>
       <div className="kpi"><span>Quase críticas</span><b className="mono">{r.quase}</b><small>folga de até 5 dias úteis: vigie de perto</small></div>
       <div className="kpi"><span>Folga média</span><b className="mono">{pct(r.folga_media)} dias</b><small>das tarefas que não são críticas</small></div>
@@ -76,7 +76,7 @@ function Critico({ a, kpis, irPara }: { a: AnalisePlano; kpis: React.ReactNode; 
               <th className="num" title="Dias úteis que pode atrasar sem mexer em nenhuma sucessora">Folga livre</th></tr></thead>
             <tbody>
               {ordenadas.map((t) => (
-                <tr key={t.id}><td className="mono mudo">{t.numero}</td><td>{t.nome}</td>
+                <tr key={t.id}><td className="mono mudo">{t.numero}</td><td><span className="duas-linhas" title={t.nome}>{t.nome}</span></td>
                   <td><Estado tipo={COR_ESTADO[t.estado]}>{ROTULO_ESTADO[t.estado]}</Estado></td>
                   <td className="mono">{diaBR(t.inicio)}</td><td className="mono">{diaBR(t.termino)}</td>
                   <td className="mono">{diaBR(t.inicio_tarde)}</td><td className="mono">{diaBR(t.termino_tarde)}</td>
@@ -91,7 +91,7 @@ function Critico({ a, kpis, irPara }: { a: AnalisePlano; kpis: React.ReactNode; 
   );
 }
 
-const LARGURA = 176, ALTURA = 62, ESPACO_X = 46, ESPACO_Y = 16;
+const LARGURA = 204, ALTURA = 62, ESPACO_X = 46, ESPACO_Y = 16;
 
 /** Diagrama de precedência: coluna = maior número de predecessoras em cadeia; dentro da coluna, por data de início. */
 function Rede({ tarefas }: { tarefas: TarefaCritica[] }) {
@@ -142,7 +142,7 @@ function Rede({ tarefas }: { tarefas: TarefaCritica[] }) {
               : t.estado === "quase" ? <path d={`M${LARGURA - 10},5 L${LARGURA - 5},14 L${LARGURA - 15},14 z`} className="rede-forma" />
               : <circle cx={LARGURA - 10} cy={10} r={4} className="rede-forma" />}
             <text x={8} y={16} className="rede-num">{t.numero}</text>
-            <text x={8} y={33} className="rede-nome">{t.nome.length > 24 ? t.nome.slice(0, 23) + "…" : t.nome}</text>
+            <text x={8} y={33} className="rede-nome">{t.nome.length > 28 ? t.nome.slice(0, 27) + "…" : t.nome}</text>
             <text x={8} y={51} className="rede-datas">{diaBR(t.inicio).slice(0, 5)}–{diaBR(t.termino).slice(0, 5)} · {t.duracao}d · folga {t.folga_total}</text>
           </g>))}
       </svg>

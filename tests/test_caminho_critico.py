@@ -76,3 +76,13 @@ def test_sem_cronograma_responde_vazio(casa):
     cliente, obra, _ = casa
     a = analise(cliente, obra)
     assert a["tarefas"] == [] and a["cadeia"] == [] and a["checagens"] == []
+
+
+def test_orientacao_dos_marcos_muda_entre_obra_publica_e_privada(plano):
+    cliente, obra, _ = plano
+    privada = checagem(analise(cliente, obra), "marcos")["o_que_fazer"]
+    assert "parcelas" in privada and "medição" not in privada
+    ok(cliente.patch(f"/api/obras/{obra['id']}", json={"modo": "licitacao"}))
+    a = analise(cliente, obra)
+    assert "medição" in checagem(a, "marcos")["o_que_fazer"]
+    assert "aditivo" in checagem(a, "linha_base")["o_que_fazer"]
