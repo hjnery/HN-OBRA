@@ -717,9 +717,38 @@ def _no(con: sqlite3.Connection, no_id: str) -> dict:
                           WHERE e.id=? AND e.excluido_em IS NULL""", no_id)
 
 
+_CAMPOS_QUANTIDADE = ("quantidade", "quantidades_local", "memoria")
+
+
+def _par_na_venda(con: sqlite3.Connection, no: dict) -> bool:
+    """O item do meta nasceu de um item da venda que ainda existe: a quantidade dele vem da venda."""
+    return bool(no["venda_id"]) and con.execute(
+        "SELECT 1 FROM item_eap WHERE id=? AND excluido_em IS NULL", (no["venda_id"],)).fetchone() is not None
+
+
+def _espelhar_no_meta(con: sqlite3.Connection, venda_no_id: str) -> None:
+    """Leva quantidade, memória e locais do item da venda ao item do meta que nasceu dele."""
+    origem = _no(con, venda_no_id)
+    locais = con.execute("SELECT local_id, quantidade FROM quantidade_local WHERE item_orcamento_id=? AND excluido_em IS NULL",
+                         (origem["item_id"],)).fetchall()
+    for par in _linhas(con, """SELECT e.id, e.orcamento_id, e.descricao, i.id AS item_id, i.quantidade, i.memoria
+                               FROM item_eap e JOIN item_orcamento i ON i.item_eap_id=e.id AND i.excluido_em IS NULL
+                               WHERE e.venda_id=? AND e.excluido_em IS NULL""", venda_no_id):
+        for campo in ("quantidade", "memoria"):
+            if (par[campo] or "") != (origem[campo] or ""):
+                _atualizar(con, "item_orcamento", par["item_id"], **{campo: origem[campo]})
+                _historico(con, par["orcamento_id"], "item", par["id"], par["descricao"], campo, par[campo], origem[campo],
+                           "aba Quantidades")
+        _excluir(con, "quantidade_local", "item_orcamento_id=?", par["item_id"])
+        for local_id, quantidade in locais:
+            _inserir(con, "quantidade_local", item_orcamento_id=par["item_id"], local_id=local_id, quantidade=quantidade)
+
+
 def atualizar_no(con: sqlite3.Connection, no_id: str, dados: dict) -> dict:
     no = _no(con, no_id)
     orc_id = no["orcamento_id"]
+    if no["tipo"] == "item" and any(c in dados for c in _CAMPOS_QUANTIDADE) and _par_na_venda(con, no):
+        raise Invalido("a quantidade deste item vem do orçamento de venda: altere na aba Quantidades")
 
     def mudar(tabela: str, id: str, campo: str, novo, entidade: str) -> None:
         if (no[campo] or "") != (novo or ""):
@@ -757,7 +786,56 @@ def atualizar_no(con: sqlite3.Connection, no_id: str, dados: dict) -> dict:
                 mudar("item_orcamento", no["item_id"], "memoria", str(dados["memoria"] or ""), "item")
             if "bdi_tipo" in dados:
                 mudar("item_orcamento", no["item_id"], "bdi_tipo", _escolha(dados["bdi_tipo"], BDI_TIPOS, "BDI do item"), "item")
+            if any(c in dados for c in _CAMPOS_QUANTIDADE):
+                _espelhar_no_meta(con, no_id)
     return montar(con, orc_id)
+
+
+def quantidades(con: sqlite3.Connection, obra_id: str) -> dict:
+    """Aba Quantidades: os itens da venda com quantidade e memória, o que o meta tem de cada um e os itens só do meta."""
+    obra = obter_obra(con, obra_id)
+    ids = {o["tipo"]: o["id"] for o in obra["orcamentos"]}
+    venda = montar(con, ids["venda"])
+    meta = montar(con, ids["meta"]) if "meta" in ids else None
+    pares = {l["venda_id"]: l for l in (meta["linhas"] if meta else []) if l["tipo"] == "item" and l["venda_id"]}
+    vivos = {l["id"] for l in venda["linhas"]}
+    hn = dict(con.execute("SELECT id, codigo FROM composicao_hn").fetchall())
+
+    def codigo(l: dict) -> str:
+        o = l["origem"]
+        return hn.get(o.get("composicao_hn_id"), "") if o["tipo"] == "HN" else codigos.texto(o["base"], o["codigo"])
+
+    def basica(l: dict) -> dict:
+        saida = {k: l[k] for k in ("id", "pai", "tipo", "numero", "nivel", "descricao")}
+        if l["tipo"] == "item":
+            saida |= {k: l[k] for k in ("unidade", "quantidade", "memoria", "quantidades_local")} | {"codigo": codigo(l)}
+        return saida
+
+    linhas, divergentes = [], 0
+    for l in venda["linhas"]:
+        x = basica(l)
+        if l["tipo"] == "item":
+            par = pares.get(l["id"])
+            x["meta"] = None if par is None else {
+                "no_id": par["id"], "quantidade": par["quantidade"],
+                "igual": Decimal(par["quantidade"]) == Decimal(l["quantidade"])}
+            divergentes += bool(par and not x["meta"]["igual"])
+        linhas.append(x)
+    so_meta = [basica(l) for l in (meta["linhas"] if meta else [])
+               if l["tipo"] == "item" and l["venda_id"] not in vivos]
+    return {"obra_id": obra_id, "venda_id": venda["id"], "meta_id": meta["id"] if meta else None, "tem_meta": bool(meta),
+            "linhas": linhas, "so_meta": so_meta, "divergentes": divergentes,
+            "sem_par": sum(1 for l in linhas if l["tipo"] == "item" and meta and l["meta"] is None)}
+
+
+def igualar_quantidades(con: sqlite3.Connection, obra_id: str) -> dict:
+    """Leva ao meta a quantidade (e memória e locais) de cada item da venda; para orçamentos de antes da aba."""
+    q = quantidades(con, obra_id)
+    with con:
+        for l in q["linhas"]:
+            if l["tipo"] == "item" and l["meta"]:
+                _espelhar_no_meta(con, l["id"])
+    return quantidades(con, obra_id)
 
 
 def mover_no(con: sqlite3.Connection, no_id: str, pai_id: str | None, posicao: int | None) -> dict:

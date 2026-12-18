@@ -146,6 +146,16 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         with bancos() as (con, con_bases):
             return obras.colar(con, con_bases, orc_id, dados.get("texto", ""), dados.get("pai_id"), bool(dados.get("aplicar")))
 
+    @r.get("/obras/{obra_id}/quantidades")
+    def quantidades(obra_id: str):
+        with bancos() as (con, _):
+            return obras.quantidades(con, obra_id)
+
+    @r.post("/obras/{obra_id}/quantidades/igualar")
+    def igualar_quantidades(obra_id: str):
+        with bancos() as (con, _):
+            return obras.igualar_quantidades(con, obra_id)
+
     @r.patch("/nos/{no_id}")
     def atualizar_no(no_id: str, dados: dict):
         with bancos() as (con, con_bases):

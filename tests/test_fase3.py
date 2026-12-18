@@ -66,12 +66,10 @@ def test_margem_venda_meta(casa):
     assert [(e["venda"], e["meta"]) for e in etapas] == [("3654.22", "2989.62"), ("20905.16", "17103.44"), ("1756.61", "1437.15")]
     assert all(l["situacao"] == "ok" for l in m["linhas"])
 
-    # o meta muda (quantidade menor de chapisco) e a venda não
+    # a quantidade é uma só (aba Quantidades): o meta não muda a quantidade de um item que veio da venda
     chapisco = linha(ok(cliente.get(f"/api/orcamentos/{meta}")), 87878)
-    ok(cliente.patch(f"/api/nos/{chapisco['id']}", json={"quantidade": "200"}))  # 285,20 → 200 × 5,80 = 1.160,00 (antes 1.654,16)
-    m = ok(cliente.get(f"/api/obras/{obra['id']}/margem"))
-    assert (m["venda"], m["meta"], m["margem"]) == ("26315.99", "21036.05", "5279.94")
-    assert ok(cliente.get(f"/api/orcamentos/{venda}"))["totais"]["preco_total"] == "26315.99"
+    assert cliente.patch(f"/api/nos/{chapisco['id']}", json={"quantidade": "200"}).status_code == 422
+    assert ok(cliente.get(f"/api/obras/{obra['id']}/margem"))["meta"] == "21530.21"
 
     # item novo só no meta e item excluído do meta aparecem marcados
     etapa = next(l for l in ok(cliente.get(f"/api/orcamentos/{meta}"))["linhas"] if l["tipo"] == "grupo")

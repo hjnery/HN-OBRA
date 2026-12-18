@@ -536,3 +536,14 @@ kbd { font: 600 11px var(--mono); padding: 1px 5px; border: 1px solid var(--linh
 .dicas { width: clamp(240px, 20vw, 300px); }
 .form-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 4px; } .form-grade > label { min-width: 0; }
 .rolagem-x { overflow-x: auto; max-width: 100%; }
+
+/* aba Quantidades */
+.planilha td.vai-qtd { cursor: pointer; } .planilha td.vai-qtd:hover { text-decoration: underline dotted; color: var(--acento); }
+.quantidades .planilha { min-width: 900px; } .quantidades .planilha .c-memoria { width: 32%; } .quantidades .planilha .c-meta { width: 110px; }
+.quantidades td.c-memoria { cursor: text; }
+.quantidades tr.item-locais td { background: #fbfaf3; height: auto; padding: 8px 12px; }
+.locais-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; } .locais-linha label { display: flex; align-items: center; gap: 6px; }
+.busca-curta { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--linha-2); border-radius: 6px; padding: 2px 8px; background: #fff; }
+.busca-curta input { border: 0; outline: 0; font: inherit; width: 28ch; padding: 3px 0; }
+.caixa-qtd { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--linha); border-radius: 6px; background: #fbfaf3; justify-items: start; }
+.quantidades .faixa .btn { flex: none; white-space: nowrap; }
