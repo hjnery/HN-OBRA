@@ -10,9 +10,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from hnobra import config
-from hnobra.dados import bases
+from hnobra.api import obras as rotas_obras
+from hnobra.api import planejamento as rotas_planejamento
+from hnobra.api import sistema as rotas_sistema
+from hnobra.api import suprimentos as rotas_suprimentos
+from hnobra.dados import bases, configuracao, obras
 from hnobra.dados.banco import BANCOS, abrir
-from hnobra.importadores import download
+from hnobra.importadores import download, sicro
 from hnobra.importadores.sinapi import UFS, LayoutDesconhecido, ler_pacote
 
 _SEM_INTERFACE = """<!doctype html><meta charset="utf-8"><title>HN OBRA</title>
@@ -26,6 +30,20 @@ class PedidoUF(BaseModel):
 
 class PedidoBaixar(BaseModel):
     mes: str
+    base: str = "SINAPI"
+    uf: str = "PI"
+
+
+def _eh_sicro(caminho: Path) -> bool:
+    """O SICRO vem em .7z (ou num .zip/pasta com os relatórios "UF MM-AAAA Relatório ...")."""
+    import zipfile
+
+    if caminho.suffix.lower() == ".7z":
+        return True
+    if zipfile.is_zipfile(caminho):
+        with zipfile.ZipFile(caminho) as z:
+            return any(sicro._chave(n) for n in z.namelist())
+    return False
 
 
 def criar_app(pasta_dados: Path | None = None, pasta_interface: Path | None = None) -> FastAPI:
@@ -45,21 +63,23 @@ def criar_app(pasta_dados: Path | None = None, pasta_interface: Path | None = No
         return con
 
     def _importar(caminho: Path, ufs: tuple[str, ...]):
+        rotas_sistema.copia_de_seguranca(pasta_dados, "antes-de-importar-base")
+        eh_sicro = _eh_sicro(caminho)
         try:
-            pacote = ler_pacote(caminho, ufs)
+            pacote = sicro.ler_pacote(caminho) if eh_sicro else ler_pacote(caminho, ufs)
         except LayoutDesconhecido as erro:
             raise HTTPException(422, f"Layout do arquivo não reconhecido: {erro}") from erro
         con = banco_bases()
         try:
-            r = bases.gravar_sinapi(con, pacote, caminho)
+            r = bases.gravar_sicro(con, pacote, caminho) if eh_sicro else bases.gravar_sinapi(con, pacote, caminho)
         except bases.ImportacaoRecusada as erro:
             raise HTTPException(409, str(erro)) from erro
         finally:
             con.close()
         return {
             "base": r.base, "mes": r.mes, "ufs": r.ufs,
-            "conferencias": [{"uf": c.uf, "regime": c.regime, "conferidas": c.conferidas,
-                              "sem_dados": c.sem_dados, "divergentes": len(c.divergentes)} for c in r.conferencias],
+            "conferencias": [{"uf": c.uf, "regime": c.regime, "conferidas": c.conferidas, "sem_dados": c.sem_dados,
+                              "divergentes": len(c.divergentes), "calculado": c.calculado} for c in r.conferencias],
         }
 
     @app.get("/api/dicas")
@@ -107,46 +127,82 @@ def criar_app(pasta_dados: Path | None = None, pasta_interface: Path | None = No
 
     @app.get("/api/bases/verificar")
     def verificar():
+        """Meses novos do SINAPI e trimestres novos do SICRO (das UF já importadas; sem nenhuma, o Piauí)."""
         con = banco_bases()
         try:
             refs = bases.listar_referencias(con)
         finally:
             con.close()
-        ultimo = refs[0]["mes"] if refs else None
-        return [v.__dict__ for v in download.verificar_novos_meses(ultimo)]
+        ultimo = max((r["mes"] for r in refs if r["base"] == "SINAPI"), default=None)
+        saida = download.verificar_novos_meses(ultimo)
+        ufs_sicro = sorted({r["uf"] for r in refs if r["base"] == "SICRO"}) or ["PI"]
+        for uf in ufs_sicro:
+            saida += download.verificar_sicro(uf, max((r["mes"] for r in refs if r["base"] == "SICRO" and r["uf"] == uf),
+                                                      default=None))
+        novas = [v.__dict__ for v in saida]
+        con_obras = abrir(pasta_dados, "obras")
+        try:
+            obras.criar_esquema(con_obras)
+            configuracao.gravar(con_obras, "bases_novas", [n for n in novas if n["situacao"] == "disponivel"])
+        finally:
+            con_obras.close()
+        return novas
 
     @app.post("/api/bases/baixar")
     def baixar(pedido: PedidoBaixar):
         """Só baixa e importa quando o usuário pede (botão na tela). UF acompanhadas: as do último mês."""
         con = banco_bases()
         try:
-            refs = bases.listar_referencias(con)
+            refs = [r for r in bases.listar_referencias(con) if r["base"] == "SINAPI"]
         finally:
             con.close()
-        ufs = tuple(sorted({r["uf"] for r in refs if r["mes"] == refs[0]["mes"]})) if refs else ("PI",)
-        url = download.url_do_mes(pedido.mes)
+        if pedido.base.upper() == "SICRO":
+            if pedido.uf.upper() not in UFS:
+                raise HTTPException(400, "UF inválida")
+            url, ufs, site = download.url_sicro(pedido.uf, pedido.mes), (pedido.uf.upper(),), "do DNIT"
+        else:
+            ufs = tuple(sorted({r["uf"] for r in refs if r["mes"] == refs[0]["mes"]})) if refs else ("PI",)
+            url, site = download.url_do_mes(pedido.mes), "da Caixa"
         destino = pasta_pacotes / Path(url).name
         try:
             download.baixar(url, destino)
         except OSError as erro:
-            raise HTTPException(502, f"não foi possível baixar ({erro}); baixe o ZIP no site da Caixa e importe") from erro
+            raise HTTPException(502, f"não foi possível baixar ({erro}); baixe o arquivo no site {site} e importe") from erro
         return _importar(destino, ufs)
 
     @app.get("/api/bases/busca")
-    def busca(q: str, tipo: str = "composicao", uf: str = "PI", regime: str = "SD", mes: str | None = None):
+    def busca(q: str, tipo: str = "composicao", uf: str = "PI", regime: str = "SD", mes: str | None = None,
+              base: str = "SINAPI"):
         con = banco_bases()
         try:
-            return bases.buscar(con, q, tipo, uf.upper(), regime.upper(), mes)
+            return bases.buscar(con, q, tipo, uf.upper(), regime.upper(), mes, base=base.upper())
         finally:
             con.close()
 
     @app.get("/api/bases/composicao/{codigo}")
-    def composicao(codigo: int, uf: str, regime: str, mes: str):
+    def composicao(codigo: int, uf: str, regime: str, mes: str, base: str = "SINAPI"):
         con = banco_bases()
         try:
-            return bases.itens_composicao(con, codigo, uf.upper(), regime.upper(), mes)
+            return bases.itens_composicao(con, codigo, uf.upper(), regime.upper(), mes, base=base.upper())
         finally:
             con.close()
+
+    @app.get("/api/bases/sicro/{codigo}")
+    def composicao_sicro(codigo: int, uf: str, regime: str, mes: str):
+        """Composição do SICRO como o DNIT publica: seções A a E, parcelas, transporte e materiais sem preço."""
+        con = banco_bases()
+        try:
+            aberta = bases.sicro_aberta(con, codigo, uf.upper(), regime.upper(), mes)
+        finally:
+            con.close()
+        if aberta is None:
+            raise HTTPException(404, "composição não encontrada nesta referência do SICRO")
+        return aberta
+
+    rotas_obras.registrar(app, pasta_dados)
+    rotas_planejamento.registrar(app, pasta_dados)
+    rotas_suprimentos.registrar(app, pasta_dados)
+    rotas_sistema.registrar(app, pasta_dados)
 
     if (pasta_interface / "index.html").exists():
         app.mount("/", StaticFiles(directory=pasta_interface, html=True), name="interface")

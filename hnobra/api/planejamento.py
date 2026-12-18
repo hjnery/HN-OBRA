@@ -1,0 +1,125 @@
+"""Rotas do planejamento. Toda edição devolve o cronograma já recalculado."""
+
+from contextlib import contextmanager
+from pathlib import Path
+
+from fastapi import APIRouter, FastAPI
+from fastapi.responses import Response
+
+from hnobra.dados import bases, obras, planejamento
+from hnobra.dados.banco import abrir
+from hnobra.relatorios import excel, pdf
+
+_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def registrar(app: FastAPI, pasta_dados: Path) -> None:
+    @contextmanager
+    def bancos():
+        con, con_bases = abrir(pasta_dados, "obras"), abrir(pasta_dados, "bases")
+        try:
+            obras.criar_esquema(con)
+            bases.criar_esquema(con_bases)
+            yield con, con_bases
+        finally:
+            con.close()
+            con_bases.close()
+
+    r = APIRouter(prefix="/api")
+
+    @r.get("/obras/{obra_id}/planejamento")
+    def plano(obra_id: str, base: str | None = None):
+        with bancos() as (con, _):
+            return planejamento.plano(con, obra_id, base)
+
+    @r.post("/obras/{obra_id}/planejamento/gerar")
+    def gerar(obra_id: str, dados: dict):
+        with bancos() as (con, con_bases):
+            return planejamento.gerar(con, con_bases, obra_id, dados)
+
+    @r.put("/obras/{obra_id}/planejamento/estado")
+    def restaurar(obra_id: str, estado: dict):
+        with bancos() as (con, _):
+            return planejamento.restaurar(con, obra_id, estado)
+
+    @r.put("/obras/{obra_id}/planejamento/calendario")
+    def calendario(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return planejamento.salvar_calendario(con, obra_id, dados)
+
+    @r.post("/obras/{obra_id}/planejamento/feriados")
+    def criar_feriado(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return planejamento.criar_feriado(con, obra_id, dados)
+
+    @r.delete("/feriados/{feriado_id}")
+    def excluir_feriado(feriado_id: str):
+        with bancos() as (con, _):
+            return planejamento.excluir_feriado(con, feriado_id)
+
+    @r.post("/obras/{obra_id}/planejamento/tarefas")
+    def criar_tarefa(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return planejamento.criar_tarefa(con, obra_id, dados)
+
+    @r.patch("/tarefas/{tarefa_id}")
+    def atualizar_tarefa(tarefa_id: str, dados: dict):
+        with bancos() as (con, _):
+            return planejamento.atualizar_tarefa(con, tarefa_id, dados)
+
+    @r.delete("/tarefas/{tarefa_id}")
+    def excluir_tarefa(tarefa_id: str):
+        with bancos() as (con, _):
+            return planejamento.excluir_tarefa(con, tarefa_id)
+
+    @r.post("/obras/{obra_id}/planejamento/dependencias")
+    def criar_dependencia(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return planejamento.criar_dependencia(con, obra_id, dados)
+
+    @r.patch("/dependencias/{dep_id}")
+    def atualizar_dependencia(dep_id: str, dados: dict):
+        with bancos() as (con, _):
+            return planejamento.atualizar_dependencia(con, dep_id, dados)
+
+    @r.delete("/dependencias/{dep_id}")
+    def excluir_dependencia(dep_id: str):
+        with bancos() as (con, _):
+            return planejamento.excluir_dependencia(con, dep_id)
+
+    @r.post("/obras/{obra_id}/planejamento/linhas-base")
+    def salvar_base(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return planejamento.salvar_base(con, obra_id, dados)
+
+    @r.delete("/linhas-base/{base_id}")
+    def excluir_base(base_id: str):
+        with bancos() as (con, _):
+            return planejamento.excluir_base(con, base_id)
+
+    @r.get("/obras/{obra_id}/fisico-financeiro")
+    def fisico_financeiro(obra_id: str, periodo: str = "mensal"):
+        with bancos() as (con, _):
+            return planejamento.fisico_financeiro(con, obra_id, periodo)
+
+    def _relatorio(con, obra_id: str, periodo: str):
+        obra = obras.obter_obra(con, obra_id)
+        venda = next(o["id"] for o in obra["orcamentos"] if o["tipo"] == "venda")
+        return (obras.montar(con, venda), obra, planejamento.plano(con, obra_id),
+                planejamento.fisico_financeiro(con, obra_id, periodo))
+
+    @r.get("/obras/{obra_id}/excel/cronograma")
+    def excel_cronograma(obra_id: str, periodo: str = "mensal"):
+        with bancos() as (con, _):
+            conteudo = excel.cronograma(*_relatorio(con, obra_id, periodo))
+        return Response(conteudo, media_type=_XLSX,
+                        headers={"Content-Disposition": 'attachment; filename="HN-OBRA_cronograma.xlsx"'})
+
+    @r.get("/obras/{obra_id}/pdf/cronograma")
+    def pdf_cronograma(obra_id: str, periodo: str = "mensal"):
+        with bancos() as (con, _):
+            conteudo = pdf.cronograma(*_relatorio(con, obra_id, periodo))
+        return Response(conteudo, media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="HN-OBRA_cronograma.pdf"'})
+
+    app.include_router(r)

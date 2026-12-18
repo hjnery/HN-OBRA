@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { pedidoDaBusca } from "./BuscaGeral";
 import { Search, Upload, RefreshCw, X, Download, Plus, Layers, Package } from "lucide-react";
-import { api, brl, mesBR, REGIMES, UFS, type Achado, type ItemAnalitico, type Referencia, type Verificacao } from "./api";
+import { api, brl, cod, mesBR, REGIMES, UFS, type Achado, type ItemAnalitico, type Referencia, type ResultadoImportacao, type SicroAberta, type Verificacao } from "./api";
+import ComposicaoSicro from "./ComposicaoSicro";
 
 export default function Bases() {
   const [refs, setRefs] = useState<Referencia[]>([]);
@@ -8,10 +10,13 @@ export default function Bases() {
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [verif, setVerif] = useState<Verificacao[] | null>(null);
 
-  const [q, setQ] = useState("");
-  const [tipo, setTipo] = useState<"composicao" | "insumo">("composicao");
-  const [uf, setUf] = useState("PI");
-  const [regime, setRegime] = useState("SD");
+  const [pedido] = useState(pedidoDaBusca);  // a busca geral (Ctrl+K) pode abrir esta tela já com a consulta
+  const [q, setQ] = useState(pedido.q ?? "");
+  const [tipo, setTipo] = useState<"composicao" | "insumo">(pedido.tipo === "insumo" ? "insumo" : "composicao");
+  const [base, setBase] = useState(pedido.base ?? "SINAPI");
+  const [sicro, setSicro] = useState<SicroAberta | null>(null);
+  const [uf, setUf] = useState(pedido.uf ?? "PI");
+  const [regime, setRegime] = useState(pedido.regime ?? "SD");
   const [achados, setAchados] = useState<Achado[]>([]);
   const [aberta, setAberta] = useState<Achado | null>(null);
   const [itens, setItens] = useState<ItemAnalitico[]>([]);
@@ -20,31 +25,48 @@ export default function Bases() {
   const carregar = () => api.referencias().then(setRefs).catch((e) => setAviso({ tipo: "erro", texto: e.message }));
   useEffect(() => { carregar(); }, []);
 
+  // um bloco por base e mês: [chave, base, mês, UFs]
   const meses = useMemo(() => {
-    const m = new Map<string, Set<string>>();
-    refs.forEach((r) => m.set(r.mes, (m.get(r.mes) ?? new Set()).add(r.uf)));
-    return [...m.entries()];
+    const m = new Map<string, { base: string; mes: string; ufs: Set<string> }>();
+    refs.forEach((r) => { const k = `${r.base} ${r.mes}`; m.set(k, m.get(k) ?? { base: r.base, mes: r.mes, ufs: new Set() }); m.get(k)!.ufs.add(r.uf); });
+    return [...m.values()];
   }, [refs]);
-  const ufsDisponiveis = useMemo(() => [...new Set(refs.map((r) => r.uf))].sort(), [refs]);
-  const ultimoMes = meses[0]?.[0];
+  const basesImportadas = useMemo(() => [...new Set(refs.map((r) => r.base))].sort().reverse(), [refs]);
+  const baseAtiva = basesImportadas.includes(base) ? base : basesImportadas[0] ?? "SINAPI";
+  const ufsDisponiveis = useMemo(() => [...new Set(refs.filter((r) => r.base === baseAtiva).map((r) => r.uf))].sort(), [refs, baseAtiva]);
+  const ufAtiva = ufsDisponiveis.includes(uf) ? uf : ufsDisponiveis[0] ?? "PI";
+  const regimesDaBase = useMemo(() => [...new Set(refs.filter((r) => r.base === baseAtiva).map((r) => r.regime))], [refs, baseAtiva]);
+  const regimeAtivo = regimesDaBase.includes(regime) ? regime : "SD";
+  const ultimoMes = meses.find((m) => m.base === baseAtiva)?.mes;
 
   useEffect(() => {
     if (q.trim().length < 2 || !refs.length) { setAchados([]); return; }
-    const t = setTimeout(() => api.busca(q, tipo, uf, regime).then(setAchados).catch(() => setAchados([])), 200);
+    const t = setTimeout(() => api.busca(q, tipo, ufAtiva, regimeAtivo, undefined, baseAtiva).then(setAchados).catch(() => setAchados([])), 200);
     return () => clearTimeout(t);
-  }, [q, tipo, uf, regime, refs.length]);
+  }, [q, tipo, ufAtiva, regimeAtivo, baseAtiva, refs.length]);
 
   useEffect(() => {
+    setItens([]); setSicro(null);
     if (!aberta) return;
-    api.composicao(aberta.codigo, aberta.uf, aberta.regime, aberta.mes).then(setItens);
+    if (aberta.base === "SICRO") api.sicro(aberta.codigo, aberta.uf, aberta.regime, aberta.mes).then(setSicro);
+    else api.composicao(aberta.codigo, aberta.uf, aberta.regime, aberta.mes).then(setItens);
+  }, [aberta]);
+  useEffect(() => {
+    if (!aberta) return;
+    const ouvir = (e: KeyboardEvent) => { if (e.key === "Escape") setAberta(null); };
+    window.addEventListener("keydown", ouvir);
+    return () => window.removeEventListener("keydown", ouvir);
   }, [aberta]);
 
-  async function executar(rotulo: string, acao: () => Promise<{ mes: string; ufs: string[]; conferencias: { conferidas: number }[] }>) {
+  async function executar(rotulo: string, acao: () => Promise<ResultadoImportacao>) {
     setOcupado(rotulo); setAviso(null);
     try {
       const r = await acao();
       const n = r.conferencias[0]?.conferidas ?? 0;
-      setAviso({ tipo: "ok", texto: `SINAPI ${mesBR(r.mes)} · ${r.ufs.join(", ")} importado. ${n.toLocaleString("pt-BR")} composições recalculadas por regime, todas iguais ao valor publicado.` });
+      setAviso({ tipo: "ok", texto: r.base === "SICRO"
+        ? `SICRO ${mesBR(r.mes)} · ${r.ufs.join(", ")} importado. ${n.toLocaleString("pt-BR")} composições recalculadas pela regra do DNIT, todas iguais ao valor publicado. Com desoneração: custos calculados pelo programa (o DNIT só publica as composições sem desoneração).`
+        : `SINAPI ${mesBR(r.mes)} · ${r.ufs.join(", ")} importado. ${n.toLocaleString("pt-BR")} composições recalculadas por regime, todas iguais ao valor publicado.` });
+      setBase(r.base);
       await carregar();
     } catch (e) {
       setAviso({ tipo: "erro", texto: (e as Error).message });
@@ -62,16 +84,17 @@ export default function Bases() {
       <header className="pagina-topo">
         <div>
           <h1>Bases de preços</h1>
-          <p className="sub">SINAPI importado, conferido e pronto para orçar. Piauí por padrão; outros estados quando precisar.</p>
+          <p className="sub">SINAPI (edificações) e SICRO (infraestrutura e pavimentação), importados e conferidos composição por composição.</p>
         </div>
         <div className="acoes">
           <button className="btn" onClick={verificar} disabled={!!ocupado}>
-            <RefreshCw size={16} className={ocupado === "verificar" ? "gira" : ""} /> Verificar novo mês
+            <RefreshCw size={16} className={ocupado === "verificar" ? "gira" : ""} /> Verificar publicações
           </button>
-          <button className="btn primario" onClick={() => arquivo.current?.click()} disabled={!!ocupado}>
-            <Upload size={16} /> Importar ZIP
+          <button className="btn primario" onClick={() => arquivo.current?.click()} disabled={!!ocupado}
+            title="Pacote do SINAPI (.zip da Caixa) ou do SICRO (.7z do DNIT, um por estado): o programa reconhece qual é">
+            <Upload size={16} /> Importar pacote
           </button>
-          <input ref={arquivo} type="file" accept=".zip" hidden onChange={(e) => {
+          <input ref={arquivo} type="file" accept=".zip,.7z" hidden onChange={(e) => {
             const f = e.target.files?.[0]; e.target.value = "";
             if (f) executar("importar", () => api.importar(f, "PI"));
           }} />
@@ -85,16 +108,17 @@ export default function Bases() {
 
       {verif && (
         <section className="cartao">
-          <div className="cartao-titulo"><Download size={16} /> Meses depois do último importado</div>
+          <div className="cartao-titulo"><Download size={16} /> Publicações depois da última importada</div>
           {verif.length === 0 ? <p className="mudo">Tudo em dia.</p> : (
             <ul className="lista-verif">
               {verif.map((v) => (
-                <li key={v.mes}>
-                  <span className="mono">{mesBR(v.mes)}</span>
+                <li key={`${v.base}${v.uf}${v.mes}`}>
+                  <span className="mono">{v.base}{v.uf && ` ${v.uf}`} {mesBR(v.mes)}</span>
                   {v.situacao === "disponivel" && <><span className="estado ok">publicado</span>
-                    <button className="btn pequeno primario" disabled={!!ocupado} onClick={() => executar("baixar", () => api.baixar(v.mes))}>Baixar e importar</button></>}
+                    <button className="btn pequeno primario" disabled={!!ocupado} onClick={() => executar("baixar", () => api.baixar(v.mes, v.base, v.uf))}>Baixar e importar</button></>}
                   {v.situacao === "nao_publicado" && <span className="estado neutro">ainda não publicado</span>}
-                  {v.situacao === "erro" && <><span className="estado atencao">sem acesso ao site</span><span className="mudo pequeno">Baixe o ZIP em caixa.gov.br/sinapi e use “Importar ZIP”.</span></>}
+                  {v.situacao === "erro" && <><span className="estado atencao">sem acesso ao site</span><span className="mudo pequeno">
+                    {v.base === "SICRO" ? "Baixe o .7z do estado em gov.br/dnit (Custos e pagamentos › SICRO) e use “Importar pacote”." : "Baixe o ZIP em caixa.gov.br/sinapi e use “Importar pacote”."}</span></>}
                 </li>
               ))}
             </ul>
@@ -108,17 +132,20 @@ export default function Bases() {
           {meses.length === 0 ? (
             <div className="vazio-grande">
               <Package size={28} />
-              <p>Nenhuma base ainda. Clique em <b>Importar ZIP</b> e escolha o pacote do SINAPI baixado do site da Caixa.</p>
+              <p>Nenhuma base ainda. Clique em <b>Importar pacote</b> e escolha o arquivo do SINAPI (site da Caixa) ou do SICRO (site do DNIT).</p>
             </div>
-          ) : meses.map(([mes, ufs]) => (
-            <div className="ref-mes" key={mes}>
-              <div className="ref-mes-cab"><span className="mono forte">SINAPI {mesBR(mes)}</span></div>
+          ) : meses.map(({ base: b, mes, ufs }) => (
+            <div className="ref-mes" key={`${b}${mes}`}>
+              <div className="ref-mes-cab"><span className="mono forte">{b} {mesBR(mes)}</span>
+                <span className="mudo pequeno">{b === "SICRO" ? "DNIT · infraestrutura e pavimentação" : "Caixa · edificações"}</span></div>
               <div className="chips">
                 {[...ufs].sort().map((u) => <span className="chip" key={u}>{u}</span>)}
-                <OutraUF disabled={!!ocupado} jaTem={ufs} onEscolher={(u) => executar("uf", () => api.importarUF(mes, u))} />
+                {b === "SINAPI" && <OutraUF disabled={!!ocupado} jaTem={ufs} onEscolher={(u) => executar("uf", () => api.importarUF(mes, u))} />}
               </div>
-              <p className="mudo pequeno">Desonerado, não desonerado e sem encargos. Composições recalculadas e iguais ao publicado:{" "}
-                {[...ufs].sort().map((u) => `${u} ${refs.find((r) => r.mes === mes && r.uf === u)?.conferidas.toLocaleString("pt-BR")}`).join(" · ")}</p>
+              <p className="mudo pequeno">{b === "SICRO"
+                ? "Sem desoneração: composições recalculadas e iguais ao publicado. Com desoneração: custos calculados pelo programa com os preços desonerados (o DNIT não publica essas composições). Outro estado: importe o pacote dele. "
+                : "Desonerado, não desonerado e sem encargos. Composições recalculadas e iguais ao publicado: "}
+                {[...ufs].sort().map((u) => `${u} ${refs.find((r) => r.base === b && r.mes === mes && r.uf === u && !r.calculado)?.conferidas.toLocaleString("pt-BR")}`).join(" · ")}</p>
             </div>
           ))}
         </section>
@@ -126,21 +153,26 @@ export default function Bases() {
         <section className="cartao busca">
           <div className="barra-busca">
             <Search size={18} />
-            <input autoFocus placeholder={ultimoMes ? "Buscar por código ou palavras (ex.: alvenaria 9x19x19)" : "Importe uma base para buscar"}
+            <input autoFocus placeholder={!ultimoMes ? "Importe uma base para buscar" : baseAtiva === "SICRO" ? "Buscar por código ou palavras (ex.: concreto asfáltico faixa c)" : "Buscar por código ou palavras (ex.: alvenaria 9x19x19)"}
               value={q} onChange={(e) => setQ(e.target.value)} disabled={!ultimoMes} />
           </div>
           <div className="filtros">
+            {basesImportadas.length > 1 && (
+              <div className="segmentado" title="Base em que a busca é feita">
+                {basesImportadas.map((b) => <button key={b} className={baseAtiva === b ? "ativo" : ""} onClick={() => { setBase(b); setAberta(null); }}>{b}</button>)}
+              </div>
+            )}
             <div className="segmentado">
               <button className={tipo === "composicao" ? "ativo" : ""} onClick={() => setTipo("composicao")}>Composições</button>
               <button className={tipo === "insumo" ? "ativo" : ""} onClick={() => setTipo("insumo")}>Insumos</button>
             </div>
-            <select value={uf} onChange={(e) => setUf(e.target.value)}>
+            <select value={ufAtiva} onChange={(e) => setUf(e.target.value)}>
               {(ufsDisponiveis.length ? ufsDisponiveis : ["PI"]).map((u) => <option key={u}>{u}</option>)}
             </select>
-            <select value={regime} onChange={(e) => setRegime(e.target.value)}>
-              {Object.entries(REGIMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            <select value={regimeAtivo} onChange={(e) => setRegime(e.target.value)}>
+              {Object.entries(REGIMES).filter(([k]) => !regimesDaBase.length || regimesDaBase.includes(k)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
-            {ultimoMes && <span className="mudo pequeno">ref. {mesBR(ultimoMes)}</span>}
+            {ultimoMes && <span className="mudo pequeno">{baseAtiva} · ref. {mesBR(ultimoMes)}</span>}
           </div>
           <div className="tabela-rolagem">
             <table className="tabela">
@@ -148,7 +180,7 @@ export default function Bases() {
               <tbody>
                 {achados.map((a) => (
                   <tr key={a.codigo} className={aberta?.codigo === a.codigo ? "sel" : ""} onClick={() => tipo === "composicao" && setAberta(a)}>
-                    <td className="mono">{a.codigo}</td>
+                    <td className="mono">{cod(a.base, a.codigo)}</td>
                     <td><div>{a.descricao}</div><div className="mudo pequeno">{a.classe}</div></td>
                     <td className="mono">{a.unidade}</td>
                     <td className="num mono">{brl(a.valor)}</td>
@@ -165,12 +197,13 @@ export default function Bases() {
         <aside className="painel-lateral">
           <div className="painel-cab">
             <div>
-              <div className="mono mudo">{aberta.codigo} · {aberta.uf} · {REGIMES[aberta.regime]} · {mesBR(aberta.mes)}</div>
+              <div className="mono mudo">{aberta.base} {cod(aberta.base, aberta.codigo)} · {aberta.uf} · {REGIMES[aberta.regime]} · {mesBR(aberta.mes)}</div>
               <h2>{aberta.descricao}</h2>
               <div className="total mono">R$ {brl(aberta.valor)} / {aberta.unidade}</div>
             </div>
             <button className="fechar" onClick={() => setAberta(null)}><X size={18} /></button>
           </div>
+          {aberta.base === "SICRO" ? (sicro && <ComposicaoSicro c={sicro} />) : <>
           <table className="tabela compacta">
             <thead><tr><th>Item</th><th className="num">Coef.</th><th className="num">Preço</th><th className="num">Total</th></tr></thead>
             <tbody>
@@ -188,6 +221,7 @@ export default function Bases() {
             </tbody>
           </table>
           <p className="mudo pequeno">Total de cada item = coeficiente × preço, truncado em 2 casas (regra do SINAPI). “SP” marca insumo sem coleta no estado, com preço de São Paulo. Valores exibidos; o cálculo oficial é feito no núcleo em decimal exato.</p>
+          </>}
         </aside>
       )}
     </div>

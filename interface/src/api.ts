@@ -1,10 +1,20 @@
-export type Referencia = { base: string; mes: string; uf: string; regime: string; conferidas: number; importado_em: string };
-export type Achado = { codigo: number; descricao: string; unidade: string; valor: string | null; classe: string; mes: string; uf: string; regime: string };
-export type ItemAnalitico = { tipo: string; codigo: number; descricao: string; unidade: string; coeficiente: string; preco: string | null; atribuido_sp: number };
-export type Verificacao = { mes: string; situacao: "disponivel" | "nao_publicado" | "erro"; url: string; detalhe: string };
+export type Referencia = { base: string; mes: string; uf: string; regime: string; conferidas: number; importado_em: string; calculado?: boolean };
+export type Achado = { codigo: number; descricao: string; unidade: string; valor: string | null; classe: string; base: string; mes: string; uf: string; regime: string };
+export type ItemAnalitico = { tipo: string; codigo: number | null; descricao: string; unidade: string; coeficiente: string; preco: string | null; atribuido_sp: number;
+  trocado?: boolean; preco_oficial?: string | null; classe?: string | null; fonte?: string };
+/** Linha de composição do SICRO: seção A equipamento, B mão de obra, C material, D atividade auxiliar, E tempo fixo. */
+export type LinhaSicro = ItemAnalitico & { secao: "A" | "B" | "C" | "D" | "E"; total: string; operativa?: string; improdutiva?: string;
+  codigo_improdutivo?: number; preco_improdutivo?: string | null };
+export type TransporteSicro = { tipo: string; codigo: number; descricao: string; quantidade: string; ln: number | null; rp: number | null; pav: number | null; fe: number | null };
+export type SicroAberta = { codigo: number; descricao: string; unidade: string; producao: string; fic: string | null; linhas: LinhaSicro[];
+  totais: { equipamento_horario: string; mao_obra_horario: string; execucao: string; fic: string; material: string; auxiliares: string; subtotal: string; tempo_fixo: string; custo: string };
+  transporte: TransporteSicro[]; sem_preco: { tipo: string; codigo: number; descricao: string }[];
+  /** Insumos sem preço na tabela do DNIT em qualquer nível (ex.: CAP dentro da usinagem), por unidade do serviço. */
+  nao_incluso: { codigo: number; descricao: string; unidade: string; quantidade: string }[] };
+export type Verificacao = { mes: string; situacao: "disponivel" | "nao_publicado" | "erro"; url: string; detalhe: string; base: string; uf: string };
 export type ResultadoImportacao = {
   base: string; mes: string; ufs: string[];
-  conferencias: { uf: string; regime: string; conferidas: number; sem_dados: number; divergentes: number }[];
+  conferencias: { uf: string; regime: string; conferidas: number; sem_dados: number; divergentes: number; calculado?: boolean }[];
 };
 
 async function pedir<T>(url: string, opcoes?: RequestInit): Promise<T> {
@@ -19,10 +29,12 @@ async function pedir<T>(url: string, opcoes?: RequestInit): Promise<T> {
 
 export const api = {
   referencias: () => pedir<Referencia[]>("/api/bases/referencias"),
-  busca: (q: string, tipo: string, uf: string, regime: string) =>
-    pedir<Achado[]>(`/api/bases/busca?${new URLSearchParams({ q, tipo, uf, regime })}`),
+  busca: (q: string, tipo: string, uf: string, regime: string, mes?: string, base = "SINAPI") =>
+    pedir<Achado[]>(`/api/bases/busca?${new URLSearchParams({ q, tipo, uf, regime, base, ...(mes ? { mes } : {}) })}`),
   composicao: (codigo: number, uf: string, regime: string, mes: string) =>
     pedir<ItemAnalitico[]>(`/api/bases/composicao/${codigo}?${new URLSearchParams({ uf, regime, mes })}`),
+  sicro: (codigo: number, uf: string, regime: string, mes: string) =>
+    pedir<SicroAberta>(`/api/bases/sicro/${codigo}?${new URLSearchParams({ uf, regime, mes })}`),
   importar: (arquivo: File, ufs: string) => {
     const f = new FormData();
     f.append("arquivo", arquivo);
@@ -34,11 +46,21 @@ export const api = {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mes, uf }),
     }),
   verificar: () => pedir<Verificacao[]>("/api/bases/verificar"),
-  baixar: (mes: string) =>
+  baixar: (mes: string, base = "SINAPI", uf = "") =>
     pedir<ResultadoImportacao>("/api/bases/baixar", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mes }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mes, base, uf }),
     }),
 };
+
+/** Código como a base publica. SINAPI: o número. SICRO: composição com 7 dígitos ("0307731"); insumo com letra + 4 dígitos
+ *  ("M0191" material, "P9824" mão de obra, "E9545" equipamento). Espelha `hnobra.nucleo.codigos.texto`. */
+export function cod(base: string | undefined, codigo: number | string | null | undefined): string {
+  if (codigo == null) return "";
+  if (base !== "SICRO" || typeof codigo !== "number") return String(codigo);
+  if (codigo >= 100000) return String(codigo).padStart(7, "0");
+  return `${"?EMPEAA"[Math.floor(codigo / 10000)] ?? "?"}${String(codigo % 10000).padStart(4, "0")}`;
+}
+export const BASES: Record<string, string> = { SINAPI: "SINAPI — edificações (Caixa)", SICRO: "SICRO — infraestrutura e pavimentação (DNIT)" };
 
 export const brl = (v: string | null) =>
   v == null ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -47,3 +69,331 @@ export const mesBR = (mes: string) => `${mes.slice(5)}/${mes.slice(0, 4)}`;
 
 export const REGIMES: Record<string, string> = { SD: "Não desonerado", CD: "Desonerado", SE: "Sem encargos" };
 export const UFS = ["AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT","PA","PB","PE","PI","PR","RJ","RN","RO","RR","RS","SC","SE","SP","TO"];
+
+// ---------------------------------------------------------------- obras e orçamento (Fase 2)
+
+export type Local = { id?: string; nome: string; tipo: string; repeticao: number };
+export type OrcamentoResumo = { id: string; tipo: string; base: string; uf: string; mes: string; regime: string };
+export type Obra = {
+  id: string; nome: string; cliente: string | null; endereco: string | null; municipio: string | null; uf: string;
+  tipologia: string; modo: string; situacao: string; area: string | null; pavimentos: number | null; unidades: number | null;
+  locais: Local[]; orcamentos: OrcamentoResumo[];
+  preco_total?: string; revisao?: string | null; pendente_revisao?: boolean; alterado_em: string; custo_meta?: string;
+};
+export type Origem = { tipo: "COMPOSICAO" | "INSUMO" | "HN"; base: string; uf: string; mes: string; regime: string; codigo: number | string; composicao_hn_id?: string };
+export type Linha = {
+  id: string; pai: string | null; tipo: "grupo" | "item"; numero: string; nivel: number; descricao: string;
+  multiplicador: string; custo_total: string; preco_total: string; preco_total_mao_obra: string; preco_total_material: string;
+  origem?: Origem; unidade?: string; quantidade?: string; memoria?: string; bdi_tipo?: string; bdi?: string;
+  custo_material?: string; custo_mao_obra?: string; custo_equipamento?: string; custo_unitario?: string;
+  preco_unitario?: string; quantidades_local?: { local_id: string; quantidade: string }[];
+  venda_id?: string | null; preco_trocado?: boolean;
+};
+export type EstadoCor = "ok" | "atencao" | "erro";
+export type AlertaBDI = { componente: string; valor: string; minimo: string; maximo: string; estado: EstadoCor };
+export type BDI = Record<string, string> & { tributos: string; bdi: string; perfil: string } &
+  { alertas: AlertaBDI[]; faixas: Record<string, string[]> };
+export type Orcamento = {
+  id: string; obra_id: string; obra_nome: string; tipo: string; base: string; uf: string; mes: string; regime: string;
+  arredondamento: string; encargos_horista: string; encargos_mensalista: string; revisao: string | null;
+  pendente_revisao: boolean; bdi: Record<"geral" | "diferenciado", BDI>; linhas: Linha[];
+  totais: { custo_total: string; valor_bdi: string; preco_total: string; preco_total_mao_obra: string; preco_total_material: string };
+  novo_id?: string;
+};
+export type Revisao = { numero: number; rotulo: string; data: string; motivo: string; custo_total: string; preco_total: string };
+export type Diferenca = { id: string; situacao: "incluido" | "excluido" | "alterado"; antes: Linha | null; depois: Linha | null;
+  dif_quantidade: string; dif_preco: string; dif_total: string };
+export type Comparativo = { de: string; para: string; motivo: string | null; diferencas: Diferenca[]; total_de: string; total_para: string; dif_total: string };
+export type Historico = { data: string; entidade: string; descricao: string; campo: string; antes: string | null; depois: string | null; motivo: string | null };
+export type LinhaABC = { codigo: number; descricao: string; unidade: string; quantidade: string; valor: string; percentual: string; acumulado: string; faixa: string; classe?: string; preco?: string };
+export type CurvaABC = { total: string; linhas: LinhaABC[]; limite_a: string; limite_b: string };
+export type RegimeTotal = { custo_total: string; preco_total: string; sem_preco: number; atual: boolean; importado: boolean };
+
+const json = (metodo: string, corpo?: unknown): RequestInit =>
+  ({ method: metodo, headers: { "Content-Type": "application/json" }, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
+
+export const obrasApi = {
+  listar: () => pedir<Obra[]>("/api/obras"),
+  criar: (dados: Record<string, unknown>) => pedir<Obra>("/api/obras", json("POST", dados)),
+  obter: (id: string) => pedir<Obra>(`/api/obras/${id}`),
+  atualizar: (id: string, dados: Record<string, unknown>) => pedir<Obra>(`/api/obras/${id}`, json("PATCH", dados)),
+  excluir: (id: string) => pedir<unknown>(`/api/obras/${id}`, { method: "DELETE" }),
+  locais: (id: string, locais: Local[]) => pedir<Obra>(`/api/obras/${id}/locais`, json("PUT", locais)),
+
+  orcamento: (id: string) => pedir<Orcamento>(`/api/orcamentos/${id}`),
+  atualizarOrcamento: (id: string, dados: Record<string, unknown>) => pedir<Orcamento>(`/api/orcamentos/${id}`, json("PATCH", dados)),
+  lancarAquisicao: (orc: string, dados: { insumo: number; preco: string; fonte: string }) => pedir<Orcamento>(`/api/orcamentos/${orc}/ligantes`, json("POST", dados)),
+  buscaGeral: (q: string, obra?: string) => pedir<BuscaGeralR>(`/api/busca?${new URLSearchParams({ q, ...(obra ? { obra_id: obra } : {}) })}`),
+  colar: (orc: string, texto: string, pai_id: string, aplicar = false) => pedir<PreviaColar>(`/api/orcamentos/${orc}/colar`, json("POST", { texto, pai_id, aplicar })),
+  inserir: (orc: string, dados: Record<string, unknown>) => pedir<Orcamento>(`/api/orcamentos/${orc}/nos`, json("POST", dados)),
+  editar: (no: string, dados: Record<string, unknown>) => pedir<Orcamento>(`/api/nos/${no}`, json("PATCH", dados)),
+  mover: (no: string, pai_id: string | null, posicao: number) => pedir<Orcamento>(`/api/nos/${no}/mover`, json("POST", { pai_id, posicao })),
+  duplicar: (no: string) => pedir<Orcamento>(`/api/nos/${no}/duplicar`, json("POST")),
+  restaurar: (no: string) => pedir<Orcamento>(`/api/nos/${no}/restaurar`, json("POST")),
+  excluirNo: (no: string) => pedir<Orcamento>(`/api/nos/${no}`, { method: "DELETE" }),
+  analitico: (no: string) => pedir<ItemAnalitico[]>(`/api/nos/${no}/analitico`),
+  sicro: (no: string) => pedir<SicroAberta>(`/api/nos/${no}/sicro`),
+
+  salvarBdi: (orc: string, dados: Record<string, Record<string, string>>) => pedir<Orcamento>(`/api/orcamentos/${orc}/bdi`, json("PUT", dados)),
+  regimes: (orc: string) => pedir<Record<string, RegimeTotal>>(`/api/orcamentos/${orc}/regimes`),
+  revisoes: (orc: string) => pedir<Revisao[]>(`/api/orcamentos/${orc}/revisoes`),
+  emitir: (orc: string, motivo: string) => pedir<Revisao>(`/api/orcamentos/${orc}/revisoes`, json("POST", { motivo })),
+  comparativo: (orc: string, de: string, para: string) => pedir<Comparativo>(`/api/orcamentos/${orc}/comparativo?${new URLSearchParams({ de, para })}`),
+  historico: (orc: string) => pedir<Historico[]>(`/api/orcamentos/${orc}/historico`),
+  reajustar: (orc: string, mes: string, regime: string, motivo: string) =>
+    pedir<{ orcamento: Orcamento; sem_preco: { numero: string; codigo: number; descricao: string }[] }>(`/api/orcamentos/${orc}/reajustar`, json("POST", { mes, regime, motivo })),
+  abc: (orc: string, tipo: string) => pedir<CurvaABC>(`/api/orcamentos/${orc}/abc?tipo=${tipo}`),
+  excel: (orc: string, qual: string) => `/api/orcamentos/${orc}/excel/${qual}`,
+  pdf: (orc: string, qual: string) => `/api/orcamentos/${orc}/pdf/${qual}`,
+
+  // Fase 3: meta, margem, composições HN, trocas de preço, mercado e conferência
+  criarMeta: (obra: string) => pedir<Obra>(`/api/obras/${obra}/meta`, json("POST")),
+  margem: (obra: string) => pedir<Margem>(`/api/obras/${obra}/margem`),
+  personalizar: (no: string, motivo: string, justificativa: string) =>
+    pedir<{ composicao_hn_id: string; orcamento: Orcamento }>(`/api/nos/${no}/personalizar`, json("POST", { motivo, justificativa })),
+  trocas: (orc: string) => pedir<Troca[]>(`/api/orcamentos/${orc}/trocas`),
+  trocar: (orc: string, trocas: PedidoTroca[], aplicar: boolean, motivo = "") =>
+    pedir<ResultadoTroca>(`/api/orcamentos/${orc}/trocas`, json("POST", { trocas, aplicar, motivo })),
+  mercado: (orc: string) => pedir<ComparativoMercado>(`/api/orcamentos/${orc}/mercado`),
+  conferencia: (orc: string) => pedir<Conferencia>(`/api/orcamentos/${orc}/conferencia`),
+  naoIncluso: (orc: string) => pedir<NaoIncluso[]>(`/api/orcamentos/${orc}/nao-incluso`),
+};
+
+const comOrc = (orc?: string) => (orc ? `?orcamento=${orc}` : "");
+export const hnApi = {
+  listar: (termo = "") => pedir<ResumoHN[]>(`/api/composicoes-hn?termo=${encodeURIComponent(termo)}`),
+  obter: (id: string, orc?: string) => pedir<ComposicaoHN>(`/api/composicoes-hn/${id}${comOrc(orc)}`),
+  criar: (dados: Record<string, unknown>, orc?: string) => pedir<ComposicaoHN>(`/api/composicoes-hn${comOrc(orc)}`, json("POST", dados)),
+  salvar: (id: string, dados: Record<string, unknown>, orc?: string) => pedir<ComposicaoHN>(`/api/composicoes-hn/${id}${comOrc(orc)}`, json("PUT", dados)),
+  excluir: (id: string) => pedir<unknown>(`/api/composicoes-hn/${id}`, { method: "DELETE" }),
+};
+
+export const mercadoApi = {
+  precos: (filtro: { insumo?: number; termo?: string; base?: string } = {}) =>
+    pedir<PrecoMercado[]>(`/api/mercado/precos?${new URLSearchParams({ ...(filtro.insumo ? { insumo: String(filtro.insumo), base: filtro.base ?? "SINAPI" } : {}), termo: filtro.termo ?? "" })}`),
+  registrar: (dados: Record<string, unknown>) => pedir<PrecoMercado>("/api/mercado/precos", json("POST", dados)),
+  excluirPreco: (id: string) => pedir<unknown>(`/api/mercado/precos/${id}`, { method: "DELETE" }),
+  fornecedores: () => pedir<Fornecedor[]>("/api/mercado/fornecedores"),
+  salvarFornecedor: (dados: Record<string, unknown>, id?: string) =>
+    pedir<Fornecedor>(`/api/mercado/fornecedores${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", dados)),
+  excluirFornecedor: (id: string) => pedir<unknown>(`/api/mercado/fornecedores/${id}`, { method: "DELETE" }),
+  cub: () => pedir<Cub[]>("/api/mercado/cub"),
+  salvarCub: (dados: Record<string, unknown>) => pedir<Cub>("/api/mercado/cub", json("POST", dados)),
+  excluirCub: (id: string) => pedir<unknown>(`/api/mercado/cub/${id}`, { method: "DELETE" }),
+};
+
+export type LinhaMargem = { venda_id: string | null; meta_id: string | null; tipo: "grupo" | "item"; numero: string; nivel: number; descricao: string;
+  venda: string; meta: string; margem: string; margem_pct: string | null; situacao: "ok" | "so_venda" | "so_meta" };
+export type Margem = { venda: string; meta: string; margem: string; margem_pct: string | null; custo_venda: string; bdi_venda: string; linhas: LinhaMargem[] };
+export type FonteMercado = { tipo: string; preco: string; data: string; fornecedor: string; documento: string; cidade: string };
+export type Troca = { insumo: number; descricao: string; unidade: string; preco: string; preco_oficial: string | null; motivo: string; data: string;
+  fonte: { tipo: "mercado" | "base"; fontes?: FonteMercado[]; base?: string; uf?: string; mes?: string; regime?: string } };
+export type PedidoTroca = { insumo: number; fonte: "mercado" | "base" | "remover"; uf?: string; mes?: string; regime?: string };
+export type ResultadoTroca = { aplicado: boolean; total_antes: string; total_depois: string; diferenca: string; preco_antes: string; preco_depois: string;
+  itens: { id: string; numero: string; descricao: string; custo_antes: string; custo_depois: string; total_antes: string; total_depois: string }[]; orcamento?: Orcamento };
+export type InsumoMercado = { codigo: number | string; descricao: string; unidade: string; classe: string; quantidade: string; preco_oficial: string | null;
+  preco_orcamento: string; trocado: boolean; valor_oficial: string; faixa: string; percentual: string; mediana: string | null; fontes: number; fontes_web: number;
+  mais_recente: string | null; dif_pct: string | null; estado: EstadoCor | null; desatualizado: boolean; indicativa: boolean; pode_usar: boolean; motivo: string };
+export type ItemMercado = { id: string; numero: string; codigo: number | string; descricao: string; unidade: string; quantidade: string; custo_oficial: string;
+  custo_mercado: string; total_oficial: string; total_mercado: string; dif_pct: string | null; estado: EstadoCor | null };
+export type ComparativoMercado = { tipo: string; modo: string; hoje: string; limite_ok: string; limite_atencao: string; meses: number; insumos: InsumoMercado[]; itens: ItemMercado[];
+  totais: { oficial: string; mercado: string; diferenca: string; dif_pct: string | null; atual: string; insumos: number; insumos_com_mercado: number; cobertura_pct: string };
+  cub: { area: string; custo_m2: string; mes: string | null; projeto: string | null; valor: string | null; dif_pct: string | null } | null };
+export type LinhaConferencia = { id: string; numero: string; codigo: number | string; descricao: string; unidade: string; custo: string; custo_oficial: string | null;
+  diferenca: string | null; situacao: string; motivo: string };
+/** Insumo que as composições consomem mas a base não precifica (SICRO: ligantes betuminosos). */
+export type NaoIncluso = { codigo: number; descricao: string; unidade: string; quantidade: string; adquirido: string; falta: string; itens: { id: string; numero: string; descricao: string }[] };
+export type Conferencia = { linhas: LinhaConferencia[]; resumo: Record<string, number>; aprovado: boolean };
+export type ItemHN = { tipo: "INSUMO" | "COMPOSICAO" | "LIVRE"; codigo: number | null; descricao: string; unidade: string; coeficiente: string;
+  preco: string | null; classe: string | null; fonte: string; trocado?: boolean };
+export type ComposicaoHN = { id: string; codigo: string; base: string; descricao: string; unidade: string; motivo: string; justificativa: string;
+  origem: { base: string; uf: string; mes: string; regime: string; codigo: number } | null;
+  referencia: { base: string; uf: string; regime: string; mes: string }; itens: ItemHN[]; custo: string | null; alteracoes: string[];
+  usos: { obra_id: string; obra: string; tipo: string }[] };
+export type ResumoHN = { id: string; codigo: string; base: string; descricao: string; unidade: string; motivo: string; origem: ComposicaoHN["origem"]; usos: number };
+export type PrecoMercado = { id: string; base: string; insumo: number | null; codigo: string | null; descricao: string; unidade: string; preco: string; fonte_tipo: "nf" | "cotacao" | "web";
+  fornecedor_id: string | null; fornecedor: string; cidade: string; data: string; documento: string; link: string };
+export type Fornecedor = { id: string; nome: string; cnpj: string; cidade: string; contato: string; familias: string };
+export type Cub = { id: string; uf: string; mes: string; projeto: string; valor: string };
+
+export const FONTES: Record<string, string> = { nf: "Nota fiscal", cotacao: "Cotação", web: "Pesquisa web" };
+export const SITUACOES_CONFERENCIA: Record<string, { rotulo: string; estado: EstadoCor }> = {
+  confere: { rotulo: "confere", estado: "ok" }, arredondamento: { rotulo: "arredondamento", estado: "ok" },
+  preco_trocado: { rotulo: "preço trocado", estado: "atencao" }, propria: { rotulo: "composição própria", estado: "atencao" },
+  sem_referencia: { rotulo: "sem referência", estado: "erro" }, diverge: { rotulo: "diverge", estado: "erro" },
+};
+/** Data AAAA-MM-DD → DD/MM/AAAA, sem passar por fuso horário. */
+export const diaBR = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "—");
+export const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+/** Total de uma linha de composição: coeficiente × preço truncado em 2 casas (regra do SINAPI). */
+export const truncar2 = (coef: string, preco: string | null) => (preco == null || coef === "" ? null : Math.trunc(Number(coef.replace(",", ".")) * Number(preco) * 100 + 1e-7) / 100);
+
+export const qtd = (v: string | null | undefined) =>
+  v == null || v === "" ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+export const pct = (v: string | null | undefined) => (v == null ? "—" : `${brl(v)}%`);
+export const dataBR = (iso: string) => new Date(iso).toLocaleDateString("pt-BR");
+
+export const TIPOLOGIAS: Record<string, string> = { residencial: "Residencial", comercial: "Comercial", galpao: "Galpão", reforma: "Reforma", pavimentacao: "Pavimentação", outra: "Outra" };
+export const MODOS: Record<string, string> = { privado: "Privado", licitacao: "Licitação" };
+export const SITUACOES: Record<string, string> = { em_orcamento: "Em orçamento", contratada: "Contratada", em_execucao: "Em execução", encerrada: "Encerrada" };
+
+/** Reaproveita os objetos das linhas que não mudaram, para a planilha só redesenhar o que mudou. */
+export function estabilizar(antes: Orcamento | null, novo: Orcamento): Orcamento {
+  if (!antes) return novo;
+  const velhas = new Map(antes.linhas.map((l) => [l.id, l]));
+  return { ...novo, linhas: novo.linhas.map((l) => { const v = velhas.get(l.id); return v && JSON.stringify(v) === JSON.stringify(l) ? v : l; }) };
+}
+
+// ---------------------------------------------------------------- Fase 5: planejamento
+export type ItemLigado = { id: string; numero: string; descricao: string; fracao: string };
+export type Tarefa = {
+  id: string; pai_id: string | null; numero: string; nivel: number; tipo: "tarefa" | "marco" | "resumo"; nome: string;
+  duracao: number; equipe: number; externa: boolean; curva: "linear" | "inicio" | "fim"; nao_antes: string | null; limite: string | null;
+  memoria: string; calculavel: boolean; predecessoras: string; itens: ItemLigado[];
+  inicio: string | null; termino: string | null; inicio_tarde: string | null; termino_tarde: string | null;
+  folga_total: number | null; folga_livre: number | null; critica: boolean; restricao_domina: boolean;
+  custo_meta: string; valor_venda: string; base_inicio?: string; base_termino?: string; desvio_dias?: number;
+};
+export type Dependencia = { id: string; de: string; para: string; tipo: "TI" | "II" | "TT" | "IT"; defasagem: number; corridos: boolean; de_numero: string; para_numero: string };
+export type Feriado = { id: string | null; data: string; nome: string; ambito: string; trabalha: boolean };
+export type LinhaBase = { id: string; nome: string; data: string; inicio: string; termino: string; valor_venda: string; custo_meta: string };
+export type NaoProgramado = { venda: string; meta: string; itens: number };
+export type Plano = {
+  obra_id: string; tem_meta: boolean; inicio: string | null;
+  calendario: { jornada: string[]; chuva_meses: number[]; chuva_fator: string; feriados: Feriado[] };
+  tarefas: Tarefa[]; dependencias: Dependencia[];
+  prazo: { inicio: string; termino: string; dias_uteis: number; dias_corridos: number } | null;
+  criticas: number; totais: { venda: string; meta: string }; nao_programado: NaoProgramado; itens_livres: ItemLigado[];
+  avisos: { tipo: string; tarefa_id: string | null; texto: string }[]; linhas_base: LinhaBase[];
+  base?: { id: string; nome: string; inicio: string; termino: string; desvio_dias: number };
+  estado: Record<string, unknown>;
+};
+export type VisaoFF = { periodos: string[]; pct: string[]; acumulado: string[]; acumulado_pct: string[]; total: string; orcamento: string };
+export type EtapaFF = { numero: string; nome: string; venda: string[]; meta: string[]; venda_total: string; meta_total: string; venda_pct: string[]; meta_pct: string[] };
+export type FisicoFinanceiro = {
+  periodo: string; periodos: { inicio: string; fim: string; rotulo: string }[]; etapas: EtapaFF[]; venda: VisaoFF; meta: VisaoFF;
+  saldo_acumulado: string[]; nao_programado: NaoProgramado;
+};
+
+export const planoApi = {
+  obter: (obra: string, base?: string | null) => pedir<Plano>(`/api/obras/${obra}/planejamento${base ? `?base=${base}` : ""}`),
+  gerar: (obra: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/obras/${obra}/planejamento/gerar`, json("POST", dados)),
+  restaurar: (obra: string, estado: Record<string, unknown>) => pedir<Plano>(`/api/obras/${obra}/planejamento/estado`, json("PUT", estado)),
+  calendario: (obra: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/obras/${obra}/planejamento/calendario`, json("PUT", dados)),
+  criarFeriado: (obra: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/obras/${obra}/planejamento/feriados`, json("POST", dados)),
+  excluirFeriado: (id: string) => pedir<Plano>(`/api/feriados/${id}`, { method: "DELETE" }),
+  criarTarefa: (obra: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/obras/${obra}/planejamento/tarefas`, json("POST", dados)),
+  editarTarefa: (id: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/tarefas/${id}`, json("PATCH", dados)),
+  excluirTarefa: (id: string) => pedir<Plano>(`/api/tarefas/${id}`, { method: "DELETE" }),
+  criarDependencia: (obra: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/obras/${obra}/planejamento/dependencias`, json("POST", dados)),
+  editarDependencia: (id: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/dependencias/${id}`, json("PATCH", dados)),
+  excluirDependencia: (id: string) => pedir<Plano>(`/api/dependencias/${id}`, { method: "DELETE" }),
+  salvarBase: (obra: string, nome: string) => pedir<Plano>(`/api/obras/${obra}/planejamento/linhas-base`, json("POST", { nome })),
+  excluirBase: (id: string) => pedir<Plano>(`/api/linhas-base/${id}`, { method: "DELETE" }),
+  fisico: (obra: string, periodo: string) => pedir<FisicoFinanceiro>(`/api/obras/${obra}/fisico-financeiro?periodo=${periodo}`),
+  excel: (obra: string, periodo: string) => `/api/obras/${obra}/excel/cronograma?periodo=${periodo}`,
+  pdf: (obra: string, periodo: string) => `/api/obras/${obra}/pdf/cronograma?periodo=${periodo}`,
+};
+
+export const TIPOS_DEPENDENCIA: Record<string, string> = {
+  TI: "Término → início (começa quando a outra termina)", II: "Início → início (começam juntas)",
+  TT: "Término → término (terminam juntas)", IT: "Início → término (termina quando a outra começa)" };
+const DIA_MS = 86400000;
+/** Datas ISO (aaaa-mm-dd) como dias inteiros, sem fuso horário no caminho. */
+export const diaNum = (iso: string) => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / DIA_MS);
+export const numDia = (n: number) => new Date(n * DIA_MS).toISOString().slice(0, 10);
+export const diaSemana = (n: number) => (new Date(n * DIA_MS).getUTCDay() + 6) % 7; // 0 = segunda
+
+// ---------------------------------------------------------------- Fase 6: suprimentos, avisos, backup, pacote de troca
+export type PrazoEstado = "atrasado" | "7dias" | "14dias" | "adiante";
+export type PedidoSugerido = { pedir_em: string; na_obra: string; quantidade: string; percentual: string; saldo: string; prazo: PrazoEstado; valor: string };
+export type PedidoFeito = { id: string; data: string; quantidade: string; fornecedor: string; observacao: string };
+export type InsumoSup = {
+  base: string; insumo: string; codigo: string; descricao: string; unidade: string; familia: string; familia_nome: string; faixa: "A" | "B" | "C";
+  estrategia: string; preco: string; valor: string; total: string; pedido: string; saldo: string; pct_pedido: string; pct_falta: string; sem_data: string;
+  parametros: { prazo: number; margem: number; janela: number; lote: string; proprios: string[]; familia_propria: boolean };
+  proximos: PedidoSugerido[]; feitos: PedidoFeito[]; semanas: { inicio: string; quantidade: string }[] };
+export type Contratacao = { id: string; servico: string; tarefa_id: string | null; tarefa: string | null; antecedencia: number; prazo: number;
+  situacao: "a_contratar" | "contratado"; contratado_em: string | null; fornecedor: string; observacao: string; inicio: string | null;
+  contratar_em: string | null; prazo_estado: PrazoEstado | null };
+export type ItemAgenda = { tipo: "pedido" | "contratacao"; data: string; prazo: PrazoEstado; na_obra: string; descricao: string; base?: string; insumo?: string;
+  codigo?: string; unidade?: string; quantidade?: string; valor?: string; faixa?: string; id?: string; tarefa?: string | null };
+export type PlanoSup = {
+  obra_id: string; hoje: string; tem_meta: boolean; tem_cronograma: boolean; insumos: InsumoSup[]; contratacoes: Contratacao[]; agenda: ItemAgenda[];
+  avisos: { tipo: string; texto: string }[]; familias?: { familia: string; nome: string }[];
+  tarefas?: { id: string; numero: string; nome: string; tipo: string }[];
+  resumo: { atrasados: number; em_7_dias: number; em_14_dias: number; valor_material: string; valor_pedido: string; pct_pedido: string; insumos: number } };
+export type Familia = { familia: string; nome: string; lote_nome: string; prazo: number; margem: number; janela: number; lotes: Record<string, string>;
+  perda: string; origem: "padrao" | "editado"; n_obras: number; padrao: { prazo: number; margem: number; janela: number; lotes: Record<string, string> } };
+
+export const supApi = {
+  obter: (obra: string) => pedir<PlanoSup>(`/api/obras/${obra}/suprimentos`),
+  registrarPedido: (obra: string, dados: Record<string, unknown>) => pedir<PlanoSup>(`/api/obras/${obra}/suprimentos/pedidos`, json("POST", dados)),
+  excluirPedido: (id: string) => pedir<PlanoSup>(`/api/pedidos/${id}`, { method: "DELETE" }),
+  ajustarInsumo: (obra: string, dados: Record<string, unknown>) => pedir<PlanoSup>(`/api/obras/${obra}/suprimentos/insumo`, json("PUT", dados)),
+  criarContratacao: (obra: string, dados: Record<string, unknown>) => pedir<PlanoSup>(`/api/obras/${obra}/suprimentos/contratacoes`, json("POST", dados)),
+  editarContratacao: (id: string, dados: Record<string, unknown>) => pedir<PlanoSup>(`/api/contratacoes/${id}`, json("PATCH", dados)),
+  excluirContratacao: (id: string) => pedir<PlanoSup>(`/api/contratacoes/${id}`, { method: "DELETE" }),
+  familias: () => pedir<Familia[]>("/api/suprimentos/familias"),
+  salvarFamilia: (familia: string, dados: Record<string, unknown>) => pedir<Familia[]>(`/api/suprimentos/familias/${familia}`, json("PUT", dados)),
+  excel: (obra: string) => `/api/obras/${obra}/excel/suprimentos`,
+  pdf: (obra: string) => `/api/obras/${obra}/pdf/suprimentos`,
+};
+
+export type Aviso = { chave: string; tipo: string; gravidade: "alto" | "medio" | "baixo"; texto: string; obra_id: string | null; obra: string | null;
+  aba?: string; tela?: string; visto: boolean };
+export type CopiaBackup = { arquivo: string; data: string; motivo: string; motivo_nome: string; tamanho: number };
+export type SituacaoBackup = { pasta: string | null; pasta_ok: boolean; copias: CopiaBackup[]; manter: number; pasta_dados: string;
+  restauracao?: { restaurado: CopiaBackup; bancos: string[]; copia_anterior: CopiaBackup } };
+export type CalendarioPadrao = { jornada: string[]; chuva_meses: number[]; chuva_fator: string };
+export type ModeloSequencia = { id: string; tipologia: string; nome: string; atividades: { nome: string }[];
+  dependencias: { de: string; para: string; tipo: string; defasagem: number }[]; alterado_em: string };
+export type SituacaoPacote = "entra" | "muda" | "ja_existe" | "manual" | "erro";
+export type LinhaPacote = { n: number; situacao: SituacaoPacote; detalhe: string; descricao: string; notas: string[]; etapa?: string; unidade?: string;
+  quantidade?: string; confianca?: string; local?: string; observacoes?: string; codigo?: string | null; composicao?: string; unidade_base?: string;
+  preco?: string; fonte?: string; data?: string; cidade?: string; link?: string; fornecedor?: string; insumo_base?: string;
+  atividades?: string[]; dependencias?: string[] };
+export type PreviaPacote = { tipo: "itens_orcamento" | "precos_mercado" | "modelo_sequencia"; gerado_em: string; aplicado: boolean;
+  obra_do_pacote: { id: string | null; nome: string }; resumo: Record<SituacaoPacote, number>; linhas: LinhaPacote[]; novas_etapas?: string[];
+  obra?: { id: string; nome: string }; orcamento?: { id: string; tipo: string; base: string; uf: string; mes: string; regime: string } };
+
+export type LinhaColada = { n: number; texto: string; codigo: string; quantidade: string | null; descricao: string; unidade: string;
+  custo_unitario: string | null; detalhe: string; situacao: "entra" | "erro" | "ignorada" };
+export type PreviaColar = { aplicado: boolean; linhas: LinhaColada[]; resumo: { entra: number; erro: number; ignorada: number }; etapa: string; orcamento?: Orcamento };
+export type BuscaGeralR = { obras: { id: string; nome: string; cliente: string | null; municipio: string | null }[];
+  itens: { no_id: string; descricao: string; unidade: string; quantidade: string; orcamento: string; obra_id: string; obra: string; codigo: string }[];
+  composicoes: Achado[]; insumos: Achado[]; base: { base: string; uf: string; regime: string; mes: string } | null };
+export type Limites = { mercado_ok: string; mercado_atencao: string; mercado_meses: number; abc_a: string; abc_b: string };
+export type FaixasBdi = Record<"edificios" | "rodovias" | "fornecimento", Record<string, [string, string, string]>> & { proprias: string[] };
+
+export const sistemaApi = {
+  avisos: () => pedir<Aviso[]>("/api/avisos"),
+  visto: (chave: string) => pedir<Aviso[]>("/api/avisos/visto", json("POST", { chave })),
+  rotina: () => pedir<{ backup: string; erro?: string }>("/api/rotina", { method: "POST" }),
+  backup: () => pedir<SituacaoBackup>("/api/backup"),
+  definirPasta: (pasta: string) => pedir<SituacaoBackup>("/api/backup/pasta", json("PUT", { pasta })),
+  fazerBackup: () => pedir<SituacaoBackup>("/api/backup", { method: "POST" }),
+  restaurar: (arquivo: string) => pedir<SituacaoBackup>("/api/backup/restaurar", json("POST", { arquivo })),
+  calendario: () => pedir<CalendarioPadrao>("/api/configuracoes/calendario"),
+  limites: () => pedir<Limites>("/api/configuracoes/limites"),
+  salvarLimites: (dados: Record<string, unknown>) => pedir<Limites>("/api/configuracoes/limites", json("PUT", dados)),
+  faixasBdi: () => pedir<FaixasBdi>("/api/configuracoes/faixas-bdi"),
+  salvarFaixasBdi: (dados: Record<string, unknown>) => pedir<FaixasBdi>("/api/configuracoes/faixas-bdi", json("PUT", dados)),
+  salvarCalendario: (dados: Record<string, unknown>) => pedir<CalendarioPadrao>("/api/configuracoes/calendario", json("PUT", dados)),
+  modelos: () => pedir<ModeloSequencia[]>("/api/modelos-sequencia"),
+  excluirModelo: (id: string) => pedir<ModeloSequencia[]>(`/api/modelos-sequencia/${id}`, { method: "DELETE" }),
+  pacote: (arquivo: File, opcoes: { obra_id?: string; orcamento?: string; escolhas?: Record<string, string>; aplicar?: boolean }) => {
+    const f = new FormData();
+    f.append("arquivo", arquivo);
+    f.append("obra_id", opcoes.obra_id ?? "");
+    f.append("orcamento", opcoes.orcamento ?? "venda");
+    f.append("escolhas", JSON.stringify(opcoes.escolhas ?? {}));
+    f.append("aplicar", opcoes.aplicar ? "true" : "false");
+    return pedir<PreviaPacote>("/api/pacote", { method: "POST", body: f });
+  },
+  contexto: (obra: string, formato: "json" | "xlsx" = "json") => `/api/obras/${obra}/pacote/contexto?formato=${formato}`,
+  resumoSemanal: () => fetch("/api/resumo-semanal").then((r) => r.text()),
+};
+export const ROTULO_PRAZO: Record<PrazoEstado, { rotulo: string; estado: EstadoCor | "neutro" }> = {
+  atrasado: { rotulo: "atrasado", estado: "erro" }, "7dias": { rotulo: "em 7 dias", estado: "atencao" },
+  "14dias": { rotulo: "em 14 dias", estado: "ok" }, adiante: { rotulo: "adiante", estado: "neutro" } };

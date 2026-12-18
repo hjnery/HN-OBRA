@@ -1,0 +1,1146 @@
+"""Planejamento da obra: cronograma gerado do orçamento meta, caminho crítico, calendário, linha de base e
+físico-financeiro.
+
+  calendario / feriado   início da obra, jornada por dia da semana, período chuvoso; dias parados cadastrados e
+                         feriados pré-carregados em que a obra decide trabalhar (`trabalha` = 1)
+  tarefa                 árvore de tarefas, marcos e tarefas-resumo (uma por etapa)
+  tarefa_item            itens do orçamento meta ligados à tarefa, com a fração do item que cabe a ela
+  dependencia            predecessora, sucessora, tipo (TI, II, TT, IT) e defasagem em dias úteis
+  linha_base             cópia das datas e dos valores do plano aprovado
+
+Datas cedo e tarde, folgas e valores nunca são gravados: são calculados ao ler, como a numeração da EAP. Por isso
+mudar quantidade ou preço no orçamento refaz o cronograma financeiro sem nenhum passo a mais.
+As contas ficam em `hnobra.nucleo` (cpm, calendario, fisico).
+"""
+
+import json
+import re
+import sqlite3
+from datetime import date, timedelta
+from decimal import Decimal
+
+from hnobra.dados import bases, configuracao, obras, precos
+from hnobra.dados.banco import agora
+from hnobra.dados.obras import Invalido, NaoEncontrado, _atualizar, _excluir, _inserir, _linha, _linhas, _texto
+from hnobra.nucleo import cpm, fisico
+from hnobra.nucleo.calendario import CHUVA_MESES_PADRAO, JORNADA_PADRAO, Calendario, LinhaDoTempo, feriados
+from hnobra.nucleo.dinheiro import Modo, arredondar
+
+TIPOS_TAREFA = ("tarefa", "marco", "resumo")
+AGRUPAMENTOS = ("item", "etapa")
+SEQUENCIAS = ("serie", "nenhuma", "modelo")
+CHUVA_FATOR_PADRAO = "0.7"
+_ANOS_DE_FERIADO = 12
+_EXTERNAS = ("cobertura", "telhado", "telhamento", "fachada", "terraplenagem", "terraplanagem", "pavimenta",
+             "escava", "aterro", "movimento de terra", "drenagem")
+_ENCARGOS = ("EPI", "FERRAMENTAS", "ALIMENTACAO", "SEGURO", "EXAMES", "TRANSPORTE", "CURSO")
+_AJUDANTES = ("SERVENTE", "AJUDANTE", "AUXILIAR")
+_CAMPOS_TAREFA = ("pai_id", "ordem", "tipo", "nome", "duracao", "equipe", "horas", "memoria", "externa", "curva",
+                  "nao_antes", "limite", "local_id")
+_PREDECESSORA = re.compile(r"^(\d+(?:\.\d+)*)\s*(TI|II|TT|IT)?\s*([+-]\s*\d+)?\s*(c)?$", re.IGNORECASE)
+
+
+# ---------------------------------------------------------------- utilidades
+
+def _data(valor, campo: str) -> date:
+    try:
+        return date.fromisoformat(str(valor))
+    except ValueError as erro:
+        raise Invalido(f"{campo}: informe a data como aaaa-mm-dd") from erro
+
+
+def _inteiro(valor, campo: str, minimo: int) -> int:
+    try:
+        n = int(str(valor).strip())
+    except ValueError as erro:
+        raise Invalido(f"{campo}: “{valor}” não é um número inteiro") from erro
+    if n < minimo:
+        raise Invalido(f"{campo}: o mínimo é {minimo}")
+    return n
+
+
+def _br(d: date) -> str:
+    return f"{d:%d/%m/%Y}"
+
+
+def _num(valor: Decimal, casas: int = 2) -> str:
+    """Número no formato brasileiro, para as memórias de cálculo."""
+    texto = f"{arredondar(valor, casas, Modo.ARREDONDAR):,.{casas}f}".replace(",", "#").replace(".", ",").replace("#", ".")
+    return texto
+
+
+def _num_curto(valor: Decimal) -> str:
+    texto = format(valor.normalize(), "f")
+    inteiro, _, fracao = texto.partition(".")
+    inteiro = f"{int(inteiro):,}".replace(",", ".")
+    return f"{inteiro},{fracao}" if fracao else inteiro
+
+
+# ---------------------------------------------------------------- calendário
+
+def _config(con: sqlite3.Connection, obra_id: str) -> dict | None:
+    linhas = _linhas(con, "SELECT * FROM calendario WHERE obra_id=? AND excluido_em IS NULL", obra_id)
+    if not linhas:
+        return None
+    c = linhas[0]
+    return {"id": c["id"], "inicio": c["inicio"], "jornada": json.loads(c["jornada"]),
+            "chuva_meses": json.loads(c["chuva_meses"]), "chuva_fator": c["chuva_fator"]}
+
+
+def calendario_padrao(con: sqlite3.Connection) -> dict:
+    """Jornada e chuva das obras novas: o que o usuário gravou em Configurações ou o padrão do programa."""
+    gravado = configuracao.ler(con, "calendario_padrao") or {}
+    return {"jornada": gravado.get("jornada") or [_texto(h) for h in JORNADA_PADRAO],
+            "chuva_meses": gravado.get("chuva_meses", list(CHUVA_MESES_PADRAO)),
+            "chuva_fator": gravado.get("chuva_fator") or CHUVA_FATOR_PADRAO}
+
+
+def salvar_calendario_padrao(con: sqlite3.Connection, dados: dict) -> dict:
+    atual = calendario_padrao(con)
+    novo = {k: dados.get(k, atual[k]) for k in atual}
+    novo["jornada"] = [_texto(Decimal(str(h))) for h in novo["jornada"]]
+    novo["chuva_fator"] = _texto(Decimal(str(novo["chuva_fator"])))
+    try:   # mesmas regras do calendário da obra
+        Calendario(tuple(Decimal(h) for h in novo["jornada"]), frozenset(), frozenset(int(m) for m in novo["chuva_meses"]),
+                   Decimal(novo["chuva_fator"]))
+    except (ValueError, ArithmeticError) as erro:
+        raise Invalido(f"calendário padrão: {erro}") from erro
+    novo["chuva_meses"] = sorted(int(m) for m in novo["chuva_meses"])
+    configuracao.gravar(con, "calendario_padrao", novo)
+    return novo
+
+
+def _config_padrao(con: sqlite3.Connection) -> dict:
+    return {"id": None, "inicio": None} | calendario_padrao(con)
+
+
+def _feriados_da_obra(con: sqlite3.Connection, obra_id: str) -> list[dict]:
+    return _linhas(con, "SELECT id, data, nome, trabalha FROM feriado WHERE obra_id=? AND excluido_em IS NULL ORDER BY data",
+                   obra_id)
+
+
+def _calendario(obra: dict, cfg: dict, proprios: list[dict], ano: int) -> Calendario:
+    parados = {d for a in range(ano, ano + _ANOS_DE_FERIADO) for d, _, _ in feriados(a, obra["uf"], obra["municipio"] or "")}
+    parados |= {date.fromisoformat(f["data"]) for f in proprios if not f["trabalha"]}
+    parados -= {date.fromisoformat(f["data"]) for f in proprios if f["trabalha"]}
+    try:
+        return Calendario(tuple(Decimal(h) for h in cfg["jornada"]), frozenset(parados), frozenset(cfg["chuva_meses"]),
+                          Decimal(cfg["chuva_fator"]))
+    except (ValueError, ArithmeticError) as erro:
+        raise Invalido(str(erro)) from erro
+
+
+def _lista_feriados(obra: dict, proprios: list[dict], de: date, ate: date) -> list[dict]:
+    """Feriados do período do plano: os pré-carregados (com a marca de quando a obra trabalha) e os cadastrados."""
+    trabalha = {f["data"]: f for f in proprios if f["trabalha"]}
+    lista = []
+    for ano in range(de.year, ate.year + 1):
+        for d, nome, ambito in feriados(ano, obra["uf"], obra["municipio"] or ""):
+            marca = trabalha.get(d.isoformat())
+            lista.append({"id": marca["id"] if marca else None, "data": d.isoformat(), "nome": nome, "ambito": ambito,
+                          "trabalha": bool(marca)})
+    lista += [{"id": f["id"], "data": f["data"], "nome": f["nome"], "ambito": "obra", "trabalha": False}
+              for f in proprios if not f["trabalha"]]
+    return sorted(lista, key=lambda f: f["data"])
+
+
+def salvar_calendario(con: sqlite3.Connection, obra_id: str, dados: dict) -> dict:
+    obra = obras.obter_obra(con, obra_id)
+    cfg = _config(con, obra_id) or _config_padrao(con)
+    if "inicio" in dados:
+        cfg["inicio"] = _data(dados["inicio"], "início da obra").isoformat()
+    if not cfg["inicio"]:
+        raise Invalido("informe a data de início da obra")
+    if "jornada" in dados:
+        if not isinstance(dados["jornada"], list) or len(dados["jornada"]) != 7:
+            raise Invalido("jornada: informe as horas de segunda a domingo")
+        cfg["jornada"] = [_texto(obras._decimal(h, "jornada")) for h in dados["jornada"]]
+    if "chuva_meses" in dados:
+        meses = sorted({_inteiro(m, "mês chuvoso", 1) for m in dados["chuva_meses"]})
+        if any(m > 12 for m in meses):
+            raise Invalido("mês chuvoso: de 1 a 12")
+        cfg["chuva_meses"] = meses
+    if "chuva_fator" in dados:
+        cfg["chuva_fator"] = _texto(obras._decimal(dados["chuva_fator"], "fator de chuva"))
+    _calendario(obra, cfg, [], date.fromisoformat(cfg["inicio"]).year)  # valida
+    with con:
+        _gravar_config(con, obra_id, cfg)
+    return plano(con, obra_id)
+
+
+def _gravar_config(con: sqlite3.Connection, obra_id: str, cfg: dict) -> None:
+    campos = dict(inicio=cfg["inicio"], jornada=json.dumps(cfg["jornada"]), chuva_meses=json.dumps(cfg["chuva_meses"]),
+                  chuva_fator=cfg["chuva_fator"])
+    atual = _config(con, obra_id)
+    if atual:
+        _atualizar(con, "calendario", atual["id"], **campos)
+    else:
+        _inserir(con, "calendario", obra_id=obra_id, **campos)
+
+
+def criar_feriado(con: sqlite3.Connection, obra_id: str, dados: dict) -> dict:
+    obra = obras.obter_obra(con, obra_id)
+    dia = _data(dados.get("data"), "data")
+    trabalha = bool(dados.get("trabalha"))
+    oficiais = {d: nome for d, nome, _ in feriados(dia.year, obra["uf"], obra["municipio"] or "")}
+    if trabalha and dia not in oficiais:
+        raise Invalido(f"{_br(dia)} não é feriado pré-carregado; só dá para marcar “trabalha” em feriado")
+    nome = oficiais[dia] if trabalha else str(dados.get("nome") or "").strip()
+    if not nome:
+        raise Invalido("dê um nome ao dia parado (ex.: Carnaval, Corpus Christi, recesso)")
+    if any(f["data"] == dia.isoformat() for f in _feriados_da_obra(con, obra_id)) or (not trabalha and dia in oficiais):
+        raise Invalido(f"{_br(dia)} já está no calendário")
+    with con:
+        _inserir(con, "feriado", obra_id=obra_id, data=dia.isoformat(), nome=nome, trabalha=int(trabalha))
+    return plano(con, obra_id)
+
+
+def excluir_feriado(con: sqlite3.Connection, feriado_id: str) -> dict:
+    f = _linha(con, "SELECT obra_id FROM feriado WHERE id=? AND excluido_em IS NULL", feriado_id)
+    with con:
+        _excluir(con, "feriado", "id=?", feriado_id)
+    return plano(con, f["obra_id"])
+
+
+# ---------------------------------------------------------------- leitura do banco
+
+def _tarefas(con: sqlite3.Connection, obra_id: str) -> list[dict]:
+    return _linhas(con, f"SELECT id, {', '.join(_CAMPOS_TAREFA)} FROM tarefa WHERE obra_id=? AND excluido_em IS NULL "
+                        "ORDER BY ordem, criado_em", obra_id)
+
+
+def _dependencias(con: sqlite3.Connection, obra_id: str) -> list[dict]:
+    linhas = _linhas(con, """SELECT id, predecessora_id AS de, sucessora_id AS para, tipo, defasagem, corridos FROM dependencia
+                             WHERE obra_id=? AND excluido_em IS NULL ORDER BY criado_em, rowid""", obra_id)
+    return [d | {"corridos": bool(d["corridos"])} for d in linhas]
+
+
+def _vinculos(con: sqlite3.Connection, obra_id: str) -> list[dict]:
+    return _linhas(con, """SELECT id, tarefa_id, item_eap_id, fracao FROM tarefa_item
+                           WHERE obra_id=? AND excluido_em IS NULL ORDER BY rowid""", obra_id)
+
+
+def _tarefa(con: sqlite3.Connection, tarefa_id: str) -> dict:
+    try:
+        return _linha(con, f"SELECT id, obra_id, {', '.join(_CAMPOS_TAREFA)} FROM tarefa WHERE id=? AND excluido_em IS NULL",
+                      tarefa_id)
+    except NaoEncontrado:
+        raise NaoEncontrado("tarefa não encontrada") from None
+
+
+def _em_arvore(tarefas: list[dict]) -> list[dict]:
+    """Tarefas na ordem de exibição, com `numero` e `nivel`; quem perdeu o pai sobe para a raiz."""
+    ids = {t["id"] for t in tarefas}
+    filhos: dict[str | None, list[dict]] = {}
+    for t in tarefas:
+        filhos.setdefault(t["pai_id"] if t["pai_id"] in ids else None, []).append(t)
+    saida: list[dict] = []
+
+    def descer(pai: str | None, prefixo: str, nivel: int) -> None:
+        for n, t in enumerate(filhos.get(pai, []), start=1):
+            numero = f"{prefixo}{n}"
+            saida.append(t | {"numero": numero, "nivel": nivel})
+            descer(t["id"], numero + ".", nivel + 1)
+
+    descer(None, "", 1)
+    return saida
+
+
+# ---------------------------------------------------------------- valores do orçamento
+
+class _Valores:
+    """Custo meta e preço de venda de cada item do meta, e o que cabe a cada tarefa pelos vínculos."""
+
+    def __init__(self, con: sqlite3.Connection, obra: dict, vinculos: list[dict], tarefas_vivas: set[str]):
+        ids = {o["tipo"]: o["id"] for o in obra["orcamentos"]}
+        self.meta = obras.montar(con, ids["meta"]) if "meta" in ids else None
+        self.venda = obras.montar(con, ids["venda"]) if "venda" in ids else None
+        zero = Decimal("0.00")
+        self.itens: dict[str, dict] = {}
+        self.partes: dict[str, dict[str, tuple[Decimal, Decimal]]] = {}  # tarefa -> item -> (meta, venda)
+        self.sem_tarefa = {"meta": zero, "venda": zero, "itens": 0}
+        self.total = {"meta": Decimal(self.meta["totais"]["custo_total"]) if self.meta else zero,
+                      "venda": Decimal(self.venda["totais"]["preco_total"]) if self.venda else zero}
+        if not self.meta:
+            return
+        venda = {l["id"]: Decimal(l["preco_total"]) for l in self.venda["linhas"] if l["tipo"] == "item"}
+        etapa: dict[str, dict] = {}
+        for l in self.meta["linhas"]:
+            etapa[l["id"]] = etapa[l["pai"]] if l["pai"] else l
+            if l["tipo"] == "item":
+                self.itens[l["id"]] = {"id": l["id"], "numero": l["numero"], "descricao": l["descricao"],
+                                       "meta": Decimal(l["custo_total"]), "venda": venda.pop(l["venda_id"], zero),
+                                       "etapa": etapa[l["id"]]}
+        por_item: dict[str, list[tuple[str, Decimal]]] = {}
+        for v in vinculos:
+            if v["item_eap_id"] in self.itens and v["tarefa_id"] in tarefas_vivas:
+                por_item.setdefault(v["item_eap_id"], []).append((v["tarefa_id"], Decimal(v["fracao"])))
+        for item_id, item in self.itens.items():
+            ligados = por_item.get(item_id, [])
+            fracoes = [f for _, f in ligados]
+            resto = Decimal(1) - sum(fracoes, Decimal(0))
+            # fração que sobra de 1 fica sem tarefa; diferença de dízima (1/3 + 1/3 + 1/3) não conta
+            sobra = resto > Decimal("0.000001")
+            pesos = fracoes + ([resto] if sobra else [])
+            metas, vendas = fisico.distribuir(item["meta"], pesos), fisico.distribuir(item["venda"], pesos)
+            for (tarefa_id, _), m, v in zip(ligados, metas, vendas):
+                self.partes.setdefault(tarefa_id, {})[item_id] = (m, v)
+            item["fracao_livre"] = resto if sobra else Decimal(0)
+            if sobra:
+                self.sem_tarefa["meta"] += metas[-1]
+                self.sem_tarefa["venda"] += vendas[-1]
+                self.sem_tarefa["itens"] += 1
+        # itens da venda que não têm correspondente no meta não entram em tarefa nenhuma
+        for valor in venda.values():
+            self.sem_tarefa["venda"] += valor
+            self.sem_tarefa["itens"] += 1
+
+    def da_tarefa(self, tarefa_id: str) -> tuple[Decimal, Decimal]:
+        partes = self.partes.get(tarefa_id, {}).values()
+        return sum((m for m, _ in partes), Decimal("0.00")), sum((v for _, v in partes), Decimal("0.00"))
+
+
+# ---------------------------------------------------------------- cálculo do plano
+
+class _Plano:
+    """Tudo o que o plano e o físico-financeiro precisam: tarefas em árvore, caminho crítico, datas e valores."""
+
+    def __init__(self, con: sqlite3.Connection, obra_id: str):
+        self.obra = obras.obter_obra(con, obra_id)
+        self.cfg = _config(con, obra_id) or _config_padrao(con)
+        self.proprios = _feriados_da_obra(con, obra_id)
+        self.tarefas = _em_arvore(_tarefas(con, obra_id))
+        self.por_id = {t["id"]: t for t in self.tarefas}
+        self.deps = [d for d in _dependencias(con, obra_id) if d["de"] in self.por_id and d["para"] in self.por_id]
+        self.vinculos = _vinculos(con, obra_id)
+        self.valores = _Valores(con, self.obra, self.vinculos, set(self.por_id))
+        self.folhas = [t for t in self.tarefas if t["tipo"] != "resumo"]
+        self.linha: LinhaDoTempo | None = None
+        self.cpm: cpm.Resultado | None = None
+        if self.cfg["inicio"]:
+            inicio = date.fromisoformat(self.cfg["inicio"])
+            self.linha = LinhaDoTempo(_calendario(self.obra, self.cfg, self.proprios, inicio.year), inicio)
+            self._calcular()
+
+    def _calcular(self) -> None:
+        linha = self.linha
+        externas = {t["id"]: bool(t["externa"]) for t in self.folhas}
+        entrada = [cpm.Tarefa(t["id"], 0 if t["tipo"] == "marco" else t["duracao"],
+                              linha.indice(date.fromisoformat(t["nao_antes"])) if t["nao_antes"] else None,
+                              linha.indice(date.fromisoformat(t["limite"]) + timedelta(days=1)) if t["limite"] else None)
+                   for t in self.folhas]
+        try:
+            self.cpm = cpm.calcular(entrada, [cpm.Dependencia(d["de"], d["para"], d["tipo"], d["defasagem"], d["corridos"])
+                                             for d in self.deps],
+                                    lambda t, inicio: linha.fim(inicio, t.duracao, externas[t.id]), linha.corridos)
+        except cpm.Ciclo as erro:
+            def curto(t: dict) -> str:
+                nome = t["nome"] if len(t["nome"]) <= 32 else t["nome"][:30].rstrip() + "…"
+                return f"{t['numero']} {nome}"
+            nomes = [curto(self.por_id[i]) for i in erro.tarefas]
+            raise Invalido("dependência circular: " + " → ".join(nomes + nomes[:1])
+                           + ". Uma tarefa não pode depender, mesmo indiretamente, dela mesma.") from erro
+
+    def distribuicao(self, t: dict) -> tuple[list[date], list[Decimal]]:
+        """Dias de trabalho de uma tarefa folha e o peso de cada um (rendimento do dia × curva da tarefa)."""
+        d = self.cpm.tarefas[t["id"]]
+        if d.termino_cedo > d.inicio_cedo:
+            dias = self.linha.rendimentos(d.inicio_cedo, d.termino_cedo, bool(t["externa"]))
+            return [dia for dia, _ in dias], fisico.pesos([r for _, r in dias], t["curva"])
+        return [self.datas(t)["inicio"]], [Decimal(1)]
+
+    def datas(self, t: dict) -> dict:
+        """Datas de calendário de uma tarefa folha."""
+        d, linha = self.cpm.tarefas[t["id"]], self.linha
+        if d.termino_cedo > d.inicio_cedo:
+            inicio, termino = linha.data(d.inicio_cedo), linha.data(d.termino_cedo - 1)
+        else:  # marco: fecha o dia em que a predecessora termina
+            no_fim = d.inicio_cedo > 0 and not (t["nao_antes"] and d.restricao_domina) and any(
+                x["para"] == t["id"] for x in self.deps)
+            inicio = termino = linha.data(d.inicio_cedo - 1 if no_fim else d.inicio_cedo)
+        tarde_fim = linha.data(max(d.termino_tarde - 1, 0)) if d.termino_tarde > d.inicio_tarde else None
+        inicio_tarde = linha.data(max(d.inicio_tarde, 0))
+        return {"inicio": inicio, "termino": termino, "inicio_tarde": inicio_tarde,
+                "termino_tarde": tarde_fim or inicio_tarde}
+
+
+def _predecessoras(p: _Plano, tarefa_id: str) -> str:
+    partes = []
+    for d in p.deps:
+        if d["para"] == tarefa_id:
+            sufixo = "" if d["tipo"] == "TI" and not d["defasagem"] else d["tipo"]
+            if d["defasagem"]:
+                sufixo = (sufixo or "TI") + f"{d['defasagem']:+d}" + ("c" if d["corridos"] else "")
+            partes.append(p.por_id[d["de"]]["numero"] + sufixo)
+    return "; ".join(partes)
+
+
+def _memoria(t: dict, horas_dia: Decimal) -> str:
+    if not t["memoria"]:
+        return ""
+    if not t["horas"] or Decimal(t["horas"]) == 0:
+        return t["memoria"]
+    horas = Decimal(t["horas"])
+    conta = horas / (t["equipe"] * horas_dia)
+    calculada = fisico.duracao_por_mao_de_obra(horas, t["equipe"], horas_dia)
+    texto = (f"{t['memoria']} ÷ ({t['equipe']} × {_num_curto(horas_dia)} h por dia) = {_num(conta)} → "
+             f"{calculada} dia{'s' if calculada > 1 else ''}")
+    if calculada != t["duracao"]:
+        texto += f". Duração digitada: {t['duracao']} dia{'s' if t['duracao'] != 1 else ''}"
+    return texto
+
+
+def plano(con: sqlite3.Connection, obra_id: str, base_id: str | None = None) -> dict:
+    """Cronograma calculado, pronto para a tela: tarefas com datas, folgas e valores, dependências, avisos e o
+    `estado` bruto (usado pelo desfazer)."""
+    p = _Plano(con, obra_id)
+    v = p.valores
+    base = _copia_da_base(con, obra_id, base_id) if base_id else None
+    saida, calculadas = [], {}
+    horas_dia = Decimal(max(Decimal(h) for h in p.cfg["jornada"]))
+    filhos: dict[str, list[str]] = {}
+    for t in p.tarefas:
+        if t["pai_id"] in p.por_id:
+            filhos.setdefault(t["pai_id"], []).append(t["id"])
+    itens_de: dict[str, list[dict]] = {}
+    for x in p.vinculos:
+        if x["item_eap_id"] in v.itens and x["tarefa_id"] in p.por_id:
+            item = v.itens[x["item_eap_id"]]
+            itens_de.setdefault(x["tarefa_id"], []).append({"id": item["id"], "numero": item["numero"],
+                                                            "descricao": item["descricao"], "fracao": x["fracao"]})
+
+    for t in reversed(p.tarefas):  # de baixo para cima: o resumo enxerga os filhos já calculados
+        c = {"id": t["id"], "pai_id": t["pai_id"] if t["pai_id"] in p.por_id else None, "numero": t["numero"],
+             "nivel": t["nivel"], "tipo": t["tipo"], "nome": t["nome"], "duracao": t["duracao"], "equipe": t["equipe"],
+             "externa": bool(t["externa"]), "curva": t["curva"], "nao_antes": t["nao_antes"], "limite": t["limite"],
+             "local_id": t["local_id"], "memoria": _memoria(t, horas_dia), "calculavel": bool(t["horas"]) and Decimal(t["horas"]) > 0,
+             "predecessoras": _predecessoras(p, t["id"]), "itens": itens_de.get(t["id"], []),
+             "inicio": None, "termino": None, "inicio_tarde": None, "termino_tarde": None, "folga_total": None,
+             "folga_livre": None, "critica": False, "restricao_domina": False}
+        if t["tipo"] == "resumo":
+            abaixo = [calculadas[f] for f in filhos.get(t["id"], [])]
+            meta = sum((Decimal(f["custo_meta"]) for f in abaixo), Decimal("0.00"))
+            venda = sum((Decimal(f["valor_venda"]) for f in abaixo), Decimal("0.00"))
+            datados = [f for f in abaixo if f["inicio"]]
+            c |= {"predecessoras": "", "memoria": "", "itens": []}
+            if datados and p.linha:
+                inicio, termino = min(f["inicio"] for f in datados), max(f["termino"] for f in datados)
+                c |= {"inicio": inicio, "termino": termino,
+                      "duracao": p.linha.indice(date.fromisoformat(termino)) - p.linha.indice(date.fromisoformat(inicio)) + 1,
+                      "critica": any(f["critica"] for f in datados),
+                      "folga_total": min(f["folga_total"] for f in datados)}
+            else:
+                c["duracao"] = 0
+        else:
+            meta, venda = v.da_tarefa(t["id"])
+            if p.cpm:
+                d = p.cpm.tarefas[t["id"]]
+                c |= {k: x.isoformat() for k, x in p.datas(t).items()}
+                c |= {"folga_total": d.folga_total, "folga_livre": d.folga_livre, "critica": d.critica,
+                      "restricao_domina": d.restricao_domina}
+        c |= {"custo_meta": _texto(meta), "valor_venda": _texto(venda)}
+        if base and c["termino"] and t["id"] in base["tarefas"]:
+            b = base["tarefas"][t["id"]]
+            c |= {"base_inicio": b["inicio"], "base_termino": b["termino"],
+                  "desvio_dias": p.linha.indice(date.fromisoformat(c["termino"])) - p.linha.indice(date.fromisoformat(b["termino"]))}
+        calculadas[t["id"]] = c
+        saida.append(c)
+    saida.reverse()
+
+    folhas = [c for c in saida if c["tipo"] != "resumo" and c["inicio"]]
+    prazo = None
+    if folhas:
+        inicio = date.fromisoformat(min(c["inicio"] for c in folhas))
+        termino = date.fromisoformat(max(c["termino"] for c in folhas))
+        prazo = {"inicio": inicio.isoformat(), "termino": termino.isoformat(), "dias_uteis": p.cpm.prazo,
+                 "dias_corridos": (termino - inicio).days + 1}
+    resposta = {
+        "obra_id": obra_id, "tem_meta": v.meta is not None, "inicio": p.cfg["inicio"],
+        "calendario": {"jornada": p.cfg["jornada"], "chuva_meses": p.cfg["chuva_meses"], "chuva_fator": p.cfg["chuva_fator"],
+                       "feriados": _lista_feriados(p.obra, p.proprios, date.fromisoformat(prazo["inicio"]),
+                                                   date.fromisoformat(prazo["termino"])) if prazo else []},
+        "tarefas": saida,
+        "dependencias": [d | {"de_numero": p.por_id[d["de"]]["numero"], "para_numero": p.por_id[d["para"]]["numero"]}
+                         for d in p.deps],
+        "prazo": prazo,
+        "criticas": sum(1 for c in folhas if c["critica"]),
+        "totais": {"venda": _texto(v.total["venda"]), "meta": _texto(v.total["meta"])},
+        "nao_programado": {"venda": _texto(v.sem_tarefa["venda"]), "meta": _texto(v.sem_tarefa["meta"]),
+                           "itens": v.sem_tarefa["itens"]},
+        "itens_livres": [{"id": i["id"], "numero": i["numero"], "descricao": i["descricao"], "fracao": _texto(i["fracao_livre"])}
+                         for i in v.itens.values() if i["fracao_livre"] > 0] if saida else [],
+        "avisos": _avisos(p, saida, v) if saida else [],
+        "linhas_base": _listar_bases(con, obra_id),
+        "estado": {"calendario": {k: p.cfg[k] for k in ("inicio", "jornada", "chuva_meses", "chuva_fator")},
+                   "tarefas": [{k: t[k] for k in ("id", *_CAMPOS_TAREFA)} for t in p.tarefas],
+                   "dependencias": [{k: d[k] for k in ("id", "de", "para", "tipo", "defasagem", "corridos")} for d in p.deps],
+                   "vinculos": [x for x in p.vinculos if x["tarefa_id"] in p.por_id]},
+    }
+    if not saida:
+        resposta["nao_programado"] = {"venda": "0.00", "meta": "0.00", "itens": 0}
+    if base and prazo:
+        resposta["base"] = {"id": base_id, "nome": base["nome"], "inicio": base["inicio"], "termino": base["termino"],
+                            "desvio_dias": p.linha.indice(date.fromisoformat(prazo["termino"]))
+                            - p.linha.indice(date.fromisoformat(base["termino"]))}
+    return resposta
+
+
+def _avisos(p: _Plano, tarefas: list[dict], v: _Valores) -> list[dict]:
+    avisos = []
+    for c in tarefas:
+        if c["tipo"] == "resumo" or not c["inicio"]:
+            continue
+        if c["limite"] and c["termino"] > c["limite"]:
+            dias = -c["folga_total"] if c["folga_total"] < 0 else 1
+            avisos.append({"tipo": "limite", "tarefa_id": c["id"],
+                           "texto": f"“{c['nome']}” termina em {_br(date.fromisoformat(c['termino']))}, depois da data limite "
+                                    f"({_br(date.fromisoformat(c['limite']))}): faltam {dias} dia{'s' if dias > 1 else ''} "
+                                    "útil(eis) para caber. Reduza durações no caminho crítico ou reveja a data."})
+        elif c["nao_antes"] and c["restricao_domina"]:
+            avisos.append({"tipo": "nao_antes", "tarefa_id": c["id"],
+                           "texto": f"“{c['nome']}” começa em {_br(date.fromisoformat(c['inicio']))} por causa da restrição "
+                                    "“não iniciar antes de”, e não pelas dependências. Confira se a data ainda vale."})
+    if v.sem_tarefa["itens"]:
+        n = v.sem_tarefa["itens"]
+        avisos.append({"tipo": "sem_tarefa", "tarefa_id": None,
+                       "texto": f"{n} ite{'ns' if n > 1 else 'm'} do orçamento sem tarefa (venda R$ {_num(v.sem_tarefa['venda'])}, "
+                                f"meta R$ {_num(v.sem_tarefa['meta'])}): fica{'m' if n > 1 else ''} fora do físico-financeiro "
+                                "até ser ligado a uma tarefa."})
+    return avisos
+
+
+# ---------------------------------------------------------------- geração a partir do orçamento meta
+
+def _mao_de_obra(arvore: precos.Arvore, coeficientes: dict[int, Decimal]) -> tuple[str, Decimal] | None:
+    """(profissional, horas por unidade) da mão de obra que comanda: o oficial com mais horas; sem oficial, o
+    ajudante com mais horas. Encargos complementares (EPI, alimentação…) não são gente."""
+    oficiais, ajudantes = [], []
+    for insumo, coef in coeficientes.items():
+        dado = arvore.insumo(insumo)
+        if not dado or dado["classe"] != "mao_obra" or str(dado["unidade"]).strip().upper() != "H":
+            continue
+        nome = dado["descricao"].upper()
+        if "ENCARGOS COMPLEMENTARES" in nome or nome.startswith(_ENCARGOS):
+            continue
+        (ajudantes if nome.startswith(_AJUDANTES) else oficiais).append((coef, dado["descricao"]))
+    escolhidos = oficiais or ajudantes
+    if not escolhidos:
+        return None
+    coef, nome = max(escolhidos)
+    return nome, coef
+
+
+def _horas_do_item(con: sqlite3.Connection, con_bases: sqlite3.Connection, arvores: precos._Arvores, l: dict,
+                   quantidade: Decimal) -> tuple[Decimal, str]:
+    """Horas de trabalho do item (Σ c_MO × Q, ou quantidade ÷ produção da equipe no SICRO) e de onde vieram."""
+    o = l["origem"]
+    arvore = arvores.de(o["uf"], o["regime"], o["mes"])
+    if o["tipo"] == "COMPOSICAO" and o["base"] == "SICRO" and arvore.ref:
+        estrutura = bases.sicro_estrutura(con_bases, arvore.ref[1], o["codigo"])
+        if estrutura and estrutura.producao > 0:
+            horas = quantidade / estrutura.producao
+            return horas, (f"produção da equipe {_num_curto(estrutura.producao)} {l['unidade']}/h: "
+                           f"{_num_curto(quantidade)} ÷ {_num_curto(estrutura.producao)} = {_num(horas)} h")
+    coeficientes: dict[int, Decimal] = {}
+
+    def acumular(parcela: dict[int, Decimal], vezes: Decimal) -> None:
+        for insumo, coef in parcela.items():
+            coeficientes[insumo] = coeficientes.get(insumo, Decimal(0)) + coef * vezes
+
+    if o["tipo"] == "COMPOSICAO":
+        acumular(arvore.explosao(o["codigo"]), Decimal(1))
+    elif o["tipo"] == "HN":
+        for i in precos._itens_hn(con, o.get("composicao_hn_id") or ""):
+            if i["tipo"] == "INSUMO":
+                acumular({i["codigo"]: Decimal(1)}, Decimal(i["coeficiente"]))
+            elif i["tipo"] == "COMPOSICAO":
+                acumular(arvore.explosao(i["codigo"]), Decimal(i["coeficiente"]))
+    achado = _mao_de_obra(arvore, coeficientes)
+    if not achado:
+        return Decimal(0), ""
+    nome, coef = achado
+    horas = coef * quantidade
+    return horas, f"{nome}: {_num(horas)} h"
+
+
+def _externa(obra: dict, nomes: list[str]) -> bool:
+    if obra["tipologia"] == "pavimentacao":
+        return True
+    texto = " ".join(nomes).lower()
+    return any(palavra in texto for palavra in _EXTERNAS)
+
+
+def gerar(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str, dados: dict) -> dict:
+    """Rascunho do cronograma a partir do orçamento meta: tarefas, durações pela mão de obra e sequência."""
+    obra = obras.obter_obra(con, obra_id)
+    ids = {o["tipo"]: o["id"] for o in obra["orcamentos"]}
+    if "meta" not in ids:
+        raise Invalido("o cronograma nasce do orçamento meta: crie o orçamento meta antes de gerar o planejamento")
+    agrupamento = obras._escolha(dados.get("agrupamento", "etapa"), AGRUPAMENTOS, "agrupamento")
+    sequencia = obras._escolha(dados.get("sequencia", "serie"), SEQUENCIAS, "sequência")
+    equipe = _inteiro(dados.get("equipe", 1), "equipe", 1)
+    cfg = _config(con, obra_id) or _config_padrao(con)
+    if dados.get("inicio"):
+        cfg["inicio"] = _data(dados["inicio"], "início da obra").isoformat()
+    if not cfg["inicio"]:
+        raise Invalido("informe a data de início da obra")
+    if _tarefas(con, obra_id) and not dados.get("substituir"):
+        raise Invalido("esta obra já tem cronograma; para gerar de novo, confirme substituir o cronograma atual")
+    meta = obras.montar(con, ids["meta"])
+    itens = [l for l in meta["linhas"] if l["tipo"] == "item"]
+    if not itens:
+        raise Invalido("o orçamento meta ainda não tem itens")
+    horas_dia = max(Decimal(h) for h in cfg["jornada"])
+    fator = obras._fatores(meta)
+    arvores = precos._Arvores(con_bases, meta["base"], precos.trocas_do_orcamento(con, meta["id"]))
+    por_id = {l["id"]: l for l in meta["linhas"]}
+    locais = {l["id"]: l for l in obra["locais"]}
+    horas = {l["id"]: _horas_do_item(con, con_bases, arvores, l, Decimal(l["quantidade"]) * fator[l["id"]]) for l in itens}
+    filhos: dict[str | None, list[dict]] = {}
+    for l in meta["linhas"]:
+        filhos.setdefault(l["pai"], []).append(l)
+    tem_item: set[str] = set()
+    for l in itens:
+        pai = l["pai"]
+        while pai and pai not in tem_item:
+            tem_item.add(pai)
+            pai = por_id[pai]["pai"]
+
+    def caminho(l: dict) -> list[str]:
+        nomes = [l["descricao"]]
+        while l["pai"]:
+            l = por_id[l["pai"]]
+            nomes.append(l["descricao"])
+        return nomes
+
+    ordem_das_folhas: list[str] = []
+
+    def criar(pai_id: str | None, ordem: int, nome: str, partes: list[tuple[dict, Decimal]], nomes: list[str],
+              local_id: str | None = None) -> None:
+        """Tarefa com os itens (item, fração) dados; a duração vem das horas somadas."""
+        total = sum((horas[l["id"]][0] * f for l, f in partes), Decimal(0))
+        if len(partes) == 1 and partes[0][1] == 1:
+            memoria = horas[partes[0][0]["id"]][1]
+        else:
+            memoria = f"{_num(total)} h da mão de obra que comanda cada item" if total else ""
+        tarefa_id = _inserir(con, "tarefa", obra_id=obra_id, pai_id=pai_id, ordem=ordem, tipo="tarefa", nome=nome,
+                             duracao=fisico.duracao_por_mao_de_obra(total, equipe, horas_dia), equipe=equipe,
+                             horas=_texto(total), memoria=memoria or "sem mão de obra na composição: 1 dia (ajuste a duração)",
+                             externa=int(_externa(obra, nomes)), curva="linear", local_id=local_id)
+        for l, fracao in partes:
+            _inserir(con, "tarefa_item", obra_id=obra_id, tarefa_id=tarefa_id, item_eap_id=l["id"], fracao=_texto(fracao))
+        ordem_das_folhas.append(tarefa_id)
+
+    def por_local(grupo: list[dict]) -> dict[str | None, list[tuple[dict, Decimal]]]:
+        """Itens de uma subetapa repartidos pelos locais em que têm quantidade (None = sem local)."""
+        saida: dict[str | None, list[tuple[dict, Decimal]]] = {}
+        for l in grupo:
+            distribuido = [(q["local_id"], Decimal(q["quantidade"]) * locais[q["local_id"]]["repeticao"])
+                           for q in l["quantidades_local"] if q["local_id"] in locais and Decimal(q["quantidade"]) > 0]
+            soma = sum((q for _, q in distribuido), Decimal(0))
+            if not distribuido or soma <= 0:
+                saida.setdefault(None, []).append((l, Decimal(1)))
+            else:
+                for local_id, q in distribuido:
+                    saida.setdefault(local_id, []).append((l, q / soma))
+        return saida
+
+    def descer(pai_eap: str | None, pai_tarefa: str | None) -> None:
+        ordem = 0
+        diretos = [l for l in filhos.get(pai_eap, []) if l["tipo"] == "item"]
+        if agrupamento == "etapa" and diretos:
+            grupo = por_id[pai_eap]
+            repartido = por_local(diretos)
+            for local_id in [k for k in locais if k in repartido] + ([None] if None in repartido else []):
+                nome = grupo["descricao"] + (f" — {locais[local_id]['nome']}" if local_id else "")
+                criar(pai_tarefa, ordem, nome, repartido[local_id], caminho(grupo), local_id)
+                ordem += 1
+        for l in filhos.get(pai_eap, []):
+            if l["tipo"] == "item":
+                if agrupamento == "item":
+                    criar(pai_tarefa, ordem, l["descricao"], [(l, Decimal(1))], caminho(l))
+                    ordem += 1
+            elif l["id"] in tem_item:
+                netos = filhos.get(l["id"], [])
+                so_itens = all(n["tipo"] == "item" for n in netos)
+                repartido = por_local([n for n in netos if n["tipo"] == "item"]) if agrupamento == "etapa" else {}
+                if agrupamento == "etapa" and so_itens and len(repartido) == 1:
+                    descer_em_tarefa(l, pai_tarefa, ordem)
+                else:
+                    resumo = _inserir(con, "tarefa", obra_id=obra_id, pai_id=pai_tarefa, ordem=ordem, tipo="resumo",
+                                      nome=l["descricao"], duracao=0)
+                    descer(l["id"], resumo)
+                ordem += 1
+
+    def descer_em_tarefa(grupo: dict, pai_tarefa: str | None, ordem: int) -> None:
+        """Subetapa só de itens, sem repartição por local: vira uma tarefa única."""
+        (local_id, partes), = por_local(filhos[grupo["id"]]).items()
+        nome = grupo["descricao"] + (f" — {locais[local_id]['nome']}" if local_id else "")
+        criar(pai_tarefa, ordem, nome, partes, caminho(grupo), local_id)
+
+    with con:
+        for tabela in ("tarefa", "tarefa_item", "dependencia"):
+            _excluir(con, tabela, "obra_id=?", obra_id)
+        _gravar_config(con, obra_id, cfg)
+        descer(None, None)
+        if sequencia == "serie":
+            for de, para in zip(ordem_das_folhas, ordem_das_folhas[1:]):
+                _inserir(con, "dependencia", obra_id=obra_id, predecessora_id=de, sucessora_id=para, tipo="TI", defasagem=0)
+        sem_par = _ligar_pelo_modelo(con, obra_id, dados.get("modelo_id")) if sequencia == "modelo" else None
+    resposta = plano(con, obra_id)
+    if sem_par:
+        resposta["avisos"].insert(0, {"tipo": "modelo", "texto": "Atividades do modelo sem etapa ou tarefa de mesmo nome nesta "
+                                                               f"obra (ficaram sem ligação): {', '.join(sem_par)}."})
+    return resposta
+
+
+def _ligar_pelo_modelo(con: sqlite3.Connection, obra_id: str, modelo_id: str | None) -> list[str]:
+    """Liga as tarefas geradas pelas dependências de um modelo de sequência. Cada atividade do modelo casa, pelo
+    nome, com uma etapa ou tarefa da obra; dentro de uma etapa as tarefas ficam em série. Devolve as atividades
+    do modelo que não casaram com nada."""
+    linhas = _linhas(con, "SELECT * FROM modelo_sequencia WHERE id=? AND excluido_em IS NULL", modelo_id or "")
+    if not linhas:
+        raise Invalido("escolha o modelo de sequência (os modelos chegam pelo pacote do assistente)")
+    modelo = linhas[0]
+    tarefas = _em_arvore(_tarefas(con, obra_id))
+    filhos: dict[str | None, list[dict]] = {}
+    for t in tarefas:
+        filhos.setdefault(t["pai_id"], []).append(t)
+
+    def folhas(t: dict) -> list[dict]:
+        if t["tipo"] != "resumo":
+            return [t]
+        return [f for filho in filhos.get(t["id"], []) for f in folhas(filho)]
+
+    def chave(texto: str) -> str:
+        return bases.normalizar(texto)
+
+    def casar(atividade: str) -> dict | None:
+        alvo = chave(atividade)
+        iguais = [t for t in tarefas if chave(t["nome"]) == alvo]
+        contidos = [t for t in tarefas if alvo in chave(t["nome"]) or chave(t["nome"]) in alvo]
+        return (iguais or contidos or [None])[0]
+
+    pares = {a["nome"]: casar(a["nome"]) for a in json.loads(modelo["atividades"])}
+    ligados: set[tuple[str, str]] = set()
+
+    def ligar(de: str, para: str, tipo: str = "TI", defasagem: int = 0) -> None:
+        if de != para and (de, para) not in ligados:
+            ligados.add((de, para))
+            _inserir(con, "dependencia", obra_id=obra_id, predecessora_id=de, sucessora_id=para, tipo=tipo, defasagem=defasagem)
+
+    for t in {id(x): x for x in pares.values() if x}.values():   # dentro de cada etapa casada, em série
+        dentro = folhas(t)
+        for de, para in zip(dentro, dentro[1:]):
+            ligar(de["id"], para["id"])
+    for d in json.loads(modelo["dependencias"]):
+        de, para = pares.get(d["de"]), pares.get(d["para"])
+        if de and para:
+            origem, destino = folhas(de), folhas(para)
+            if origem and destino:
+                # término da última tarefa da etapa anterior → início da primeira da seguinte (II parte da primeira)
+                ligar((origem[0] if d["tipo"] in ("II", "IT") else origem[-1])["id"],
+                      (destino[-1] if d["tipo"] in ("TT", "IT") else destino[0])["id"], d["tipo"], d["defasagem"])
+    return [nome for nome, t in pares.items() if t is None]
+
+
+# ---------------------------------------------------------------- edição
+
+def _gravar_e_conferir(con: sqlite3.Connection, obra_id: str, mudar) -> dict:
+    """Aplica `mudar()` e devolve o plano; se o resultado não fecha (ciclo), desfaz tudo e avisa."""
+    try:
+        with con:
+            mudar()
+            return plano(con, obra_id)
+    except cpm.Ciclo as erro:  # o plano já traduz o ciclo em Invalido; isto é só garantia
+        raise Invalido(str(erro)) from erro
+
+
+def _campos_editaveis(dados: dict, atual: dict) -> dict:
+    campos: dict = {}
+    if "nome" in dados:
+        campos["nome"] = str(dados["nome"] or "").strip()
+        if not campos["nome"]:
+            raise Invalido("dê um nome à tarefa")
+    if atual["tipo"] == "resumo":
+        return campos
+    if "tipo" in dados and dados["tipo"] != atual["tipo"]:
+        campos["tipo"] = obras._escolha(dados["tipo"], ("tarefa", "marco"), "tipo")
+        if campos["tipo"] == "marco":
+            campos["duracao"] = 0
+        elif "duracao" not in dados:
+            campos["duracao"] = 1
+    if "equipe" in dados:
+        campos["equipe"] = _inteiro(dados["equipe"], "equipe", 1)
+    if "duracao" in dados:
+        campos["duracao"] = _inteiro(dados["duracao"], "duração", 0)
+        if campos["duracao"] == 0 and campos.get("tipo", atual["tipo"]) != "marco":
+            campos["tipo"] = "marco"
+        elif campos["duracao"] > 0 and campos.get("tipo", atual["tipo"]) == "marco":
+            campos["tipo"] = "tarefa"
+    if "externa" in dados:
+        campos["externa"] = int(bool(dados["externa"]))
+    if "curva" in dados:
+        campos["curva"] = obras._escolha(dados["curva"], fisico.CURVAS, "curva")
+    for campo, rotulo in (("nao_antes", "não iniciar antes de"), ("limite", "data limite")):
+        if campo in dados:
+            campos[campo] = _data(dados[campo], rotulo).isoformat() if dados[campo] else None
+    return campos
+
+
+def criar_tarefa(con: sqlite3.Connection, obra_id: str, dados: dict) -> dict:
+    obras.obter_obra(con, obra_id)
+    cfg = _config(con, obra_id)
+    if not cfg:
+        if not dados.get("inicio"):
+            raise Invalido("informe a data de início da obra")
+        cfg = _config_padrao(con) | {"inicio": _data(dados["inicio"], "início da obra").isoformat()}
+    tipo = obras._escolha(dados.get("tipo", "tarefa"), TIPOS_TAREFA, "tipo")
+    base = {"tipo": tipo}
+    campos = {"duracao": 0 if tipo != "tarefa" else 1, "equipe": 1, "externa": 0, "curva": "linear"} | _campos_editaveis(
+        dados | {"nome": dados.get("nome")}, base)
+    campos.pop("tipo", None)
+    if tipo == "tarefa" and campos["duracao"] == 0:
+        tipo = "marco"
+    pai_id = dados.get("pai_id") or None
+    if pai_id and _tarefa(con, pai_id)["tipo"] != "resumo":
+        raise Invalido("só uma tarefa-resumo (etapa) pode ter tarefas dentro")
+    irmas = [t["ordem"] for t in _tarefas(con, obra_id) if t["pai_id"] == pai_id]
+
+    def mudar() -> None:
+        _gravar_config(con, obra_id, cfg)
+        _inserir(con, "tarefa", obra_id=obra_id, pai_id=pai_id, ordem=max(irmas, default=-1) + 1, tipo=tipo, **campos)
+
+    return _gravar_e_conferir(con, obra_id, mudar)
+
+
+def atualizar_tarefa(con: sqlite3.Connection, tarefa_id: str, dados: dict) -> dict:
+    atual = _tarefa(con, tarefa_id)
+    obra_id = atual["obra_id"]
+    campos = _campos_editaveis(dados, atual)
+    if "equipe" in campos and "duracao" not in dados and atual["horas"] and Decimal(atual["horas"]) > 0:
+        cfg = _config(con, obra_id) or _config_padrao(con)
+        campos["duracao"] = fisico.duracao_por_mao_de_obra(Decimal(atual["horas"]), campos["equipe"],
+                                                           max(Decimal(h) for h in cfg["jornada"]))
+
+    def mudar() -> None:
+        _atualizar(con, "tarefa", tarefa_id, **campos)
+        if "mover" in dados:
+            _mover(con, atual, _inteiro(dados["mover"], "mover", -1))
+        if "predecessoras" in dados:
+            _trocar_predecessoras(con, atual, str(dados["predecessoras"] or ""))
+        if "itens" in dados:
+            _ligar_itens(con, atual, list(dados["itens"] or []))
+
+    return _gravar_e_conferir(con, obra_id, mudar)
+
+
+def _mover(con: sqlite3.Connection, t: dict, passo: int) -> None:
+    """Troca a tarefa de lugar com a vizinha de cima (−1) ou de baixo (+1), dentro da mesma etapa."""
+    irmas = [x for x in _tarefas(con, t["obra_id"]) if x["pai_id"] == t["pai_id"]]
+    i = next(n for n, x in enumerate(irmas) if x["id"] == t["id"])
+    j = i + (1 if passo > 0 else -1)
+    if 0 <= j < len(irmas):
+        irmas[i], irmas[j] = irmas[j], irmas[i]
+        for ordem, x in enumerate(irmas):
+            if x["ordem"] != ordem:
+                _atualizar(con, "tarefa", x["id"], ordem=ordem)
+
+
+def _trocar_predecessoras(con: sqlite3.Connection, t: dict, texto: str) -> None:
+    """Predecessoras digitadas como no Excel: “2.1; 1.3II+2; 3.2TT-1; 1.1TI+7c” (número, tipo, defasagem; “c” = dias corridos)."""
+    if t["tipo"] == "resumo":
+        raise Invalido("tarefa-resumo não recebe dependência: ligue as tarefas de dentro dela")
+    por_numero = {x["numero"]: x for x in _em_arvore(_tarefas(con, t["obra_id"]))}
+    novas = []
+    for parte in filter(None, (p.strip() for p in re.split(r"[;,]", texto))):
+        m = _PREDECESSORA.match(parte)
+        if not m:
+            raise Invalido(f"predecessora “{parte}”: escreva o número da tarefa, o tipo e a defasagem, como 2.1, 2.1II+3, 1.4TT-2 ou 1.1TI+7c (c = dias corridos)")
+        if m.group(1) not in por_numero:
+            raise Invalido(f"predecessora “{parte}”: não existe tarefa {m.group(1)}")
+        novas.append((por_numero[m.group(1)], (m.group(2) or "TI").upper(), int((m.group(3) or "0").replace(" ", "")),
+                      int(bool(m.group(4) and m.group(3)))))
+    _excluir(con, "dependencia", "sucessora_id=?", t["id"])
+    for de, tipo, defasagem, corridos in novas:
+        _validar_ligacao(con, t["obra_id"], de["id"], t["id"])
+        _inserir(con, "dependencia", obra_id=t["obra_id"], predecessora_id=de["id"], sucessora_id=t["id"], tipo=tipo,
+                 defasagem=defasagem, corridos=corridos)
+
+
+def _ligar_itens(con: sqlite3.Connection, t: dict, itens: list[str]) -> None:
+    """Define os itens do meta ligados à tarefa. Item novo entra com a fração que ainda está sem tarefa."""
+    if t["tipo"] == "resumo":
+        raise Invalido("os itens são ligados às tarefas, não à tarefa-resumo")
+    obra = obras.obter_obra(con, t["obra_id"])
+    vivas = {x["id"] for x in _tarefas(con, t["obra_id"])}
+    vinculos = _vinculos(con, t["obra_id"])
+    valores = _Valores(con, obra, [v for v in vinculos if v["tarefa_id"] != t["id"]], vivas)
+    atuais = {v["item_eap_id"]: v for v in vinculos if v["tarefa_id"] == t["id"]}
+    for item_id, v in atuais.items():
+        if item_id not in itens:
+            _excluir(con, "tarefa_item", "id=?", v["id"])
+    for item_id in itens:
+        if item_id in atuais:
+            continue
+        if item_id not in valores.itens:
+            raise Invalido("item não encontrado no orçamento meta")
+        livre = valores.itens[item_id]["fracao_livre"]
+        if livre <= 0:
+            raise Invalido(f"o item {valores.itens[item_id]['numero']} já está inteiro em outra tarefa; "
+                           "tire-o de lá antes de ligar aqui")
+        _inserir(con, "tarefa_item", obra_id=t["obra_id"], tarefa_id=t["id"], item_eap_id=item_id, fracao=_texto(livre))
+
+
+def excluir_tarefa(con: sqlite3.Connection, tarefa_id: str) -> dict:
+    t = _tarefa(con, tarefa_id)
+    todas = _tarefas(con, t["obra_id"])
+    apagar, mudou = {tarefa_id}, True
+    while mudou:  # leva junto o que está dentro da tarefa-resumo
+        novos = {x["id"] for x in todas if x["pai_id"] in apagar} - apagar
+        apagar |= novos
+        mudou = bool(novos)
+    with con:
+        for i in apagar:
+            _excluir(con, "tarefa", "id=?", i)
+            _excluir(con, "tarefa_item", "tarefa_id=?", i)
+            _excluir(con, "dependencia", "predecessora_id=? OR sucessora_id=?", i, i)
+    return plano(con, t["obra_id"])
+
+
+def _validar_ligacao(con: sqlite3.Connection, obra_id: str, de: str, para: str) -> None:
+    a, b = _tarefa(con, de), _tarefa(con, para)
+    if a["obra_id"] != obra_id or b["obra_id"] != obra_id:
+        raise NaoEncontrado("tarefa não encontrada")
+    if de == para:
+        raise Invalido("uma tarefa não pode depender dela mesma")
+    if "resumo" in (a["tipo"], b["tipo"]):
+        raise Invalido("tarefa-resumo não recebe dependência: ligue as tarefas de dentro dela")
+    if con.execute("SELECT 1 FROM dependencia WHERE predecessora_id=? AND sucessora_id=? AND excluido_em IS NULL",
+                   (de, para)).fetchone():
+        raise Invalido(f"“{b['nome']}” já depende de “{a['nome']}”; edite a dependência que existe")
+
+
+def _campos_dependencia(dados: dict) -> dict:
+    campos = {}
+    if "tipo" in dados:
+        campos["tipo"] = obras._escolha(str(dados["tipo"]).upper(), cpm.TIPOS, "tipo de dependência")
+    if "defasagem" in dados:
+        campos["defasagem"] = _inteiro(dados["defasagem"] or 0, "defasagem", -9999)
+    if "corridos" in dados:
+        campos["corridos"] = int(bool(dados["corridos"]))
+    return campos
+
+
+def criar_dependencia(con: sqlite3.Connection, obra_id: str, dados: dict) -> dict:
+    de, para = str(dados.get("de") or ""), str(dados.get("para") or "")
+    campos = {"tipo": "TI", "defasagem": 0} | _campos_dependencia(dados)
+
+    def mudar() -> None:
+        _validar_ligacao(con, obra_id, de, para)
+        _inserir(con, "dependencia", obra_id=obra_id, predecessora_id=de, sucessora_id=para, **campos)
+
+    return _gravar_e_conferir(con, obra_id, mudar)
+
+
+def _dependencia(con: sqlite3.Connection, dep_id: str) -> dict:
+    try:
+        return _linha(con, "SELECT id, obra_id FROM dependencia WHERE id=? AND excluido_em IS NULL", dep_id)
+    except NaoEncontrado:
+        raise NaoEncontrado("dependência não encontrada") from None
+
+
+def atualizar_dependencia(con: sqlite3.Connection, dep_id: str, dados: dict) -> dict:
+    d = _dependencia(con, dep_id)
+    return _gravar_e_conferir(con, d["obra_id"], lambda: _atualizar(con, "dependencia", dep_id, **_campos_dependencia(dados)))
+
+
+def excluir_dependencia(con: sqlite3.Connection, dep_id: str) -> dict:
+    d = _dependencia(con, dep_id)
+    with con:
+        _excluir(con, "dependencia", "id=?", dep_id)
+    return plano(con, d["obra_id"])
+
+
+# ---------------------------------------------------------------- desfazer: restaurar um estado
+
+def _sincronizar(con: sqlite3.Connection, tabela: str, obra_id: str, linhas: list[dict]) -> None:
+    """Deixa a tabela igual a `linhas` para a obra: regrava quem está na lista (revivendo excluídos) e exclui o resto."""
+    existentes = {r[0] for r in con.execute(f"SELECT id FROM {tabela} WHERE obra_id=?", (obra_id,))}
+    momento = agora()
+    for l in linhas:
+        campos = {k: v for k, v in l.items() if k != "id"}
+        if l["id"] in existentes:
+            con.execute(f"UPDATE {tabela} SET {', '.join(f'{c}=?' for c in campos)}, alterado_em=?, excluido_em=NULL WHERE id=?",
+                        (*campos.values(), momento, l["id"]))
+        else:
+            if con.execute(f"SELECT 1 FROM {tabela} WHERE id=?", (l["id"],)).fetchone():
+                raise Invalido("estado de outra obra")
+            colunas = ("id", "criado_em", "alterado_em", "obra_id", *campos)
+            con.execute(f"INSERT INTO {tabela} ({', '.join(colunas)}) VALUES ({', '.join('?' * len(colunas))})",
+                        (l["id"], momento, momento, obra_id, *campos.values()))
+    manter = {l["id"] for l in linhas}
+    for i in existentes - manter:
+        _excluir(con, tabela, "id=?", i)
+
+
+def restaurar(con: sqlite3.Connection, obra_id: str, estado: dict) -> dict:
+    """Volta o cronograma ao `estado` devolvido antes pelo plano (desfazer e refazer)."""
+    obras.obter_obra(con, obra_id)
+    try:
+        tarefas = []
+        for t in estado["tarefas"]:
+            tipo = obras._escolha(t["tipo"], TIPOS_TAREFA, "tipo")
+            tarefas.append({"id": str(t["id"]), "pai_id": t["pai_id"], "ordem": int(t["ordem"]), "tipo": tipo,
+                            "nome": str(t["nome"]), "duracao": _inteiro(t["duracao"], "duração", 0),
+                            "equipe": _inteiro(t["equipe"], "equipe", 1), "horas": t["horas"], "memoria": t["memoria"],
+                            "externa": int(bool(t["externa"])), "curva": obras._escolha(t["curva"], fisico.CURVAS, "curva"),
+                            "nao_antes": _data(t["nao_antes"], "data").isoformat() if t["nao_antes"] else None,
+                            "limite": _data(t["limite"], "data").isoformat() if t["limite"] else None,
+                            "local_id": t["local_id"]})
+        ids = {t["id"] for t in tarefas}
+        deps = [{"id": str(d["id"]), "predecessora_id": d["de"], "sucessora_id": d["para"],
+                 "tipo": obras._escolha(d["tipo"], cpm.TIPOS, "tipo de dependência"), "defasagem": int(d["defasagem"]),
+                 "corridos": int(bool(d.get("corridos")))}
+                for d in estado["dependencias"] if d["de"] in ids and d["para"] in ids]
+        vinculos = [{"id": str(v["id"]), "tarefa_id": v["tarefa_id"], "item_eap_id": v["item_eap_id"],
+                     "fracao": _texto(obras._decimal(v["fracao"], "fração"))}
+                    for v in estado["vinculos"] if v["tarefa_id"] in ids]
+        cfg = estado.get("calendario")
+    except (KeyError, TypeError, ValueError) as erro:
+        if isinstance(erro, Invalido):
+            raise
+        raise Invalido("estado do cronograma incompleto") from erro
+
+    def mudar() -> None:
+        _sincronizar(con, "tarefa", obra_id, tarefas)
+        _sincronizar(con, "dependencia", obra_id, deps)
+        _sincronizar(con, "tarefa_item", obra_id, vinculos)
+
+    resultado = _gravar_e_conferir(con, obra_id, mudar)
+    if cfg and cfg.get("inicio"):
+        return salvar_calendario(con, obra_id, cfg)
+    return resultado
+
+
+# ---------------------------------------------------------------- linha de base
+
+def _listar_bases(con: sqlite3.Connection, obra_id: str) -> list[dict]:
+    saida = []
+    for b in _linhas(con, "SELECT id, nome, data, copia FROM linha_base WHERE obra_id=? AND excluido_em IS NULL "
+                          "ORDER BY criado_em DESC, rowid DESC", obra_id):
+        copia = json.loads(b["copia"])
+        saida.append({"id": b["id"], "nome": b["nome"], "data": b["data"], "inicio": copia["inicio"],
+                      "termino": copia["termino"], "valor_venda": copia["valor_venda"], "custo_meta": copia["custo_meta"]})
+    return saida
+
+
+def _copia_da_base(con: sqlite3.Connection, obra_id: str, base_id: str) -> dict:
+    try:
+        b = _linha(con, "SELECT nome, copia FROM linha_base WHERE id=? AND obra_id=? AND excluido_em IS NULL", base_id, obra_id)
+    except NaoEncontrado:
+        raise NaoEncontrado("linha de base não encontrada") from None
+    return json.loads(b["copia"]) | {"nome": b["nome"]}
+
+
+def salvar_base(con: sqlite3.Connection, obra_id: str, dados: dict) -> dict:
+    """Congela datas e valores do plano atual para comparar depois."""
+    p = plano(con, obra_id)
+    if not p["prazo"]:
+        raise Invalido("não há cronograma para salvar como linha de base")
+    hoje = date.today().isoformat()
+    nome = str(dados.get("nome") or "").strip() or f"Linha de base de {_br(date.today())}"
+    copia = {"inicio": p["prazo"]["inicio"], "termino": p["prazo"]["termino"],
+             "valor_venda": _texto(Decimal(p["totais"]["venda"]) - Decimal(p["nao_programado"]["venda"])),
+             "custo_meta": _texto(Decimal(p["totais"]["meta"]) - Decimal(p["nao_programado"]["meta"])),
+             "tarefas": {t["id"]: {k: t[k] for k in ("numero", "nome", "duracao", "inicio", "termino", "valor_venda", "custo_meta")}
+                         for t in p["tarefas"] if t["inicio"]}}
+    with con:
+        _inserir(con, "linha_base", obra_id=obra_id, nome=nome, data=hoje, copia=json.dumps(copia, ensure_ascii=False))
+    return plano(con, obra_id)
+
+
+def excluir_base(con: sqlite3.Connection, base_id: str) -> dict:
+    b = _linha(con, "SELECT obra_id FROM linha_base WHERE id=? AND excluido_em IS NULL", base_id)
+    with con:
+        _excluir(con, "linha_base", "id=?", base_id)
+    return plano(con, b["obra_id"])
+
+
+# ---------------------------------------------------------------- físico-financeiro
+
+def fisico_financeiro(con: sqlite3.Connection, obra_id: str, periodo: str = "mensal") -> dict:
+    """Venda (faturamento previsto) e meta (desembolso) por etapa e por período, com acumulado, % e saldo."""
+    if periodo not in fisico.PERIODOS:
+        raise Invalido(f"período: use um de {', '.join(fisico.PERIODOS)}")
+    p = _Plano(con, obra_id)
+    v = p.valores
+    zero = Decimal("0.00")
+    # dias e pesos de cada tarefa com valor
+    programadas = []
+    for t in p.folhas if p.cpm else []:
+        partes = v.partes.get(t["id"])
+        if not partes:
+            continue
+        d = p.cpm.tarefas[t["id"]]
+        if d.termino_cedo > d.inicio_cedo:
+            dias = p.linha.rendimentos(d.inicio_cedo, d.termino_cedo, bool(t["externa"]))
+            pesos = fisico.pesos([r for _, r in dias], t["curva"])
+            dias = [dia for dia, _ in dias]
+        else:
+            dias, pesos = [p.datas(t)["inicio"]], [Decimal(1)]
+        programadas.append((partes, dias, pesos))
+    periodos: list[tuple[date, date, str]] = []
+    if programadas:
+        dia = min(dias[0] for _, dias, _ in programadas)
+        fim = max(dias[-1] for _, dias, _ in programadas)
+        while dia <= fim:
+            periodos.append(fisico.periodo(dia, periodo))
+            dia = periodos[-1][1] + timedelta(days=1)
+    indice = {inicio: i for i, (inicio, _, _) in enumerate(periodos)}
+    etapas: dict[str, dict] = {}
+    for partes, dias, pesos in programadas:
+        por_periodo: dict[int, Decimal] = {}
+        for dia, peso in zip(dias, pesos):
+            i = indice[fisico.periodo(dia, periodo)[0]]
+            por_periodo[i] = por_periodo.get(i, Decimal(0)) + peso
+        colunas = sorted(por_periodo)
+        for item_id, (meta, venda) in partes.items():
+            etapa = v.itens[item_id]["etapa"]
+            e = etapas.setdefault(etapa["id"], {"numero": etapa["numero"], "nome": etapa["descricao"],
+                                                "venda": [zero] * len(periodos), "meta": [zero] * len(periodos)})
+            for visao, valor in (("venda", venda), ("meta", meta)):
+                for i, parte in zip(colunas, fisico.distribuir(valor, [por_periodo[c] for c in colunas])):
+                    e[visao][i] += parte
+
+    def pct(valor: Decimal, total: Decimal) -> str:
+        return _texto(arredondar(valor * 100 / total, 2, Modo.ARREDONDAR)) if total else "0.00"
+
+    def visao(nome: str) -> dict:
+        colunas = [sum((e[nome][i] for e in etapas.values()), zero) for i in range(len(periodos))]
+        total = sum(colunas, zero)
+        acumulado, corrido = [], zero
+        for c in colunas:
+            corrido += c
+            acumulado.append(corrido)
+        return {"periodos": [_texto(c) for c in colunas], "pct": [pct(c, total) for c in colunas],
+                "acumulado": [_texto(a) for a in acumulado], "acumulado_pct": [pct(a, total) for a in acumulado],
+                "total": _texto(total), "orcamento": _texto(v.total[nome])}
+
+    venda, meta = visao("venda"), visao("meta")
+    ordem = {l["id"]: n for n, l in enumerate(v.meta["linhas"])} if v.meta else {}
+    lista = []
+    for etapa_id in sorted(etapas, key=lambda i: ordem.get(i, 0)):
+        e = etapas[etapa_id]
+        linha = {"numero": e["numero"], "nome": e["nome"]}
+        for nome in ("venda", "meta"):
+            total = sum(e[nome], zero)
+            linha |= {nome: [_texto(x) for x in e[nome]], f"{nome}_total": _texto(total),
+                      f"{nome}_pct": [pct(x, total) for x in e[nome]]}
+        lista.append(linha)
+    return {"obra_id": obra_id, "periodo": periodo,
+            "periodos": [{"inicio": a.isoformat(), "fim": b.isoformat(), "rotulo": r} for a, b, r in periodos],
+            "etapas": lista, "venda": venda, "meta": meta,
+            "saldo_acumulado": [_texto(Decimal(a) - Decimal(b)) for a, b in zip(venda["acumulado"], meta["acumulado"])],
+            "nao_programado": {"venda": _texto(v.sem_tarefa["venda"]), "meta": _texto(v.sem_tarefa["meta"]),
+                               "itens": v.sem_tarefa["itens"]} if p.tarefas else {"venda": "0.00", "meta": "0.00", "itens": 0}}

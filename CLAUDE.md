@@ -38,16 +38,39 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 
 ## Estrutura
 
-- `hnobra/nucleo/` regras de cálculo puras (sem banco, sem interface)
-- `hnobra/importadores/` um módulo por base; arquivos reais de teste em `amostras/`
-- `hnobra/dados/` banco SQLite, esquema e migrações
+- `hnobra/nucleo/` regras de cálculo puras (sem banco, sem interface): dinheiro, composição, orçamento, BDI, EAP, ABC, revisão, mercado, margem, conferência,
+  `sicro.py` (regra de custo do SICRO), `codigos.py` (código como cada base escreve), `cpm.py` (caminho crítico), `calendario.py` (jornada, feriados,
+  chuva), `fisico.py` (duração pela mão de obra, distribuição no centavo, períodos), `suprimentos.py` (pedidos pela janela de
+  consumo, lote, famílias de material), `pacote.py` (validação do pacote de troca) e `colar.py` (leitura do texto colado do Excel)
+- `hnobra/importadores/` um módulo por base (`sinapi.py`, `sicro.py`); amostras de teste em `tests/amostras/`
+- `hnobra/dados/` banco SQLite, esquema e migrações (`bases.py` preços oficiais, `obras.py` obras e orçamentos,
+  `precos.py` composições HN, troca em lote e conferência, `mercado.py` preços de mercado, fornecedores e CUB,
+  `planejamento.py` cronograma, calendário, linha de base e físico-financeiro, `suprimentos.py` plano de compras e
+  contratações, `avisos.py` pendências e resumo semanal, `backup.py` cópias e restauração, `troca.py` pacote do
+  assistente, `configuracao.py` ajustes gerais, limites de alerta e faixas de BDI)
 - `hnobra/api/` FastAPI local (127.0.0.1)
-- `hnobra/relatorios/` Excel e PDF
+- `hnobra/relatorios/` Excel e PDF (`pdf.py` no padrão HN, com logo e fontes em `recursos/`)
 - `hnobra/desktop.py` janela desktop (pywebview)
 - `interface/` React + TypeScript + Vite
 - `assistente/skills/` skill do assistente (orçamentista e planejador) usada no Projeto "HN OBRA" do Claude
+- `instalador/` PyInstaller para Windows (`gerar.bat`); ainda não testado no Windows
 - `ferramentas/` scripts de apoio (ex.: gerar a amostra de testes do SINAPI)
 - `tests/` pytest
+
+## Situação
+
+Fases 0 a 6 implementadas. Falta o aceite da v1 pelo usuário: obra-piloto real orçada e planejada de ponta a ponta,
+instalador testado no Windows e backup restaurado em outro computador.
+Pendências assumidas estão em `docs/decisoes.md` (desfazer geral do orçamento, edição de várias linhas, troca por
+outra base sem tela, orçamento com duas bases, conferir faixas de BDI com o acórdão e feriados municipais,
+notificação do Windows, nota fiscal no pacote de troca, tela para modelos de EAP, aprendizado dos parâmetros de compra).
+
+Datas, folgas e valores das tarefas nunca são gravados: `planejamento.plano()` calcula ao ler. O mesmo vale para os
+pedidos sugeridos e os avisos (`suprimentos.plano()`, `avisos.listar()`); gravam-se só os pedidos feitos. O Gantt é SVG próprio
+em `interface/src/obra/Planejamento.tsx`.
+
+Código de insumo só identifica o material junto com a base (SINAPI 20191 ≠ SICRO M0191): tabela nova que guarde
+código de insumo guarda também a base.
 
 ## Comandos
 
@@ -58,6 +81,7 @@ npm --prefix interface install
 npm --prefix interface run build # gera interface/dist, servida pela API
 pytest
 HNOBRA_SINAPI_ZIP=<pacote real.zip> pytest -k completo   # confere o pacote inteiro da Caixa
+HNOBRA_SICRO_PACOTE=<uf-mm-aaaa.7z> pytest -k completo   # confere o pacote inteiro do DNIT
 python -m hnobra.desktop         # abre o programa
 npm --prefix interface run dev   # interface em modo desenvolvimento (abrir no Chrome)
 ```
