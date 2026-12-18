@@ -150,7 +150,9 @@ _COLUNAS_NOVAS = (("item_eap", "venda_id", "TEXT"), ("item_orcamento", "composic
                   # defasagem em dias corridos (cura, secagem); 0 = dias úteis da obra
                   ("dependencia", "corridos", "INTEGER NOT NULL DEFAULT 0"),
                   # composição HN que é a aquisição de um material que a base não precifica (ligante betuminoso do SICRO)
-                  ("composicao_hn", "aquisicao_insumo", "INTEGER"))
+                  ("composicao_hn", "aquisicao_insumo", "INTEGER"),
+                  # custo unitário informado pelo engenheiro (preço HN): JSON com motivo, data e o custo de antes
+                  ("item_orcamento", "preco_hn", "TEXT"))
 
 
 def criar_esquema(con: sqlite3.Connection) -> None:
@@ -418,7 +420,7 @@ def _nos_do_banco(con: sqlite3.Connection, orc_id: str) -> list[dict]:
     return _linhas(con, """SELECT e.id, e.pai_id, e.ordem, e.tipo, e.descricao, e.multiplicador, e.venda_id,
                                   i.id AS item_id, i.origem_tipo, i.base, i.uf, i.mes, i.regime, i.codigo, i.unidade,
                                   i.quantidade, i.memoria, i.custo_material, i.custo_mao_obra, i.custo_equipamento, i.bdi_tipo,
-                                  i.composicao_hn_id, i.preco_trocado, h.codigo AS hn_codigo
+                                  i.composicao_hn_id, i.preco_trocado, i.preco_hn, h.codigo AS hn_codigo
                            FROM item_eap e LEFT JOIN item_orcamento i ON i.item_eap_id=e.id AND i.excluido_em IS NULL
                            LEFT JOIN composicao_hn h ON h.id=i.composicao_hn_id
                            WHERE e.orcamento_id=? AND e.excluido_em IS NULL""", orc_id)
@@ -469,7 +471,8 @@ def montar(con: sqlite3.Connection, orc_id: str) -> dict:
             linha |= {
                 "origem": {"tipo": n["origem_tipo"], "base": n["base"], "uf": n["uf"], "mes": n["mes"],
                            "regime": n["regime"], "codigo": n["codigo"]} | (
-                    {"codigo": n["hn_codigo"], "composicao_hn_id": n["composicao_hn_id"]} if n["origem_tipo"] == "HN" else {}),
+                    {"codigo": n["hn_codigo"], "composicao_hn_id": n["composicao_hn_id"]} if n["origem_tipo"] == "HN" else {}) | (
+                    {"preco_hn": json.loads(n["preco_hn"])} if n["preco_hn"] else {}),
                 "preco_trocado": bool(n["preco_trocado"]),
                 "unidade": n["unidade"], "quantidade": n["quantidade"], "memoria": n["memoria"] or "",
                 "bdi_tipo": c.bdi_tipo, "bdi": _texto(c.bdi), "custo_material": n["custo_material"],
@@ -786,7 +789,7 @@ def restaurar_no(con: sqlite3.Connection, no_id: str) -> dict:
 
 
 _COPIA_ITEM = ("origem_tipo, base, uf, mes, regime, codigo, unidade, quantidade, memoria, custo_material, custo_mao_obra, "
-               "custo_equipamento, bdi_tipo, composicao_hn_id, preco_trocado")
+               "custo_equipamento, bdi_tipo, composicao_hn_id, preco_trocado, preco_hn")
 
 
 def duplicar_no(con: sqlite3.Connection, no_id: str) -> dict:
@@ -996,7 +999,7 @@ def comparar_regimes(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc
         if regime != orc["regime"]:
             arvore = precos.Arvore(con_bases, orc["base"], orc["uf"], regime, orc["mes"], precos.trocas_do_orcamento(con, orc_id))
             for n in nos:
-                if n["tipo"] != "item":
+                if n["tipo"] != "item" or n["preco_hn"]:
                     continue
                 c, _ = precos.custos_do_item(con, arvore, n["origem_tipo"], n["codigo"], n["composicao_hn_id"])
                 if c is None:

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Check, ClipboardPaste, Copy, FolderPlus, GripVertical, Keyboard, PanelRight, Pencil, Plus, Search, Trash2, Truck, Undo2, Wrench, X } from "lucide-react";
-import { api, brl, cod, hnApi, mesBR, obrasApi, pct, qtd, REGIMES, truncar2, type Achado, type ItemAnalitico, type Linha, type LinhaMargem, type Margem, type NaoIncluso, type Obra, type Orcamento, type PreviaColar, type ResumoHN, type SicroAberta } from "../api";
+import { api, brl, cod, dataBR, hnApi, mesBR, obrasApi, pct, qtd, REGIMES, truncar2, type Achado, type ItemAnalitico, type Linha, type LinhaMargem, type Margem, type NaoIncluso, type Obra, type Orcamento, type PreviaColar, type ResumoHN, type SicroAberta } from "../api";
 import ComposicaoSicro from "../ComposicaoSicro";
 import { pedidoDaBusca } from "../BuscaGeral";
 import EditorHN from "../EditorHN";
@@ -534,6 +534,12 @@ function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN }: {
       setOrc(r.orcamento); setCopiando(null); editarHN(r.composicao_hn_id);
     } catch (e) { setCopiando({ ...copiando, erro: (e as Error).message }); }
   }
+  const [precoHN, setPrecoHN] = useState<{ custo: string; motivo: string; erro?: string } | null>(null);
+  const podePrecoHN = !(obra.modo === "licitacao" && orc.tipo === "venda");
+  async function gravarPrecoHN(dados: { custo_unitario?: string; motivo?: string; remover?: boolean }) {
+    try { setOrc(await obrasApi.precoHN(l.id, dados)); setPrecoHN(null); }
+    catch (e) { setPrecoHN({ custo: precoHN?.custo ?? "", motivo: precoHN?.motivo ?? "", erro: (e as Error).message }); }
+  }
   const [memoria, setMemoria] = useState(l.memoria ?? "");
   const [locais, setLocais] = useState<Record<string, string>>({});
   const [sicro, setSicro] = useState<SicroAberta | null>(null);
@@ -560,6 +566,26 @@ function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN }: {
         </div>
         <button className="fechar" onClick={fechar}><X size={18} /></button>
       </div>
+
+      {o.preco_hn ? (
+        <div className="faixa info">● <b>Preço HN</b>: {o.preco_hn.motivo} <span className="mudo pequeno">(em {dataBR(o.preco_hn.em)}; custo da base era R$ {brl(o.preco_hn.antes)})</span>
+          <button className="link" onClick={() => gravarPrecoHN({ remover: true })}>Voltar ao custo da base</button></div>
+      ) : podePrecoHN && !precoHN && (
+        <div className="acoes"><button className="btn pequeno" title="Informe o custo unitário que a HN considera correto (cotação, empreiteiro, obra anterior). A composição oficial não muda."
+          onClick={() => setPrecoHN({ custo: (l.custo_unitario ?? "").replace(".", ","), motivo: "" })}><Pencil size={13} /> Informar preço HN</button></div>
+      )}
+      {precoHN && (
+        <div className="form caixa">
+          <p className="mudo pequeno">O custo unitário passa a ser o informado, repartido entre material, mão de obra e equipamento na proporção atual. Fica marcado como <b>preço HN</b>, com o motivo, e não volta ao da base sozinho.</p>
+          <div className="form-linha">
+            <label>Custo unitário (R$/{l.unidade})<input autoFocus className="num mono" inputMode="decimal" value={precoHN.custo} onChange={(e) => setPrecoHN({ ...precoHN, custo: e.target.value })} /></label>
+            <label>De onde vem<input value={precoHN.motivo} placeholder="Ex.: empreiteiro de Teresina, dez/2026" onChange={(e) => setPrecoHN({ ...precoHN, motivo: e.target.value })} /></label>
+          </div>
+          {precoHN.erro && <div className="faixa erro">{precoHN.erro}</div>}
+          <div className="acoes"><button className="btn pequeno primario" onClick={() => gravarPrecoHN({ custo_unitario: precoHN.custo.replace(/\./g, "").replace(",", "."), motivo: precoHN.motivo })}>Gravar preço HN</button>
+            <button className="btn pequeno" onClick={() => setPrecoHN(null)}>Cancelar</button></div>
+        </div>
+      )}
 
       <div className="form">
         {orc.tipo !== "meta" && (

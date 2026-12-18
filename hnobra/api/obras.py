@@ -153,6 +153,11 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
                 precos.trocar_servico(con, con_bases, no_id, dados["origem"])
             return obras.atualizar_no(con, no_id, {k: v for k, v in dados.items() if k != "origem"})
 
+    @r.post("/nos/{no_id}/preco-hn")
+    def preco_hn(no_id: str, dados: dict):
+        with bancos() as (con, con_bases):
+            return precos.definir_preco_hn(con, con_bases, no_id, dados)
+
     @r.post("/nos/{no_id}/personalizar")
     def personalizar(no_id: str, p: Personalizacao):
         with bancos() as (con, con_bases):

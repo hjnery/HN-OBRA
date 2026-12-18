@@ -80,7 +80,8 @@ export type Obra = {
   locais: Local[]; orcamentos: OrcamentoResumo[];
   preco_total?: string; revisao?: string | null; pendente_revisao?: boolean; alterado_em: string; custo_meta?: string;
 };
-export type Origem = { tipo: "COMPOSICAO" | "INSUMO" | "HN"; base: string; uf: string; mes: string; regime: string; codigo: number | string; composicao_hn_id?: string };
+export type Origem = { tipo: "COMPOSICAO" | "INSUMO" | "HN"; base: string; uf: string; mes: string; regime: string; codigo: number | string; composicao_hn_id?: string;
+  preco_hn?: { motivo: string; em: string; antes: string } };
 export type Linha = {
   id: string; pai: string | null; tipo: "grupo" | "item"; numero: string; nivel: number; descricao: string;
   multiplicador: string; custo_total: string; preco_total: string; preco_total_mao_obra: string; preco_total_material: string;
@@ -149,6 +150,8 @@ export const obrasApi = {
   // Fase 3: meta, margem, composições HN, trocas de preço, mercado e conferência
   criarMeta: (obra: string) => pedir<Obra>(`/api/obras/${obra}/meta`, json("POST")),
   margem: (obra: string) => pedir<Margem>(`/api/obras/${obra}/margem`),
+  precoHN: (no: string, dados: { custo_unitario?: string; motivo?: string; remover?: boolean }) =>
+    pedir<Orcamento>(`/api/nos/${no}/preco-hn`, json("POST", dados)),
   personalizar: (no: string, motivo: string, justificativa: string) =>
     pedir<{ composicao_hn_id: string; orcamento: Orcamento }>(`/api/nos/${no}/personalizar`, json("POST", { motivo, justificativa })),
   trocas: (orc: string) => pedir<Troca[]>(`/api/orcamentos/${orc}/trocas`),

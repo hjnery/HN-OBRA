@@ -18,7 +18,7 @@ from hnobra.nucleo import codigos
 from hnobra.nucleo import conferencia as regra_conferencia
 from hnobra.nucleo import sicro as regra_sicro
 from hnobra.nucleo.composicao import REGRA_SINAPI, ItemArvore, custo_em_arvore
-from hnobra.nucleo.dinheiro import Modo
+from hnobra.nucleo.dinheiro import Modo, arredondar
 from hnobra.nucleo.mercado import pode_usar_mercado
 from hnobra.nucleo.orcamento import Custos, calcular, repartir
 
@@ -193,6 +193,9 @@ def _novos_custos(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc: d
     for n in nos:
         if n["tipo"] != "item":
             continue
+        if n["preco_hn"]:   # custo informado pelo engenheiro: a base não mexe
+            saida[n["id"]] = (_custos_atuais(n), bool(n["preco_trocado"]))
+            continue
         c, trocado = custos_do_item(con, arvores.de(n["uf"], n["regime"], n["mes"]), n["origem_tipo"], n["codigo"],
                                     n["composicao_hn_id"])
         if c is None:
@@ -218,6 +221,57 @@ def recalcular(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: s
                                  obras._texto(_custos_atuais(n).total), obras._texto(c.total), motivo)
             mudou += 1
     return mudou
+
+
+# ---------------------------------------------------------------- preço HN do serviço
+
+def definir_preco_hn(con: sqlite3.Connection, con_bases: sqlite3.Connection, no_id: str, dados: dict) -> dict:
+    """Custo unitário do serviço informado pelo engenheiro (preço HN), com motivo e data.
+
+    `dados`: {custo_unitario, motivo} (reparte na proporção que o serviço tinha) ou {material, mao_obra, equipamento,
+    motivo}; {remover: true} volta ao custo da base. No orçamento de venda de licitação o preço oficial não é trocado
+    (art. 23, § 2º, da Lei 14.133/2021).
+    """
+    no = obras._no(con, no_id)
+    if no["tipo"] != "item":
+        raise obras.Invalido("o preço HN é de um serviço, não de uma etapa")
+    orc = obras._orcamento(con, no["orcamento_id"])
+    n = next(x for x in obras._nos_do_banco(con, orc["id"]) if x["id"] == no_id)
+    atual = _custos_atuais(n)
+    if dados.get("remover"):
+        if not n["preco_hn"]:
+            return obras.montar(con, orc["id"])
+        arvore = arvore_do_orcamento(con, con_bases, orc)
+        c, trocado = custos_do_item(con, arvore, n["origem_tipo"], n["codigo"], n["composicao_hn_id"])
+        if c is None:
+            raise obras.Invalido(f"“{n['descricao']}” está sem preço na base: mantenha o preço HN")
+        with con:
+            _gravar_custos(con, n["item_id"], c, trocado, preco_hn=None)
+            obras._historico(con, orc["id"], "item", no_id, n["descricao"], "custo_unitario", obras._texto(atual.total),
+                             obras._texto(c.total), "preço HN retirado: volta ao custo da base")
+        return obras.montar(con, orc["id"])
+    if orc["tipo"] == "venda" and _modo_da_obra(con, orc) == "licitacao":
+        raise obras.Invalido("modo licitação: o preço do orçamento de venda segue a base oficial (art. 23, § 2º, da "
+                             "Lei 14.133/2021); informe o preço HN no orçamento meta")
+    motivo = str(dados.get("motivo") or "").strip()
+    if not motivo:
+        raise obras.Invalido("diga de onde vem o preço HN (cotação, empreiteiro, obra anterior…)")
+    if dados.get("custo_unitario") not in (None, ""):
+        total = obras._decimal(dados["custo_unitario"], "custo unitário")
+        novo = repartir(total, {"material": atual.material, "mao_obra": atual.mao_obra, "equipamento": atual.equipamento}
+                        if atual.total else {"material": Decimal(1)})
+    else:
+        novo = Custos(*(arredondar(obras._decimal(dados.get(c) or 0, c), 2, Modo.ARREDONDAR)
+                        for c in ("material", "mao_obra", "equipamento")))
+    if novo.total <= 0:
+        raise obras.Invalido("o custo unitário precisa ser maior que zero")
+    antes = json.loads(n["preco_hn"])["antes"] if n["preco_hn"] else obras._texto(atual.total)
+    registro = {"motivo": motivo, "em": date.today().isoformat(), "antes": antes}
+    with con:
+        _gravar_custos(con, n["item_id"], novo, bool(n["preco_trocado"]), preco_hn=json.dumps(registro, ensure_ascii=False))
+        obras._historico(con, orc["id"], "item", no_id, n["descricao"], "custo_unitario", obras._texto(atual.total),
+                         obras._texto(novo.total), f"preço HN: {motivo}")
+    return obras.montar(con, orc["id"])
 
 
 # ---------------------------------------------------------------- troca de preço de insumo (em lote)
@@ -252,6 +306,23 @@ def _fonte_de_base(con_bases: sqlite3.Connection, orc: dict, insumo: int, t: dic
     return dado["preco"], {"tipo": "base"} | ref
 
 
+def _fonte_hn(con: sqlite3.Connection, orc: dict, insumo: int, dado: dict, t: dict, hoje: date) -> tuple[Decimal, dict]:
+    """Preço do insumo adotado pelo engenheiro (preço HN), com motivo e as referências que viu (links, cotações)."""
+    rotulo = codigos.texto(orc["base"], insumo)
+    preco = obras._decimal(t.get("preco"), f"preço do insumo {rotulo}")
+    if preco <= 0:
+        raise obras.Invalido(f"insumo {rotulo}: o preço HN precisa ser maior que zero")
+    motivo = str(t.get("motivo") or "").strip()
+    if not motivo:
+        raise obras.Invalido(f"insumo {rotulo}: diga de onde vem o preço HN")
+    if orc["tipo"] == "venda" and _modo_da_obra(con, orc) == "licitacao" and dado["preco"] is not None:
+        raise obras.Invalido("modo licitação: o preço de referência é o da base oficial (art. 23, § 2º, da Lei 14.133/2021); "
+                             "adote o preço HN no orçamento meta")
+    referencias = [{k: str(r.get(k) or "") for k in ("fornecedor", "link", "documento", "preco", "unidade", "data")}
+                   for r in t.get("referencias") or []]
+    return preco, {"tipo": "hn", "em": hoje.isoformat(), "motivo": motivo, "referencias": referencias}
+
+
 def trocar(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, pedido: list[dict], aplicar: bool,
            motivo: str = "", hoje: date | None = None) -> dict:
     """Troca (ou destroca) o preço de insumos em todas as composições do orçamento, com prévia do impacto.
@@ -280,8 +351,10 @@ def trocar(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, 
             depois[insumo], fontes[insumo] = _fonte_de_mercado(con, orc, insumo, dado, hoje)
         elif fonte == "base":
             depois[insumo], fontes[insumo] = _fonte_de_base(con_bases, orc, insumo, t)
+        elif fonte == "hn":
+            depois[insumo], fontes[insumo] = _fonte_hn(con, orc, insumo, dado, t, hoje)
         else:
-            raise obras.Invalido("fonte da troca: use mercado, base ou remover")
+            raise obras.Invalido("fonte da troca: use mercado, base, hn ou remover")
 
     nos = obras._nos_do_banco(con, orc_id)
     novos = _novos_custos(con, con_bases, orc, nos, depois)
