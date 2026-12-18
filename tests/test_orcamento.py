@@ -113,3 +113,19 @@ def test_repartir_custo_em_material_mao_de_obra_e_equipamento():
     assert c.material == D("60.36")  # o que sobra, para a soma dar exatamente o custo publicado
     assert c.total == D("108.34")
     assert repartir(D("10.00"), {}) == Custos(D("10.00"), D("0.00"), D("0.00"))
+
+
+def test_desconto_linear_reduz_todos_os_precos_unitarios_e_mantem_o_custo():
+    # licitação: dar 10% de desconto sobre o preço; cada preço unitário = custo × (1 + BDI) × (1 − 10%), em 2 casas
+    r = calcular(casa_terrea(), BDI, Modo.ARREDONDAR, desconto=D("10"))
+    por_id = {l.id: l for l in r.linhas}
+    assert por_id["i11"].preco_unitario == D("756.05")      # 687,27 × 1,2223 × 0,90 = 756,0451
+    assert por_id["i32"].preco_unitario == D("941.63")      # 855,97 × 1,2223 × 0,90 = 941,6269
+    assert r.custo_total == D("21530.21")                   # o custo (e a origem) não muda
+    assert abs(r.preco_total - D("26315.99") * D("0.9")) < D("1.00")
+    # mão de obra com o mesmo fator, para as parcelas fecharem
+    assert por_id["i11"].preco_unitario_mao_obra == D("220.01")  # 200 × 1,2223 × 0,90 = 220,014
+
+
+def test_desconto_zero_nao_muda_nada():
+    assert calcular(casa_terrea(), BDI, Modo.ARREDONDAR, desconto=D(0)).preco_total == D("26315.99")

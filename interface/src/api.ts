@@ -96,7 +96,7 @@ export type BDI = Record<string, string> & { tributos: string; bdi: string; perf
   { alertas: AlertaBDI[]; faixas: Record<string, string[]> };
 export type Orcamento = {
   id: string; obra_id: string; obra_nome: string; tipo: string; base: string; uf: string; mes: string; regime: string;
-  arredondamento: string; encargos_horista: string; encargos_mensalista: string; revisao: string | null;
+  arredondamento: string; desconto: string; encargos_horista: string; encargos_mensalista: string; revisao: string | null;
   pendente_revisao: boolean; bdi: Record<"geral" | "diferenciado", BDI>; linhas: Linha[];
   totais: { custo_total: string; valor_bdi: string; preco_total: string; preco_total_mao_obra: string; preco_total_material: string };
   novo_id?: string;

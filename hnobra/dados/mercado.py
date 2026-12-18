@@ -203,7 +203,7 @@ def comparativo(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
 
     def total(trocas: dict[int, Decimal]):
         custos = precos._novos_custos(con, con_bases, orc, nos, trocas)
-        return calcular(obras._entrada(nos, {id: c for id, (c, _) in custos.items()}), bdi, modo)
+        return calcular(obras._entrada(nos, {id: c for id, (c, _) in custos.items()}), bdi, modo, obras.desconto_de(orc))
 
     oficial, mercado = total({}), total(simulacao)
     dados = {n["id"]: n for n in nos}

@@ -99,6 +99,20 @@ def test_sintetico_no_modo_truncar(casa):
     assert p.valor("Orçamento", f"M{total}") == Decimal(o["totais"]["preco_total"])
 
 
+def test_desconto_linear_entra_no_programa_e_na_planilha(casa):
+    cliente, _, orc = casa
+    o = ok(cliente.patch(f"/api/orcamentos/{orc}", json={"desconto": "12.5"}))
+    assert o["desconto"] == "12.5" and o["pendente_revisao"]
+    assert Decimal(o["totais"]["custo_total"]) == Decimal("21530.21")
+    assert abs(Decimal(o["totais"]["preco_total"]) - Decimal("26315.99") * Decimal("0.875")) < 1
+    p = Planilha(_baixar(cliente, orc, "sintetico"))
+    total = p.linha_com("Orçamento", "D", "TOTAL DA OBRA")
+    assert p.valor("Orçamento", f"M{total}") == Decimal(o["totais"]["preco_total"])
+    assert p.valor("Orçamento", f"N{total}") == Decimal(o["totais"]["preco_total_mao_obra"])
+    assert cliente.patch(f"/api/orcamentos/{orc}", json={"desconto": "100"}).status_code == 422
+    assert ok(cliente.patch(f"/api/orcamentos/{orc}", json={"desconto": "0"}))["totais"]["preco_total"] == "26315.99"
+
+
 def test_analitico_recalcula_cada_composicao(casa):
     cliente, _, orc = casa
     o = ok(cliente.get(f"/api/orcamentos/{orc}"))

@@ -65,3 +65,11 @@ def test_lucro_para_margem_real_desejada():
 def test_margem_impossivel_e_recusada():
     with pytest.raises(ValueError, match="margem"):
         lucro_para_margem([Parcela(GERAL, D("100000.00"), D("122880.00"))], custo_meta=D("100000.00"), margem=D("94"))
+
+
+def test_lucro_para_margem_com_desconto_linear_fecha_a_margem():
+    lucro = lucro_para_margem([Parcela(GERAL, D("100000.00"), D("0"))], custo_meta=D("100000.00"), margem=D("10"),
+                              desconto=D("10"))
+    novo = ComponentesBDI(**{**GERAL.__dict__, "lucro": lucro})
+    preco = (D("100000.00") * (1 + calcular_bdi(novo) / 100) * D("0.9")).quantize(D("0.01"))
+    assert abs(resumir([Parcela(novo, D("100000.00"), preco)], custo_meta=D("100000.00")).lucro_pct - D("10")) <= D("0.01")

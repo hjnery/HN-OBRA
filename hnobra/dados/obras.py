@@ -152,7 +152,9 @@ _COLUNAS_NOVAS = (("item_eap", "venda_id", "TEXT"), ("item_orcamento", "composic
                   # composição HN que é a aquisição de um material que a base não precifica (ligante betuminoso do SICRO)
                   ("composicao_hn", "aquisicao_insumo", "INTEGER"),
                   # custo unitário informado pelo engenheiro (preço HN): JSON com motivo, data e o custo de antes
-                  ("item_orcamento", "preco_hn", "TEXT"))
+                  ("item_orcamento", "preco_hn", "TEXT"),
+                  # desconto linear sobre todos os preços (proposta de licitação, negociação): % em texto
+                  ("orcamento", "desconto", "TEXT NOT NULL DEFAULT '0'"))
 
 
 def criar_esquema(con: sqlite3.Connection) -> None:
@@ -449,7 +451,8 @@ def montar(con: sqlite3.Connection, orc_id: str) -> dict:
     orc = _orcamento(con, orc_id)
     nos = _nos_do_banco(con, orc_id)
     componentes = _componentes(con, orc_id)
-    resultado = calcular(_entrada(nos), {t: calcular_bdi(c) for t, c in componentes.items()}, Modo(orc["arredondamento"]))
+    resultado = calcular(_entrada(nos), {t: calcular_bdi(c) for t, c in componentes.items()}, Modo(orc["arredondamento"]),
+                         desconto_de(orc))
     por_local: dict[str, list[dict]] = {}
     for q in _linhas(con, """SELECT i.item_eap_id, q.local_id, q.quantidade FROM quantidade_local q
                              JOIN item_orcamento i ON i.id=q.item_orcamento_id JOIN item_eap e ON e.id=i.item_eap_id
@@ -487,7 +490,7 @@ def montar(con: sqlite3.Connection, orc_id: str) -> dict:
     return {
         "id": orc_id, "obra_id": orc["obra_id"], "obra_nome": orc["obra_nome"], "tipo": orc["tipo"],
         "base": orc["base"], "uf": orc["uf"], "mes": orc["mes"], "regime": orc["regime"],
-        "arredondamento": orc["arredondamento"], "encargos_horista": orc["encargos_horista"] or "",
+        "arredondamento": orc["arredondamento"], "desconto": _texto(desconto_de(orc)), "encargos_horista": orc["encargos_horista"] or "",
         "encargos_mensalista": orc["encargos_mensalista"] or "",
         "revisao": f"R{revisoes - 1:02d}" if revisoes else None,
         "pendente_revisao": bool(orc["pendente_revisao"]) or (revisoes == 0 and bool(linhas)),
@@ -500,10 +503,27 @@ def montar(con: sqlite3.Connection, orc_id: str) -> dict:
     }
 
 
+def desconto_de(orc) -> Decimal:
+    """Desconto linear do orçamento, em % (0 quando não há)."""
+    try:
+        valor = orc["desconto"]
+    except (KeyError, IndexError):
+        valor = None
+    return Decimal(valor or "0")
+
+
 def atualizar_orcamento(con: sqlite3.Connection, orc_id: str, dados: dict) -> dict:
-    """Arredondamento do orçamento e encargos sociais informados (aparecem nos relatórios)."""
+    """Arredondamento, desconto linear e encargos sociais informados (aparecem nos relatórios)."""
     orc = _orcamento(con, orc_id)
     with con:
+        if "desconto" in dados:
+            novo = _decimal(dados["desconto"] if dados["desconto"] not in (None, "") else "0", "desconto")
+            if not Decimal(0) <= novo < 100:
+                raise Invalido("o desconto precisa ficar entre 0 e 100%")
+            if novo != desconto_de(orc):
+                _atualizar(con, "orcamento", orc_id, desconto=_texto(novo), pendente_revisao=1)
+                _historico(con, orc_id, "orcamento", orc_id, "Orçamento", "desconto linear (%)",
+                           _texto(desconto_de(orc)), _texto(novo))
         if "arredondamento" in dados and dados["arredondamento"] != orc["arredondamento"]:
             novo = _escolha(dados["arredondamento"], tuple(m.value for m in Modo), "arredondamento")
             _atualizar(con, "orcamento", orc_id, arredondamento=novo)
@@ -1006,7 +1026,7 @@ def comparar_regimes(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc
                     sem_preco += 1
                 else:
                     custos[n["id"]] = c
-        r = calcular(_entrada(nos, custos), bdi, Modo(orc["arredondamento"]))
+        r = calcular(_entrada(nos, custos), bdi, Modo(orc["arredondamento"]), desconto_de(orc))
         saida[regime] = {"custo_total": _texto(r.custo_total), "preco_total": _texto(r.preco_total),
                          "sem_preco": sem_preco, "atual": regime == orc["regime"],
                          "importado": bool(bases._referencia(con_bases, orc["base"], orc["uf"], regime, orc["mes"]))}

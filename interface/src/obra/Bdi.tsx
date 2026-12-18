@@ -47,6 +47,17 @@ export default function Bdi({ orc, setOrc, obra }: { orc: Orcamento; setOrc: (o:
           </div>
         </section>
         <section className="cartao">
+          <div className="cartao-titulo">Desconto linear</div>
+          <p>Baixa todos os preços unitários na mesma porcentagem (proposta de licitação, negociação). O custo não muda; cai o que sobra de BDI.</p>
+          <div className="form">
+            <DescontoLinear orc={orc} salvar={(v) => salvar(obrasApi.atualizarOrcamento(orc.id, { desconto: v || "0" }))} />
+          </div>
+          <p className="mudo pequeno">Preço unitário = custo × (1 + BDI) × (1 − desconto), em 2 casas. Gera revisão pendente; confira o lucro na aba Resumo depois.</p>
+        </section>
+      </div>
+
+      <div className="grade-2">
+        <section className="cartao">
           <div className="cartao-titulo">Total nos dois regimes</div>
           {regimes && (
             <table className="tabela compacta">
@@ -115,4 +126,27 @@ function Percentual({ rotulo, valor, salvar }: { rotulo: string; valor: string; 
   useEffect(() => setV(valor), [valor]);
   return <label>{rotulo}<input className="mono" inputMode="decimal" value={v} placeholder="não informado" onChange={(e) => setV(e.target.value)}
     onBlur={() => v.trim() !== valor && salvar(v.trim())} /></label>;
+}
+
+function DescontoLinear({ orc, salvar }: { orc: Orcamento; salvar: (v: string) => void }) {
+  const atual = Number(orc.desconto || "0");
+  const [v, setV] = useState(atual ? orc.desconto : "");
+  useEffect(() => setV(Number(orc.desconto || "0") ? orc.desconto : ""), [orc.desconto]);
+  const d = Number((v || "0").replace(",", "."));
+  const semDesconto = Number(orc.totais.preco_total) / (1 - atual / 100);
+  const previsto = Number.isFinite(d) && d >= 0 && d < 100 ? semDesconto * (1 - d / 100) : null;
+  return (
+    <>
+      <label>Desconto sobre o preço (%)
+        <input className="mono" inputMode="decimal" value={v} placeholder="0" onChange={(e) => setV(e.target.value)} />
+      </label>
+      <p>Preço sem desconto: <b className="mono">{brl(semDesconto.toFixed(2))}</b>
+        {previsto !== null && d !== atual && <> · com {v}%: <b className="mono">≈ {brl(previsto.toFixed(2))}</b></>}
+        {atual > 0 && <> · <Estado tipo="atencao">desconto de {pct(orc.desconto)} aplicado</Estado></>}</p>
+      <div className="acoes">
+        <button className="btn primario" disabled={previsto === null || d === atual} onClick={() => salvar((v || "0").replace(",", "."))}>Aplicar desconto</button>
+        {atual > 0 && <button className="btn" onClick={() => salvar("0")}>Tirar desconto</button>}
+      </div>
+    </>
+  );
 }

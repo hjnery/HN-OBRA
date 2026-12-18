@@ -360,8 +360,8 @@ def trocar(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, 
     novos = _novos_custos(con, con_bases, orc, nos, depois)
     bdi = {tipo: obras.calcular_bdi(c) for tipo, c in obras._componentes(con, orc_id).items()}
     modo = Modo(orc["arredondamento"])
-    r_antes = calcular(obras._entrada(nos), bdi, modo)
-    r_depois = calcular(obras._entrada(nos, {id: c for id, (c, _) in novos.items()}), bdi, modo)
+    r_antes = calcular(obras._entrada(nos), bdi, modo, obras.desconto_de(orc))
+    r_depois = calcular(obras._entrada(nos, {id: c for id, (c, _) in novos.items()}), bdi, modo, obras.desconto_de(orc))
     descricao = {n["id"]: n["descricao"] for n in nos}
     itens = []
     for a, d in zip(r_antes.linhas, r_depois.linhas):

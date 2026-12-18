@@ -357,7 +357,9 @@ def sintetico(orcamento: dict, obra: dict) -> bytes:
                        ("Preço de venda", f"R$ {dinheiro(t['preco_total'])}", None)])
         bdi = orcamento["bdi"]
         r.nota(f"BDI geral {pct(bdi['geral']['bdi'])} e BDI diferenciado {pct(bdi['diferenciado']['bdi'])}, pela fórmula do "
-               "Acórdão TCU 2622/2013. Preço unitário = custo unitário × (1 + BDI), em 2 casas; total = quantidade × preço unitário.")
+               "Acórdão TCU 2622/2013. Preço unitário = custo unitário × (1 + BDI), em 2 casas; total = quantidade × preço unitário."
+               + (f" Desconto linear de {pct(orcamento['desconto'])} aplicado a todos os preços unitários."
+                  if Decimal(orcamento.get("desconto") or "0") else ""))
     r.secao("Planilha orçamentária")
     colunas = [Coluna("Item", 9, fonte="num"), Coluna("Código", 11, fonte="num"), Coluna("Descrição", 66), Coluna("Un.", 7),
                Coluna("Quantidade", 15, "R", "num"), Coluna("Custo unit." if meta else "Preço unit.", 17, "R", "num"),

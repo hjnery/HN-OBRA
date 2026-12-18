@@ -72,10 +72,11 @@ def lucro_para_bdi(c: ComponentesBDI, bdi_desejado: Decimal) -> Decimal:
     return lucro
 
 
-def lucro_para_margem(parcelas: list[Parcela], custo_meta: Decimal | None, margem: Decimal) -> Decimal:
+def lucro_para_margem(parcelas: list[Parcela], custo_meta: Decimal | None, margem: Decimal,
+                      desconto: Decimal = Decimal(0)) -> Decimal:
     """Lucro (em %) do BDI da primeira parcela (o geral) para que o lucro real fique em `margem` % do preço de venda.
 
-    As demais parcelas (BDI diferenciado) ficam como estão.
+    As demais parcelas (BDI diferenciado) ficam como estão. `desconto`: desconto linear do orçamento, em %.
     """
     geral, outras = parcelas[0], parcelas[1:]
     m = margem / _CEM
@@ -90,7 +91,7 @@ def lucro_para_margem(parcelas: list[Parcela], custo_meta: Decimal | None, marge
     t_outras = sum((p.preco * p.bdi.tributos / _CEM for p in outras), Decimal(0))
     # V_g (1 − t − m) = real + indiretas + tributos das outras + m·V_outras − V_outras
     v_geral = (real + indiretas + t_outras + m * v_outras - v_outras) / (1 - t - m)
-    lucro = _lucro_do_fator(v_geral * (1 - t) / (geral.custo_direto * _fator_indireto(geral.bdi)))
+    lucro = _lucro_do_fator(v_geral * (1 - t) / (geral.custo_direto * _fator_indireto(geral.bdi) * (1 - desconto / _CEM)))
     if lucro < 0:
         raise ValueError("margem desejada já é alcançada com lucro zero no BDI; não há como pedir lucro negativo")
     return lucro

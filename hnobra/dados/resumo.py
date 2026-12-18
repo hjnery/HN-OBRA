@@ -103,7 +103,8 @@ def lucro_desejado(con: sqlite3.Connection, obra_id: str, dados: dict) -> dict:
     custo_meta = Decimal(meta["totais"]["custo_total"]) if meta else None
     geral = parcelas[0].bdi
     try:
-        lucro = (regra.lucro_para_margem(parcelas, custo_meta, valor) if alvo == "margem"
+        desconto = Decimal(venda.get("desconto") or "0")
+        lucro = (regra.lucro_para_margem(parcelas, custo_meta, valor, desconto) if alvo == "margem"
                  else regra.lucro_para_bdi(geral, valor))
     except ValueError as erro:
         raise Invalido(str(erro)) from erro
@@ -111,7 +112,7 @@ def lucro_desejado(con: sqlite3.Connection, obra_id: str, dados: dict) -> dict:
     bdi_novo = calcular_bdi(novo)
     # previsão: o preço do BDI geral muda na proporção do novo BDI (cada item é arredondado depois, ao aplicar)
     p0 = parcelas[0]
-    preco_geral = arredondar(p0.custo_direto * (1 + bdi_novo / 100), 2, Modo.ARREDONDAR)
+    preco_geral = arredondar(p0.custo_direto * (1 + bdi_novo / 100) * (1 - desconto / 100), 2, Modo.ARREDONDAR)
     depois = regra.resumir([regra.Parcela(novo, p0.custo_direto, preco_geral)] + parcelas[1:], custo_meta)
     antes = regra.resumir(parcelas, custo_meta)
     aplicar = bool(dados.get("aplicar"))

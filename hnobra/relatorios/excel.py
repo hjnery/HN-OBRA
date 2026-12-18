@@ -23,6 +23,7 @@ _ROTULOS_BDI = {"adm_central": "Administração central", "seguro_garantia": "Se
                 "despesas_financeiras": "Despesas financeiras", "lucro": "Lucro", "pis": "PIS", "cofins": "COFINS",
                 "iss": "ISS", "cprb": "CPRB (desoneração)"}
 LINHA_BDI = 4 + len(CAMPOS_BDI)  # linha do BDI calculado na aba de parâmetros
+LINHA_DESCONTO = LINHA_BDI + 8   # desconto linear sobre todos os preços (entrada)
 _COLUNA_BDI = {"geral": "B", "diferenciado": "C"}
 
 _ENTRADA = PatternFill("solid", fgColor="FFF6D6")
@@ -108,6 +109,9 @@ def _parametros(wb: Workbook, orcamento: dict) -> None:
     for i, (rotulo, valor) in enumerate(extras):
         ws.cell(LINHA_BDI + 2 + i, 1, rotulo)
         ws.cell(LINHA_BDI + 2 + i, 2, valor)
+    ws.cell(LINHA_DESCONTO, 1, "Desconto linear sobre os preços")
+    c = ws.cell(LINHA_DESCONTO, 2, _num(orcamento.get("desconto") or "0") / 100)
+    c.number_format, c.fill = _PCT, _ENTRADA
     ws.column_dimensions["A"].width = 36
     ws.column_dimensions["B"].width = 26
     ws.column_dimensions["C"].width = 18
@@ -133,6 +137,7 @@ def sintetico(orcamento: dict, obra: dict) -> bytes:
                         ("pai", 6)])
     ws.column_dimensions["P"].hidden = True
     fn = "TRUNC" if orcamento["arredondamento"] == "truncar" else "ROUND"
+    desc = f"'{ABA_PARAMETROS}'!$B${LINHA_DESCONTO}"
     linhas = orcamento["linhas"]
     primeira, ultima = topo + 1, topo + max(len(linhas), 1)
     linha_de = {l["id"]: primeira + i for i, l in enumerate(linhas)}
@@ -171,10 +176,10 @@ def sintetico(orcamento: dict, obra: dict) -> bytes:
             ws[f"I{r}"] = f"=G{r}+H{r}"
             ws[f"J{r}"] = (f"='{ABA_PARAMETROS}'!${_COLUNA_BDI[l['bdi_tipo']]}${LINHA_BDI}"
                            if l["bdi_tipo"] in _COLUNA_BDI else 0)
-            ws[f"K{r}"] = f"={fn}(I{r}*(1+J{r}),2)"
+            ws[f"K{r}"] = f"={fn}(I{r}*(1+J{r})*(1-{desc}),2)"
             ws[f"L{r}"] = f"={fn}(F{r}*I{r},2)"
             ws[f"M{r}"] = f"={fn}(F{r}*K{r},2)"
-            ws[f"N{r}"] = f"={fn}(F{r}*{fn}(H{r}*(1+J{r}),2),2)"
+            ws[f"N{r}"] = f"={fn}(F{r}*{fn}(H{r}*(1+J{r})*(1-{desc}),2),2)"
             ws[f"F{r}"].number_format = "#,##0.00##"
             ws[f"J{r}"].number_format = _PCT
         ws[f"O{r}"] = f"=M{r}-N{r}"

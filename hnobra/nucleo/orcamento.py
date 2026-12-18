@@ -2,7 +2,8 @@
 
 Regras (as mesmas das fórmulas do Excel gerado em `hnobra.relatorios.excel`):
   custo unitário   = material + mão de obra + equipamento (já com 2 casas, vindos da base)
-  preço unitário   = custo unitário × (1 + BDI do item), em 2 casas
+  preço unitário   = custo unitário × (1 + BDI do item) × (1 − desconto), em 2 casas
+  (desconto linear do orçamento, ex.: proposta de licitação com 10% abaixo; 0 = sem desconto)
   custo total      = quantidade × custo unitário, em 2 casas
   preço total      = quantidade × preço unitário, em 2 casas
   etapa/grupo      = multiplicador × soma dos filhos
@@ -94,8 +95,11 @@ class Resultado:
         return self.preco_total - self.preco_total_mao_obra
 
 
-def calcular(linhas: list[Linha], bdi: dict[str, Decimal], modo: Modo) -> Resultado:
-    """`bdi`: % por tipo ("geral", "diferenciado"); itens "nenhum" não levam BDI."""
+def calcular(linhas: list[Linha], bdi: dict[str, Decimal], modo: Modo, desconto: Decimal = Decimal(0)) -> Resultado:
+    """`bdi`: % por tipo ("geral", "diferenciado"); itens "nenhum" não levam BDI. `desconto`: % sobre todos os preços."""
+    if not Decimal(0) <= desconto < _CEM:
+        raise ValueError("o desconto precisa ficar entre 0 e 100%")
+    reduz = 1 - desconto / _CEM
     def arr(valor: Decimal) -> Decimal:
         return arredondar(valor, 2, modo)
 
@@ -111,7 +115,7 @@ def calcular(linhas: list[Linha], bdi: dict[str, Decimal], modo: Modo) -> Result
         c = LinhaCalculada(id=l.id, pai=l.pai, tipo=l.tipo, numero=numeros[l.id], nivel=numeros[l.id].count(".") + 1,
                            multiplicador=l.multiplicador, quantidade=l.quantidade, bdi_tipo=l.bdi_tipo, bdi=pct)
         if l.tipo == "item":
-            fator = 1 + pct / _CEM
+            fator = (1 + pct / _CEM) * reduz
             c.custo_unitario = l.custos.total
             c.preco_unitario = arr(c.custo_unitario * fator)
             c.preco_unitario_mao_obra = arr(l.custos.mao_obra * fator)
