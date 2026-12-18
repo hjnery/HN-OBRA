@@ -16,7 +16,8 @@ from hnobra.dados.banco import BANCOS
 MANTER = 30
 PREFIXO = "hnobra-backup-"
 MOTIVOS = {"diario": "cópia diária", "manual": "cópia manual", "antes-de-importar-base": "antes de importar base",
-           "antes-de-emitir-revisao": "antes de emitir revisão", "antes-de-restaurar": "antes de restaurar"}
+           "antes-de-emitir-revisao": "antes de emitir revisão", "antes-de-restaurar": "antes de restaurar",
+           "antes-da-leitura-ia": "antes de aplicar a leitura com IA"}
 
 
 PROJETOS = "projetos"   # PDFs de projeto anexados às obras

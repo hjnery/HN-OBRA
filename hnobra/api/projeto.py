@@ -3,11 +3,23 @@
 from contextlib import contextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI, File, UploadFile
+from fastapi import APIRouter, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
-from hnobra.dados import bases, contexto, obras
+from hnobra.api import sistema
+from hnobra.dados import bases, contexto, obras, troca
 from hnobra.dados.banco import abrir
+from hnobra.ia import chave, leitura
+
+
+class PedidoChave(BaseModel):
+    chave: str
+
+
+class PedidoPrevia(BaseModel):
+    orcamento: str = "venda"
+    escolhas: dict = {}
 
 
 def registrar(app: FastAPI, pasta_dados: Path) -> None:
@@ -59,5 +71,72 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         with bancos() as (con, _):
             contexto.excluir_anexo(con, anexo_id)
             return {"excluido": anexo_id}
+
+    # ---- leitura com IA
+    @r.get("/ia/chave")
+    def situacao_chave():
+        return chave.situacao(pasta_dados) | {"modelo": leitura.MODELO}
+
+    @r.put("/ia/chave")
+    def gravar_chave(pedido: PedidoChave):
+        try:
+            chave.gravar(pasta_dados, pedido.chave)
+        except ValueError as erro:
+            raise HTTPException(422, str(erro)) from None
+        return chave.situacao(pasta_dados)
+
+    @r.delete("/ia/chave")
+    def apagar_chave():
+        chave.apagar(pasta_dados)
+        return chave.situacao(pasta_dados)
+
+    @r.post("/ia/chave/testar")
+    def testar_chave():
+        """Consulta o modelo na API (não gasta tokens)."""
+        try:
+            chave.criar_cliente(pasta_dados).models.retrieve(leitura.MODELO)
+        except Exception as erro:  # noqa: BLE001 - qualquer falha vira mensagem para o usuário
+            return {"ok": False, "mensagem": leitura._mensagem_de_erro(erro)}
+        return {"ok": True, "mensagem": f"chave aceita; modelo {leitura.MODELO} disponível"}
+
+    @r.post("/obras/{obra_id}/ia/{etapa}")
+    def iniciar_leitura(obra_id: str, etapa: str):
+        return leitura.iniciar(pasta_dados, obra_id, etapa)
+
+    @r.get("/obras/{obra_id}/leituras")
+    def leituras(obra_id: str):
+        with bancos() as (con, _):
+            return leitura.listar(con, obra_id)
+
+    @r.get("/leituras/{leitura_id}")
+    def obter_leitura(leitura_id: str):
+        with bancos() as (con, _):
+            return leitura.obter(con, leitura_id)
+
+    @r.post("/leituras/{leitura_id}/cancelar")
+    def cancelar_leitura(leitura_id: str):
+        with bancos() as (con, _):
+            return leitura.cancelar(con, leitura_id)
+
+    def _proposta(con, leitura_id: str) -> tuple[dict, dict]:
+        l = leitura.obter(con, leitura_id)
+        if l["etapa"] != "orcar" or l["situacao"] != "concluida" or not l["resultado"]:
+            raise HTTPException(409, "esta leitura não tem proposta de itens pronta")
+        return l, l["resultado"]["pacote"]
+
+    @r.post("/leituras/{leitura_id}/previa")
+    def previa_leitura(leitura_id: str, pedido: PedidoPrevia):
+        with bancos() as (con, con_bases):
+            l, pacote = _proposta(con, leitura_id)
+            return troca.processar(con, con_bases, pacote, l["obra_id"], pedido.orcamento, pedido.escolhas, False)
+
+    @r.post("/leituras/{leitura_id}/aplicar")
+    def aplicar_leitura(leitura_id: str, pedido: PedidoPrevia):
+        with bancos() as (con, _):
+            _proposta(con, leitura_id)
+        sistema.copia_de_seguranca(pasta_dados, "antes-da-leitura-ia")
+        with bancos() as (con, con_bases):
+            l, pacote = _proposta(con, leitura_id)
+            return troca.processar(con, con_bases, pacote, l["obra_id"], pedido.orcamento, pedido.escolhas, True)
 
     app.include_router(r)
