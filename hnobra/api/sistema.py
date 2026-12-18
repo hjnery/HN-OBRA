@@ -9,7 +9,7 @@ from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import JSONResponse, Response
 
 from hnobra import config
-from hnobra.dados import avisos, backup, bases, obras, planejamento, troca
+from hnobra.dados import avisos, backup, bases, configuracao, obras, planejamento, troca
 from hnobra.dados.banco import abrir
 from hnobra.relatorios import excel
 
@@ -122,6 +122,31 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
     def salvar_calendario(dados: dict):
         with bancos() as (con, _):
             return planejamento.salvar_calendario_padrao(con, dados)
+
+    def configurar(funcao, dados: dict):
+        with bancos() as (con, _):
+            try:
+                return funcao(con, dados)
+            except configuracao.ConfiguracaoInvalida as erro:
+                raise HTTPException(422, str(erro)) from erro
+
+    @r.get("/configuracoes/limites")
+    def limites():
+        with bancos() as (con, _):
+            return configuracao.limites(con)
+
+    @r.put("/configuracoes/limites")
+    def salvar_limites(dados: dict):
+        return configurar(configuracao.salvar_limites, dados)
+
+    @r.get("/configuracoes/faixas-bdi")
+    def faixas_bdi():
+        with bancos() as (con, _):
+            return configuracao.faixas_bdi_dict(con)
+
+    @r.put("/configuracoes/faixas-bdi")
+    def salvar_faixas_bdi(dados: dict):
+        return configurar(configuracao.salvar_faixas_bdi, dados)
 
     @r.get("/modelos-sequencia")
     def modelos():

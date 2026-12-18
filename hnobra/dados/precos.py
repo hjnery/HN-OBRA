@@ -738,8 +738,60 @@ def nao_incluso(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
                                           "quantidade": Decimal(0), "itens": []})
             x["quantidade"] += coef * quantidade
             x["itens"].append({"id": l["id"], "numero": l["numero"], "descricao": l["descricao"]})
-    return [x | {"quantidade": obras._texto(x["quantidade"].quantize(Decimal("0.0001")).normalize())}
+    # aquisições já lançadas (itens cuja composição HN é a compra do material): abatem do que falta orçar
+    adquirido: dict[int, Decimal] = {}
+    aquisicoes = {l["id"]: l["aquisicao_insumo"] for l in obras._linhas(
+        con, "SELECT id, aquisicao_insumo FROM composicao_hn WHERE aquisicao_insumo IS NOT NULL AND base=? AND excluido_em IS NULL",
+        orcamento["base"])}
+    for l in orcamento["linhas"]:
+        insumo = aquisicoes.get(l["origem"].get("composicao_hn_id")) if l["tipo"] == "item" and l["origem"]["tipo"] == "HN" else None
+        if insumo is not None:
+            adquirido[insumo] = adquirido.get(insumo, Decimal(0)) + Decimal(l["quantidade"]) * fator[l["id"]]
+
+    def texto(d: Decimal) -> str:
+        return obras._texto(d.quantize(Decimal("0.0001")).normalize())
+
+    return [x | {"quantidade": texto(x["quantidade"]), "adquirido": texto(adquirido.get(x["codigo"], Decimal(0))),
+                 "falta": texto(max(x["quantidade"] - adquirido.get(x["codigo"], Decimal(0)), Decimal(0)))}
             for x in sorted(saida.values(), key=lambda x: x["descricao"])]
+
+
+def lancar_aquisicao(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, dados: dict) -> dict:
+    """Lança a aquisição de um material que a base não precifica (ligante betuminoso do SICRO) como item do orçamento.
+
+    Cria uma composição HN de um item só (o material, com o preço e a fonte informados) e lança a quantidade que
+    ainda falta orçar, na etapa do primeiro serviço que consome o material. A quantidade não muda sozinha depois.
+    """
+    orc = obras._orcamento(con, orc_id)
+    codigo = int(obras._decimal(dados.get("insumo"), "insumo"))
+    falta = next((x for x in nao_incluso(con, con_bases, orc_id) if x["codigo"] == codigo), None)
+    rotulo = codigos.texto(orc["base"], codigo)
+    if falta is None:
+        raise obras.Invalido(f"o insumo {rotulo} não está entre os materiais sem preço deste orçamento")
+    quantidade = Decimal(falta["falta"])
+    if quantidade <= 0:
+        raise obras.Invalido(f"a aquisição de {falta['descricao']} já está lançada para toda a quantidade")
+    preco = obras._decimal(dados.get("preco"), "preço")
+    fonte = str(dados.get("fonte") or "").strip()
+    if preco <= 0:
+        raise obras.Invalido("informe o preço de aquisição")
+    if not fonte:
+        raise obras.Invalido("informe a fonte do preço (por exemplo: ANP, preço médio de distribuição, UF e mês)")
+    porque = "a base não publica preço deste material (no SICRO, aquisição de ligante betuminoso é orçada à parte)"
+    hn = criar_composicao_hn(con, con_bases, {
+        "descricao": f"Aquisição de {falta['descricao']}", "unidade": falta["unidade"], "motivo": porque,
+        "justificativa": f"{porque}; preço de aquisição: {fonte}",
+        "itens": [{"tipo": "LIVRE", "descricao": falta["descricao"], "unidade": falta["unidade"], "coeficiente": "1",
+                   "preco": obras._texto(preco), "fonte": fonte, "classe": "material"}]}, orc_id)
+    with con:
+        obras._atualizar(con, "composicao_hn", hn["id"], aquisicao_insumo=codigo)
+    pai = con.execute("SELECT pai_id FROM item_eap WHERE id=?", (falta["itens"][0]["id"],)).fetchone()[0]
+    br = format(quantidade, "f").replace(".", ",")
+    memoria = (f"Aquisição de material que a base não precifica. Consumo de {br} {falta['unidade']} nos itens "
+               f"{', '.join(i['numero'] for i in falta['itens'])}. Preço: {fonte}. BDI diferenciado (fornecimento de material).")
+    return obras.inserir_no(con, con_bases, orc_id, {"tipo": "item", "pai_id": pai, "quantidade": obras._texto(quantidade),
+                                                     "memoria": memoria, "bdi_tipo": "diferenciado",
+                                                     "origem": {"tipo": "HN", "composicao_hn_id": hn["id"]}})
 
 
 _MOTIVOS = {"confere": "", "arredondamento": "diferença de até 1 centavo (arredondamento)",

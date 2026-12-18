@@ -28,6 +28,7 @@ Pavimentação (tests/test_fase4.py), duração pela produção da equipe do SIC
 """
 
 import io
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -421,3 +422,34 @@ def test_tarefas_por_etapa_e_local(casa):
     assert p["nao_programado"]["itens"] == 0
     f = ok(cliente.get(f"/api/obras/{obra['id']}/fisico-financeiro"))
     assert f["venda"]["total"] == "26315.99" and f["meta"]["total"] == "21530.21"
+
+
+# ---------------------------------------------------------------- defasagem em dias corridos
+
+def test_defasagem_em_dias_corridos_na_predecessora(plano):
+    """“1.1TI+7c” = 7 dias corridos (cura do concreto); “1.1TI+7” = 7 dias úteis da obra."""
+    cliente, obra, p = plano
+    f = folhas(p)
+    antes, depois = f[0], f[1]
+    termino = date.fromisoformat(antes["termino"])
+    p = ok(editar(cliente, depois, predecessoras=f"{antes['numero']}ti+7C"))
+    t = next(x for x in p["tarefas"] if x["id"] == depois["id"])
+    assert t["predecessoras"] == f"{antes['numero']}TI+7c"
+    d = next(x for x in p["dependencias"] if x["para"] == depois["id"])
+    assert d["corridos"] is True and d["defasagem"] == 7
+    inicio = date.fromisoformat(t["inicio"])
+    # começa no primeiro dia de trabalho depois de 7 dias corridos inteiros (domingo ou feriado empurra)
+    assert timedelta(days=8) <= inicio - termino <= timedelta(days=10)
+    uteis = ok(editar(cliente, depois, predecessoras=f"{antes['numero']}TI+7"))
+    tu = next(x for x in uteis["tarefas"] if x["id"] == depois["id"])
+    assert tu["predecessoras"] == f"{antes['numero']}TI+7" and date.fromisoformat(tu["inicio"]) > inicio
+    # pela dependência: troca a unidade sem mexer no número
+    du = next(x for x in uteis["dependencias"] if x["para"] == depois["id"])
+    assert du["corridos"] is False
+    p = ok(cliente.patch(f"/api/dependencias/{du['id']}", json={"corridos": True}))
+    assert next(x for x in p["tarefas"] if x["id"] == depois["id"])["inicio"] == t["inicio"]
+    # desfazer (estado) preserva a unidade
+    assert all("corridos" in x for x in p["estado"]["dependencias"])
+    ok(cliente.put(f"/api/obras/{obra['id']}/planejamento/estado", json=uteis["estado"]))
+    p = ok(cliente.get(f"/api/obras/{obra['id']}/planejamento"))
+    assert next(x for x in p["dependencias"] if x["para"] == depois["id"])["corridos"] is False

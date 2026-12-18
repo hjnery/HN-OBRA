@@ -275,3 +275,39 @@ def test_orcamento_lista_os_materiais_que_o_dnit_nao_precifica(rua):
 def test_orcamento_do_sinapi_nao_tem_material_fora(casa):
     cliente, _, orc = casa
     assert ok(cliente.get(f"/api/orcamentos/{orc}/nao-incluso")) == []
+
+
+# ---------------------------------------------------------------- aquisição do ligante betuminoso
+
+def test_aquisicao_de_ligante_entra_como_item_com_preco_e_fonte(rua):
+    """CAP 50/70 da rua: 46,578 t fora do total (840 t de CBUQ × 0,05545). Aquisição a R$ 4.850,00/t:
+    46,578 × 4.850,00 = R$ 225.903,30 a mais no custo."""
+    cliente, _, orc = rua
+    antes = ok(cliente.get(f"/api/orcamentos/{orc}"))
+    faltam = {x["codigo"]: x for x in ok(cliente.get(f"/api/orcamentos/{orc}/nao-incluso"))}
+    cap = faltam[21943]
+    assert cap["quantidade"] == "46.578" and cap["adquirido"] == "0" and cap["falta"] == "46.578"
+    # sem fonte, não entra (regra: todo preço guarda a origem)
+    r = cliente.post(f"/api/orcamentos/{orc}/ligantes", json={"insumo": 21943, "preco": "4850.00", "fonte": ""})
+    assert r.status_code == 422 and "fonte" in r.json()["detail"]
+    r = cliente.post(f"/api/orcamentos/{orc}/ligantes", json={"insumo": 1, "preco": "10", "fonte": "x"})
+    assert r.status_code == 422
+    depois = ok(cliente.post(f"/api/orcamentos/{orc}/ligantes", json={
+        "insumo": 21943, "preco": "4850.00", "fonte": "ANP, preço médio de distribuição PI, 07/2026"}))
+    novo = next(l for l in depois["linhas"] if l["id"] == depois["novo_id"])
+    assert novo["origem"]["tipo"] == "HN" and novo["unidade"] == "t" and novo["quantidade"] == "46.578"
+    assert novo["descricao"] == "Aquisição de Cimento asfáltico de petróleo - CAP 50/70" and novo["custo_unitario"] == "4850.00"
+    assert "ANP" in novo["memoria"] and "46,578" in novo["memoria"]
+    assert novo["bdi_tipo"] == "diferenciado"  # fornecimento de material relevante: BDI reduzido (Súmula TCU 253)
+    assert Decimal(depois["totais"]["custo_total"]) - Decimal(antes["totais"]["custo_total"]) == Decimal(novo["custo_total"])
+    assert novo["custo_total"] == "225903.30"
+    # fica na mesma etapa do serviço que consome o ligante
+    cbuq = next(l for l in depois["linhas"] if l["id"] == cap["itens"][0]["id"])
+    assert novo["pai"] == cbuq["pai"]
+    # o aviso passa a mostrar o que já foi adquirido
+    cap = next(x for x in ok(cliente.get(f"/api/orcamentos/{orc}/nao-incluso")) if x["codigo"] == 21943)
+    assert cap["adquirido"] == "46.578" and cap["falta"] == "0"
+    # mudou a quantidade do serviço: o aviso mostra a diferença (a aquisição não muda sozinha)
+    ok(cliente.patch(f"/api/nos/{cbuq['id']}", json={"quantidade": str(Decimal(cbuq["quantidade"]) * 2)}))
+    cap = next(x for x in ok(cliente.get(f"/api/orcamentos/{orc}/nao-incluso")) if x["codigo"] == 21943)
+    assert Decimal(cap["falta"]) > 0 and cap["adquirido"] == "46.578"

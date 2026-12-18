@@ -401,6 +401,36 @@
       "tela": "inicio",
       "titulo": "Pendências do dia",
       "texto": "A tela inicial lista o que vence: pedidos e contratações em 7 e 14 dias, revisão não emitida, licitação sem conferência e base nova publicada. \"Já vi\" esconde o aviso até a situação mudar."
+    },
+    {
+      "tela": "obra-orcamento",
+      "titulo": "Colar do Excel",
+      "texto": "Copie no Excel as colunas de código e quantidade e cole na planilha (Ctrl+V) ou use o botão \"Colar do Excel\". O programa mostra a prévia linha a linha e só lança se todas estiverem certas."
+    },
+    {
+      "tela": "geral",
+      "titulo": "Ctrl+K busca em tudo",
+      "texto": "Ctrl+K abre a busca geral: obras, itens do orçamento aberto, composições e insumos da base. Enter leva direto à tela, já com o item selecionado."
+    },
+    {
+      "tela": "config",
+      "titulo": "Limites de alerta são seus",
+      "texto": "As cores da aba Mercado, a validade do preço de mercado e as faixas da curva ABC são ajustáveis aqui e valem para todas as obras. \"Voltar ao padrão\" desfaz."
+    },
+    {
+      "tela": "config",
+      "titulo": "Confira as faixas de BDI com o acórdão",
+      "texto": "As faixas vêm do Acórdão TCU 2622/2013. Antes de usar em licitação, confira com o texto do acórdão e corrija aqui se houver diferença; a linha alterada ganha um botão para voltar à do TCU."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Cura em dias corridos",
+      "texto": "Na dependência, escolha \"corridos\" quando a espera não respeita o calendário da obra: cura do concreto, secagem, prazo de entrega. Na tabela, escreva com \"c\" no fim: 1.1TI+7c."
+    },
+    {
+      "tela": "obra-orcamento",
+      "titulo": "Ligante betuminoso no SICRO",
+      "texto": "O DNIT não publica preço de CAP, emulsão e asfalto diluído. A faixa amarela mostra as toneladas; \"Lançar aquisição\" cria o item com o preço e a fonte que você informar, com BDI diferenciado. Se a quantidade do serviço mudar, ajuste a da aquisição."
     }
   ]
 }

@@ -125,6 +125,16 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         with bancos() as (con, con_bases):
             return obras.inserir_no(con, con_bases, orc_id, dados)
 
+    @r.get("/busca")
+    def busca_geral(q: str = "", obra_id: str | None = None):
+        with bancos() as (con, con_bases):
+            return obras.busca_geral(con, con_bases, q, obra_id)
+
+    @r.post("/orcamentos/{orc_id}/colar")
+    def colar(orc_id: str, dados: dict):
+        with bancos() as (con, con_bases):
+            return obras.colar(con, con_bases, orc_id, dados.get("texto", ""), dados.get("pai_id"), bool(dados.get("aplicar")))
+
     @r.patch("/nos/{no_id}")
     def atualizar_no(no_id: str, dados: dict):
         with bancos() as (con, con_bases):
@@ -217,10 +227,11 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
 
     # ---- curva ABC e relatórios
     @r.get("/orcamentos/{orc_id}/abc")
-    def curva_abc(orc_id: str, tipo: str = "servicos", limite_a: str = "80", limite_b: str = "95"):
+    def curva_abc(orc_id: str, tipo: str = "servicos", limite_a: str | None = None, limite_b: str | None = None):
         with bancos() as (con, con_bases):
-            return obras.curva_abc(con, con_bases, orc_id, tipo, obras._decimal(limite_a, "limite A"),
-                                   obras._decimal(limite_b, "limite B"))
+            return obras.curva_abc(con, con_bases, orc_id, tipo,
+                                   None if limite_a is None else obras._decimal(limite_a, "limite A"),
+                                   None if limite_b is None else obras._decimal(limite_b, "limite B"))
 
     # ---- troca de preço em lote, mercado e conferência
     @r.get("/orcamentos/{orc_id}/trocas")
@@ -234,15 +245,21 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
             return precos.trocar(con, con_bases, orc_id, t.trocas, t.aplicar, t.motivo.strip())
 
     @r.get("/orcamentos/{orc_id}/mercado")
-    def comparativo_mercado(orc_id: str, limite_ok: str = "10", limite_atencao: str = "25"):
+    def comparativo_mercado(orc_id: str, limite_ok: str | None = None, limite_atencao: str | None = None):
         with bancos() as (con, con_bases):
-            return mercado.comparativo(con, con_bases, orc_id, None, obras._decimal(limite_ok, "limite verde"),
-                                       obras._decimal(limite_atencao, "limite amarelo"))
+            return mercado.comparativo(con, con_bases, orc_id, None,
+                                       None if limite_ok is None else obras._decimal(limite_ok, "limite verde"),
+                                       None if limite_atencao is None else obras._decimal(limite_atencao, "limite amarelo"))
 
     @r.get("/orcamentos/{orc_id}/nao-incluso")
     def nao_incluso(orc_id: str):
         with bancos() as (con, con_bases):
             return precos.nao_incluso(con, con_bases, orc_id)
+
+    @r.post("/orcamentos/{orc_id}/ligantes")
+    def lancar_aquisicao(orc_id: str, dados: dict):
+        with bancos() as (con, con_bases):
+            return precos.lancar_aquisicao(con, con_bases, orc_id, dados)
 
     @r.get("/orcamentos/{orc_id}/conferencia")
     def conferencia(orc_id: str):

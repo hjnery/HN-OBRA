@@ -8,7 +8,7 @@ import sqlite3
 from datetime import date
 from decimal import Decimal
 
-from hnobra.dados import bases, obras, precos
+from hnobra.dados import bases, configuracao, obras, precos
 from hnobra.nucleo import abc, codigos
 from hnobra.nucleo import mercado as regra
 from hnobra.nucleo.dinheiro import Modo, arredondar
@@ -113,14 +113,17 @@ def excluir_preco(con: sqlite3.Connection, id: str) -> None:
 
 
 def comparacao(con: sqlite3.Connection, insumo: int, oficial: Decimal | None, hoje: date,
-               limite_ok: Decimal = Decimal(10), limite_atencao: Decimal = Decimal(25),
+               limite_ok: Decimal | None = None, limite_atencao: Decimal | None = None,
                base: str = "SINAPI") -> tuple[regra.Comparacao, list[dict]]:
     """Preço oficial × fontes de mercado registradas para o insumo. Devolve também as fontes, com a origem de cada uma."""
     fontes = [{"tipo": l["fonte_tipo"], "preco": l["preco"], "data": l["data"], "fornecedor": l["fornecedor"] or "",
                "documento": l["documento"] or l["link"] or "", "cidade": l["cidade"] or ""}
               for l in listar_precos(con, insumo, base=base)]
     entrada = [regra.Fonte(Decimal(f["preco"]), f["tipo"], date.fromisoformat(f["data"])) for f in fontes]
-    return regra.comparar(oficial, entrada, hoje, limite_ok, limite_atencao), fontes
+    limites = configuracao.limites(con)
+    return regra.comparar(oficial, entrada, hoje, Decimal(limites["mercado_ok"]) if limite_ok is None else limite_ok,
+                          Decimal(limites["mercado_atencao"]) if limite_atencao is None else limite_atencao,
+                          limites["mercado_meses"]), fontes
 
 
 # ---------------------------------------------------------------- CUB
@@ -152,20 +155,24 @@ def _texto(valor: Decimal | None) -> str | None:
 
 
 def comparativo(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, hoje: date | None = None,
-                limite_ok: Decimal = Decimal(10), limite_atencao: Decimal = Decimal(25)) -> dict:
+                limite_ok: Decimal | None = None, limite_atencao: Decimal | None = None) -> dict:
     """Aba de mercado: cada insumo do orçamento a preço oficial × mediana de mercado, e o total da obra nos dois.
 
     O total "a mercado" troca o preço de todo insumo que tem fonte forte (nota fiscal ou cotação); pesquisa web é
     só indicativa e não entra na conta. Nada é gravado: é uma simulação.
     """
     hoje = hoje or date.today()
+    limites = configuracao.limites(con)
+    limite_ok = Decimal(limites["mercado_ok"]) if limite_ok is None else limite_ok
+    limite_atencao = Decimal(limites["mercado_atencao"]) if limite_atencao is None else limite_atencao
     orc = obras._orcamento(con, orc_id)
     orcamento = obras.montar(con, orc_id)
     modo_obra = precos._modo_da_obra(con, orc)
     insumos = precos.insumos_do_orcamento(con, con_bases, orcamento)
     valores = {chave: (i["quantidade"] * (i["preco_oficial"] if i["preco_oficial"] is not None else i["preco"]))
                for chave, i in insumos.items()}
-    faixa = {l.chave: l for l in abc.classificar([(k, v.quantize(Decimal("0.01"))) for k, v in valores.items()])}
+    faixa = {l.chave: l for l in abc.classificar([(k, v.quantize(Decimal("0.01"))) for k, v in valores.items()],
+                                                  Decimal(limites["abc_a"]), Decimal(limites["abc_b"]))}
 
     linhas, simulacao = [], {}
     for chave, i in insumos.items():
@@ -219,6 +226,7 @@ def comparativo(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
     com_mercado = [l for l in linhas if l["mediana"] is not None and not l["indicativa"]]
     saida = {"orcamento_id": orc_id, "tipo": orc["tipo"], "modo": modo_obra, "hoje": hoje.isoformat(),
              "limite_ok": obras._texto(limite_ok), "limite_atencao": obras._texto(limite_atencao),
+             "meses": limites["mercado_meses"],
              "insumos": linhas, "itens": itens,
              "totais": {"oficial": obras._texto(oficial.custo_total), "mercado": obras._texto(mercado.custo_total),
                         "diferenca": obras._texto(diferenca),

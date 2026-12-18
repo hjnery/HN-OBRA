@@ -122,6 +122,9 @@ export const obrasApi = {
 
   orcamento: (id: string) => pedir<Orcamento>(`/api/orcamentos/${id}`),
   atualizarOrcamento: (id: string, dados: Record<string, unknown>) => pedir<Orcamento>(`/api/orcamentos/${id}`, json("PATCH", dados)),
+  lancarAquisicao: (orc: string, dados: { insumo: number; preco: string; fonte: string }) => pedir<Orcamento>(`/api/orcamentos/${orc}/ligantes`, json("POST", dados)),
+  buscaGeral: (q: string, obra?: string) => pedir<BuscaGeralR>(`/api/busca?${new URLSearchParams({ q, ...(obra ? { obra_id: obra } : {}) })}`),
+  colar: (orc: string, texto: string, pai_id: string, aplicar = false) => pedir<PreviaColar>(`/api/orcamentos/${orc}/colar`, json("POST", { texto, pai_id, aplicar })),
   inserir: (orc: string, dados: Record<string, unknown>) => pedir<Orcamento>(`/api/orcamentos/${orc}/nos`, json("POST", dados)),
   editar: (no: string, dados: Record<string, unknown>) => pedir<Orcamento>(`/api/nos/${no}`, json("PATCH", dados)),
   mover: (no: string, pai_id: string | null, posicao: number) => pedir<Orcamento>(`/api/nos/${no}/mover`, json("POST", { pai_id, posicao })),
@@ -193,13 +196,13 @@ export type InsumoMercado = { codigo: number | string; descricao: string; unidad
   mais_recente: string | null; dif_pct: string | null; estado: EstadoCor | null; desatualizado: boolean; indicativa: boolean; pode_usar: boolean; motivo: string };
 export type ItemMercado = { id: string; numero: string; codigo: number | string; descricao: string; unidade: string; quantidade: string; custo_oficial: string;
   custo_mercado: string; total_oficial: string; total_mercado: string; dif_pct: string | null; estado: EstadoCor | null };
-export type ComparativoMercado = { tipo: string; modo: string; hoje: string; limite_ok: string; limite_atencao: string; insumos: InsumoMercado[]; itens: ItemMercado[];
+export type ComparativoMercado = { tipo: string; modo: string; hoje: string; limite_ok: string; limite_atencao: string; meses: number; insumos: InsumoMercado[]; itens: ItemMercado[];
   totais: { oficial: string; mercado: string; diferenca: string; dif_pct: string | null; atual: string; insumos: number; insumos_com_mercado: number; cobertura_pct: string };
   cub: { area: string; custo_m2: string; mes: string | null; projeto: string | null; valor: string | null; dif_pct: string | null } | null };
 export type LinhaConferencia = { id: string; numero: string; codigo: number | string; descricao: string; unidade: string; custo: string; custo_oficial: string | null;
   diferenca: string | null; situacao: string; motivo: string };
 /** Insumo que as composições consomem mas a base não precifica (SICRO: ligantes betuminosos). */
-export type NaoIncluso = { codigo: number; descricao: string; unidade: string; quantidade: string; itens: { id: string; numero: string; descricao: string }[] };
+export type NaoIncluso = { codigo: number; descricao: string; unidade: string; quantidade: string; adquirido: string; falta: string; itens: { id: string; numero: string; descricao: string }[] };
 export type Conferencia = { linhas: LinhaConferencia[]; resumo: Record<string, number>; aprovado: boolean };
 export type ItemHN = { tipo: "INSUMO" | "COMPOSICAO" | "LIVRE"; codigo: number | null; descricao: string; unidade: string; coeficiente: string;
   preco: string | null; classe: string | null; fonte: string; trocado?: boolean };
@@ -251,7 +254,7 @@ export type Tarefa = {
   folga_total: number | null; folga_livre: number | null; critica: boolean; restricao_domina: boolean;
   custo_meta: string; valor_venda: string; base_inicio?: string; base_termino?: string; desvio_dias?: number;
 };
-export type Dependencia = { id: string; de: string; para: string; tipo: "TI" | "II" | "TT" | "IT"; defasagem: number; de_numero: string; para_numero: string };
+export type Dependencia = { id: string; de: string; para: string; tipo: "TI" | "II" | "TT" | "IT"; defasagem: number; corridos: boolean; de_numero: string; para_numero: string };
 export type Feriado = { id: string | null; data: string; nome: string; ambito: string; trabalha: boolean };
 export type LinhaBase = { id: string; nome: string; data: string; inicio: string; termino: string; valor_venda: string; custo_meta: string };
 export type NaoProgramado = { venda: string; meta: string; itens: number };
@@ -354,6 +357,15 @@ export type PreviaPacote = { tipo: "itens_orcamento" | "precos_mercado" | "model
   obra_do_pacote: { id: string | null; nome: string }; resumo: Record<SituacaoPacote, number>; linhas: LinhaPacote[]; novas_etapas?: string[];
   obra?: { id: string; nome: string }; orcamento?: { id: string; tipo: string; base: string; uf: string; mes: string; regime: string } };
 
+export type LinhaColada = { n: number; texto: string; codigo: string; quantidade: string | null; descricao: string; unidade: string;
+  custo_unitario: string | null; detalhe: string; situacao: "entra" | "erro" | "ignorada" };
+export type PreviaColar = { aplicado: boolean; linhas: LinhaColada[]; resumo: { entra: number; erro: number; ignorada: number }; etapa: string; orcamento?: Orcamento };
+export type BuscaGeralR = { obras: { id: string; nome: string; cliente: string | null; municipio: string | null }[];
+  itens: { no_id: string; descricao: string; unidade: string; quantidade: string; orcamento: string; obra_id: string; obra: string; codigo: string }[];
+  composicoes: Achado[]; insumos: Achado[]; base: { base: string; uf: string; regime: string; mes: string } | null };
+export type Limites = { mercado_ok: string; mercado_atencao: string; mercado_meses: number; abc_a: string; abc_b: string };
+export type FaixasBdi = Record<"edificios" | "rodovias" | "fornecimento", Record<string, [string, string, string]>> & { proprias: string[] };
+
 export const sistemaApi = {
   avisos: () => pedir<Aviso[]>("/api/avisos"),
   visto: (chave: string) => pedir<Aviso[]>("/api/avisos/visto", json("POST", { chave })),
@@ -363,6 +375,10 @@ export const sistemaApi = {
   fazerBackup: () => pedir<SituacaoBackup>("/api/backup", { method: "POST" }),
   restaurar: (arquivo: string) => pedir<SituacaoBackup>("/api/backup/restaurar", json("POST", { arquivo })),
   calendario: () => pedir<CalendarioPadrao>("/api/configuracoes/calendario"),
+  limites: () => pedir<Limites>("/api/configuracoes/limites"),
+  salvarLimites: (dados: Record<string, unknown>) => pedir<Limites>("/api/configuracoes/limites", json("PUT", dados)),
+  faixasBdi: () => pedir<FaixasBdi>("/api/configuracoes/faixas-bdi"),
+  salvarFaixasBdi: (dados: Record<string, unknown>) => pedir<FaixasBdi>("/api/configuracoes/faixas-bdi", json("PUT", dados)),
   salvarCalendario: (dados: Record<string, unknown>) => pedir<CalendarioPadrao>("/api/configuracoes/calendario", json("PUT", dados)),
   modelos: () => pedir<ModeloSequencia[]>("/api/modelos-sequencia"),
   excluirModelo: (id: string) => pedir<ModeloSequencia[]>(`/api/modelos-sequencia/${id}`, { method: "DELETE" }),

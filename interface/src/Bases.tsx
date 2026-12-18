@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { pedidoDaBusca } from "./BuscaGeral";
 import { Search, Upload, RefreshCw, X, Download, Plus, Layers, Package } from "lucide-react";
 import { api, brl, cod, mesBR, REGIMES, UFS, type Achado, type ItemAnalitico, type Referencia, type ResultadoImportacao, type SicroAberta, type Verificacao } from "./api";
 import ComposicaoSicro from "./ComposicaoSicro";
@@ -9,12 +10,13 @@ export default function Bases() {
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [verif, setVerif] = useState<Verificacao[] | null>(null);
 
-  const [q, setQ] = useState("");
-  const [tipo, setTipo] = useState<"composicao" | "insumo">("composicao");
-  const [base, setBase] = useState("SINAPI");
+  const [pedido] = useState(pedidoDaBusca);  // a busca geral (Ctrl+K) pode abrir esta tela já com a consulta
+  const [q, setQ] = useState(pedido.q ?? "");
+  const [tipo, setTipo] = useState<"composicao" | "insumo">(pedido.tipo === "insumo" ? "insumo" : "composicao");
+  const [base, setBase] = useState(pedido.base ?? "SINAPI");
   const [sicro, setSicro] = useState<SicroAberta | null>(null);
-  const [uf, setUf] = useState("PI");
-  const [regime, setRegime] = useState("SD");
+  const [uf, setUf] = useState(pedido.uf ?? "PI");
+  const [regime, setRegime] = useState(pedido.regime ?? "SD");
   const [achados, setAchados] = useState<Achado[]>([]);
   const [aberta, setAberta] = useState<Achado | null>(null);
   const [itens, setItens] = useState<ItemAnalitico[]>([]);

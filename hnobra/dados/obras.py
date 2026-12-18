@@ -24,11 +24,11 @@ import sqlite3
 from dataclasses import asdict
 from decimal import Decimal, InvalidOperation
 
-from hnobra.dados import bases
+from hnobra.dados import bases, configuracao
 from hnobra.dados.banco import agora, novo_id
-from hnobra.nucleo import abc, eap, revisao
+from hnobra.nucleo import abc, codigos, colar as regra_colar, eap, revisao
 from hnobra.nucleo.bdi import CAMPOS as CAMPOS_BDI
-from hnobra.nucleo.bdi import FAIXAS, ComponentesBDI, alertas, calcular_bdi
+from hnobra.nucleo.bdi import ComponentesBDI, alertas, calcular_bdi
 from hnobra.nucleo.dinheiro import Modo, para_decimal
 from hnobra.nucleo.margem import comparar_venda_meta
 from hnobra.nucleo.orcamento import BDI_TIPOS, Custos, Linha, calcular
@@ -140,7 +140,11 @@ _COLUNAS_NOVAS = (("item_eap", "venda_id", "TEXT"), ("item_orcamento", "composic
                   ("item_orcamento", "preco_trocado", "INTEGER NOT NULL DEFAULT 0"),
                   # o código de insumo só identifica o material junto com a base (SINAPI 20191 ≠ SICRO M0191 = 20191)
                   ("preco_mercado", "base", "TEXT NOT NULL DEFAULT 'SINAPI'"),
-                  ("composicao_hn", "base", "TEXT NOT NULL DEFAULT 'SINAPI'"))
+                  ("composicao_hn", "base", "TEXT NOT NULL DEFAULT 'SINAPI'"),
+                  # defasagem em dias corridos (cura, secagem); 0 = dias úteis da obra
+                  ("dependencia", "corridos", "INTEGER NOT NULL DEFAULT 0"),
+                  # composição HN que é a aquisição de um material que a base não precifica (ligante betuminoso do SICRO)
+                  ("composicao_hn", "aquisicao_insumo", "INTEGER"))
 
 
 def criar_esquema(con: sqlite3.Connection) -> None:
@@ -350,15 +354,16 @@ def _componentes(con: sqlite3.Connection, orc_id: str) -> dict[str, ComponentesB
     return {l["tipo"]: ComponentesBDI(**{c: Decimal(l[c]) for c in CAMPOS_BDI}) for l in linhas}
 
 
-def _bdi_dict(componentes: dict[str, ComponentesBDI], perfil_geral: str) -> dict:
+def _bdi_dict(con: sqlite3.Connection, componentes: dict[str, ComponentesBDI], perfil_geral: str) -> dict:
+    faixas = configuracao.faixas_bdi(con)  # as do TCU, ou as que o usuário gravou em Configurações
     saida = {}
     for tipo, c in componentes.items():
         perfil = perfil_geral if tipo == "geral" else "fornecimento"
         saida[tipo] = {campo: _texto(getattr(c, campo)) for campo in CAMPOS_BDI} | {
             "tributos": _texto(c.tributos), "bdi": _texto(calcular_bdi(c)), "perfil": perfil,
             "alertas": [{k: (_texto(v) if isinstance(v, Decimal) else v) for k, v in asdict(a).items()}
-                        for a in alertas(c, perfil)],
-            "faixas": {nome: [_texto(v) for v in f] for nome, f in FAIXAS[perfil].items()}}
+                        for a in alertas(c, perfil, faixas[perfil])],
+            "faixas": {nome: [_texto(v) for v in f] for nome, f in faixas[perfil].items()}}
     return saida
 
 
@@ -370,7 +375,7 @@ def _com_bdi(orc: dict) -> None:
 def obter_bdi(con: sqlite3.Connection, orc_id: str) -> dict:
     orc = _orcamento(con, orc_id)
     _com_bdi(orc)
-    return _bdi_dict(_componentes(con, orc_id), _perfil_bdi(orc["tipologia"]))
+    return _bdi_dict(con, _componentes(con, orc_id), _perfil_bdi(orc["tipologia"]))
 
 
 def salvar_bdi(con: sqlite3.Connection, orc_id: str, dados: dict) -> dict:
@@ -477,7 +482,7 @@ def montar(con: sqlite3.Connection, orc_id: str) -> dict:
         "encargos_mensalista": orc["encargos_mensalista"] or "",
         "revisao": f"R{revisoes - 1:02d}" if revisoes else None,
         "pendente_revisao": bool(orc["pendente_revisao"]) or (revisoes == 0 and bool(linhas)),
-        "bdi": _bdi_dict(componentes, _perfil_bdi(orc["tipologia"])),
+        "bdi": _bdi_dict(con, componentes, _perfil_bdi(orc["tipologia"])),
         "linhas": linhas,
         "totais": {"custo_total": _texto(resultado.custo_total), "valor_bdi": _texto(resultado.valor_bdi),
                    "preco_total": _texto(resultado.preco_total),
@@ -571,6 +576,107 @@ def inserir_no(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: s
         _gravar_estrutura(con, nos, depois)
         _historico(con, orc_id, tipo, id, descricao, "incluido", None, descricao)
     return montar(con, orc_id) | {"novo_id": id}
+
+
+def colar(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, texto: str, pai_id: str | None,
+          aplicar: bool = False) -> dict:
+    """Linhas copiadas do Excel (código e quantidade) viram itens da etapa `pai_id`. Sem `aplicar`, só mostra a prévia.
+
+    Linha sem código (cabeçalho, título) é ignorada e avisada. Código que não existe na data-base, ou linha sem
+    quantidade, é erro: com erro nada é colado.
+    """
+    orc = _orcamento(con, orc_id)
+    nos = {n["id"]: n for n in _nos_do_banco(con, orc_id)}
+    if not pai_id or pai_id not in nos or nos[pai_id]["tipo"] != "grupo":
+        raise Invalido("escolha a etapa que vai receber os itens colados")
+    linhas, entram = [], []
+    for l in regra_colar.ler(str(texto or ""), orc["base"]):
+        linha = {"n": l.n, "texto": l.texto, "codigo": codigos.texto(orc["base"], l.codigo) if l.codigo is not None else "",
+                 "quantidade": _texto(l.quantidade) if l.quantidade is not None else None, "descricao": "", "unidade": "",
+                 "custo_unitario": None, "detalhe": l.problema}
+        if l.codigo is None:
+            linhas.append(linha | {"situacao": "ignorada"})
+            continue
+        servico = erro = None
+        for tipo in ("COMPOSICAO", "INSUMO"):
+            try:
+                servico = _servico(con, con_bases, orc, {"tipo": tipo, "codigo": l.codigo})
+                break
+            except NaoEncontrado:
+                erro = f"código {linha['codigo']} não existe em {orc['base']} {orc['mes']} {orc['uf']}"
+            except Invalido as e:
+                erro = str(e)
+                break
+        if servico is None or l.problema:
+            linhas.append(linha | {"situacao": "erro", "detalhe": l.problema or erro} | (
+                {"descricao": servico["descricao"], "unidade": servico["unidade"]} if servico else {}))
+            continue
+        linhas.append(linha | {"situacao": "entra", "descricao": servico["descricao"], "unidade": servico["unidade"],
+                               "custo_unitario": _texto(servico["custos"].total), "tipo": servico["tipo"]})
+        entram.append((servico["tipo"], l.codigo, linha["quantidade"]))
+    resumo = {s: sum(1 for l in linhas if l["situacao"] == s) for s in ("entra", "erro", "ignorada")}
+    saida = {"aplicado": False, "linhas": linhas, "resumo": resumo, "etapa": nos[pai_id]["descricao"]}
+    if not aplicar:
+        return saida
+    erros = [f"linha {l['n']}: {l['detalhe']}" for l in linhas if l["situacao"] == "erro"]
+    if erros:
+        raise Invalido("nada foi colado. Corrija e cole de novo — " + "; ".join(erros))
+    if not entram:
+        raise Invalido("nenhuma linha com código e quantidade para colar")
+    orcamento = None
+    for tipo, codigo, quantidade in entram:
+        orcamento = inserir_no(con, con_bases, orc_id, {"tipo": "item", "pai_id": pai_id, "quantidade": quantidade,
+                                                        "origem": {"tipo": tipo, "codigo": codigo}})
+    return saida | {"aplicado": True, "orcamento": orcamento}
+
+
+def busca_geral(con: sqlite3.Connection, con_bases: sqlite3.Connection, termo: str, obra_id: str | None = None) -> dict:
+    """Busca geral (Ctrl+K): obras, itens lançados nos orçamentos e composições/insumos da base.
+
+    A base consultada é a data-base do orçamento de venda da obra aberta (`obra_id`) ou, sem ela, da obra mexida por
+    último; sem nenhuma obra, a referência importada mais recente.
+    """
+    saida: dict = {"obras": [], "itens": [], "composicoes": [], "insumos": [], "base": None}
+    palavras = bases.normalizar(termo or "").split()
+    ref = con.execute("""SELECT c.base, c.uf, c.regime, c.mes FROM orcamento c JOIN obra o ON o.id=c.obra_id
+                         WHERE c.tipo='venda' AND c.excluido_em IS NULL AND o.excluido_em IS NULL
+                         ORDER BY (o.id = ?) DESC, o.alterado_em DESC LIMIT 1""", (obra_id or "",)).fetchone()
+    if ref:
+        saida["base"] = dict(zip(("base", "uf", "regime", "mes"), ref))
+    else:
+        refs = bases.listar_referencias(con_bases)
+        if refs:
+            saida["base"] = {k: refs[0][k] for k in ("base", "uf", "regime", "mes")}
+    if len("".join(palavras)) < 2:
+        return saida
+
+    def casa(*textos) -> bool:
+        junto = bases.normalizar(" ".join(str(t or "") for t in textos))
+        return all(p in junto for p in palavras)
+
+    for o in _linhas(con, "SELECT id, nome, cliente, municipio, uf FROM obra WHERE excluido_em IS NULL ORDER BY alterado_em DESC"):
+        if casa(o["nome"], o["cliente"], o["municipio"]):
+            saida["obras"].append(o)
+    itens = _linhas(con, """SELECT e.id AS no_id, e.descricao, i.codigo, i.base, i.origem_tipo, i.unidade, i.quantidade, c.tipo AS orcamento,
+                                   o.id AS obra_id, o.nome AS obra, h.codigo AS hn_codigo
+                            FROM item_eap e JOIN item_orcamento i ON i.item_eap_id=e.id AND i.excluido_em IS NULL
+                            JOIN orcamento c ON c.id=e.orcamento_id AND c.excluido_em IS NULL
+                            JOIN obra o ON o.id=c.obra_id AND o.excluido_em IS NULL
+                            LEFT JOIN composicao_hn h ON h.id=i.composicao_hn_id
+                            WHERE e.excluido_em IS NULL ORDER BY (o.id = ?) DESC, o.alterado_em DESC, c.tipo DESC, e.ordem""",
+                    obra_id or "")
+    for i in itens:
+        codigo = i["hn_codigo"] if i["origem_tipo"] == "HN" else codigos.texto(i["base"], i["codigo"])
+        if casa(i["descricao"], codigo):
+            saida["itens"].append({k: i[k] for k in ("no_id", "descricao", "unidade", "quantidade", "orcamento", "obra_id", "obra")}
+                                  | {"codigo": codigo})
+            if len(saida["itens"]) >= 12:
+                break
+    if saida["base"]:
+        b = saida["base"]
+        for chave, tipo in (("composicoes", "composicao"), ("insumos", "insumo")):
+            saida[chave] = bases.buscar(con_bases, termo, tipo, b["uf"], b["regime"], b["mes"], limite=8, base=b["base"])
+    return saida
 
 
 def _no(con: sqlite3.Connection, no_id: str) -> dict:
@@ -921,8 +1027,14 @@ def _abc(itens: dict, limite_a: Decimal, limite_b: Decimal) -> dict:
 
 
 def curva_abc(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, tipo: str,
-              limite_a: Decimal = Decimal(80), limite_b: Decimal = Decimal(95)) -> dict:
-    """`servicos`: pelo preço de venda de cada serviço. `insumos`: pelo custo, abrindo as composições até os insumos."""
+              limite_a: Decimal | None = None, limite_b: Decimal | None = None) -> dict:
+    """`servicos`: pelo preço de venda de cada serviço. `insumos`: pelo custo, abrindo as composições até os insumos.
+
+    Sem limites informados, valem os de Configurações (padrão 80 / 95).
+    """
+    limites = configuracao.limites(con)
+    limite_a = Decimal(limites["abc_a"]) if limite_a is None else limite_a
+    limite_b = Decimal(limites["abc_b"]) if limite_b is None else limite_b
     orcamento = montar(con, orc_id)
     fator = _fatores(orcamento)
     itens: dict = {}

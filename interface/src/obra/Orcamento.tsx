@@ -1,13 +1,14 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Copy, FolderPlus, GripVertical, Keyboard, PanelRight, Pencil, Plus, Search, Trash2, Truck, Undo2, Wrench, X } from "lucide-react";
-import { api, brl, cod, hnApi, mesBR, obrasApi, pct, qtd, REGIMES, truncar2, type Achado, type ItemAnalitico, type Linha, type LinhaMargem, type Margem, type NaoIncluso, type Obra, type Orcamento, type ResumoHN, type SicroAberta } from "../api";
+import { ArrowDown, ArrowUp, Check, ClipboardPaste, Copy, FolderPlus, GripVertical, Keyboard, PanelRight, Pencil, Plus, Search, Trash2, Truck, Undo2, Wrench, X } from "lucide-react";
+import { api, brl, cod, hnApi, mesBR, obrasApi, pct, qtd, REGIMES, truncar2, type Achado, type ItemAnalitico, type Linha, type LinhaMargem, type Margem, type NaoIncluso, type Obra, type Orcamento, type PreviaColar, type ResumoHN, type SicroAberta } from "../api";
 import ComposicaoSicro from "../ComposicaoSicro";
+import { pedidoDaBusca } from "../BuscaGeral";
 import EditorHN from "../EditorHN";
 import Estado from "../Estado";
 
 type Campo = "quantidade" | "descricao" | "multiplicador";
 type Acao = "selecionar" | "editar" | "confirmar" | "cancelar" | "detalhe" | "soltar";
-type Painel = { tipo: "adicionar" } | { tipo: "detalhe"; id: string } | { tipo: "hn"; id: string | null } | null;
+type Painel = { tipo: "adicionar" } | { tipo: "colar"; texto: string } | { tipo: "detalhe"; id: string } | { tipo: "hn"; id: string | null } | null;
 type Lancavel = { tipo: "COMPOSICAO" | "INSUMO"; codigo: number } | { tipo: "HN"; composicao_hn_id: string };
 type Edicao = { id: string; campo: Campo; inicial?: string } | null;
 
@@ -44,6 +45,12 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
     return m;
   }, [orc]);
   const selecionada = sel ? porId.get(sel) : undefined;
+  // a busca geral (Ctrl+K) abre o orçamento já no item achado
+  useEffect(() => {
+    const pedido = pedidoDaBusca().item;
+    if (pedido && porId.has(pedido)) { setSel(pedido); setTimeout(() => grade.current?.querySelector(`tr[data-id="${pedido}"]`)?.scrollIntoView({ block: "center" }), 50); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orc.id]);
   const semQuantidade = useMemo(() => orc.linhas.filter((l) => l.tipo === "item" && Number(l.quantidade) === 0).length, [orc]);
 
   async function executar(acao: Promise<Orcamento>, depois?: (o: Orcamento) => void) {
@@ -144,6 +151,13 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
   const despachar = useCallback((acao: Acao, id: string, valor?: string, campo?: Campo) => tratar.current(acao, id, valor, campo), []);
   const aoArrastar = useCallback((id: string) => { arrastado.current = id; }, []);
 
+  /** Ctrl+V na planilha com linhas copiadas do Excel: abre a prévia (nada entra sem confirmar). */
+  function colou(e: React.ClipboardEvent) {
+    if (editando || (e.target as HTMLElement).tagName === "INPUT") return;
+    const texto = e.clipboardData.getData("text/plain");
+    if (texto.trim()) { e.preventDefault(); setPainel({ tipo: "colar", texto }); }
+  }
+
   function teclado(e: React.KeyboardEvent) {
     if (editando || (e.target as HTMLElement).tagName === "INPUT") return;
     const i = orc.linhas.findIndex((l) => l.id === sel);
@@ -177,6 +191,7 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
         <button className="btn pequeno primario" onClick={() => setPainel({ tipo: "adicionar" })} title="Lançar composição ou insumo da base (Insert)"><Plus size={14} /> Item</button>
         <button className="btn pequeno" onClick={() => novoGrupo(false)} title="Nova etapa no fim do orçamento"><FolderPlus size={14} /> Etapa</button>
         <button className="btn pequeno" onClick={() => novoGrupo(true)} disabled={!selecionada} title="Subetapa dentro da etapa selecionada"><FolderPlus size={14} /> Subetapa</button>
+        <button className="btn pequeno" onClick={() => setPainel({ tipo: "colar", texto: "" })} title="Colar linhas do Excel: código e quantidade (Ctrl+V na planilha)"><ClipboardPaste size={14} /> Colar do Excel</button>
         <span className="separador" />
         <button className="btn pequeno icone" disabled={!selecionada} onClick={() => mover(-1)} title="Subir (Alt+↑)"><ArrowUp size={14} /></button>
         <button className="btn pequeno icone" disabled={!selecionada} onClick={() => mover(1)} title="Descer (Alt+↓)"><ArrowDown size={14} /></button>
@@ -192,12 +207,12 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
         <div className="atalhos">
           <span><kbd>Insert</kbd> lançar item</span><span><kbd>0–9</kbd> digitar a quantidade</span><span><kbd>Enter</kbd> confirma e desce</span>
           <span><kbd>F2</kbd> editar</span><span><kbd>Esc</kbd> cancela</span><span><kbd>↑</kbd><kbd>↓</kbd> mudar de linha</span><span><kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> mover</span>
-          <span><kbd>Ctrl</kbd>+<kbd>D</kbd> duplicar</span><span><kbd>Delete</kbd> excluir</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> desfaz a exclusão</span>
+          <span><kbd>Ctrl</kbd>+<kbd>V</kbd> colar do Excel</span><span><kbd>Ctrl</kbd>+<kbd>D</kbd> duplicar</span><span><kbd>Delete</kbd> excluir</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> desfaz a exclusão</span>
           <span>duplo clique na descrição ou no ×1 da etapa para editar · arraste a linha para trocar de etapa</span>
         </div>
       )}
       {erro && <div className="faixa erro">{erro}<button className="fechar" onClick={() => setErro(null)}><X size={14} /></button></div>}
-      {orc.base === "SICRO" && <AvisoNaoIncluso orc={orc} />}
+      {orc.base === "SICRO" && <AvisoNaoIncluso orc={orc} setOrc={setOrc} />}
       {meta && soVenda.length > 0 && (
         <div className="faixa info" title={soVenda.map((l) => `${l.numero} ${l.descricao}`).join("\n")}>
           {soVenda.length === 1 ? "1 item da venda não está no meta" : `${soVenda.length} itens da venda não estão no meta`} ({soVenda.slice(0, 3).map((l) => l.numero).join(", ")}{soVenda.length > 3 ? "…" : ""}):
@@ -205,7 +220,7 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
         </div>
       )}
 
-      <div className="grade" ref={grade} tabIndex={0} onKeyDown={teclado}>
+      <div className="grade" ref={grade} tabIndex={0} onKeyDown={teclado} onPaste={colou}>
         <table className="tabela planilha">
           <thead><tr>
             <th className="c-pega" /><th className="c-item">Item</th><th className="c-cod">Código</th><th>Descrição</th><th className="c-un">Un.</th>
@@ -243,6 +258,10 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
         <Adicionar orc={orc} onde={selecionada ? `${selecionada.tipo === "grupo" ? "dentro de" : "abaixo de"} ${selecionada.numero} ${selecionada.descricao.length > 48 ? `${selecionada.descricao.slice(0, 48)}…` : selecionada.descricao}` : "na última etapa"}
           adicionar={adicionar} quantidade={(id, q) => executar(obrasApi.editar(id, { quantidade: q }))} fechar={() => { setPainel(null); grade.current?.focus(); }}
           novaHN={() => setPainel({ tipo: "hn", id: null })} />
+      )}
+      {painel?.tipo === "colar" && (
+        <ColarExcel orc={orc} inicial={painel.texto} etapas={orc.linhas.filter((l) => l.tipo === "grupo")} etapaInicial={destino()?.pai_id ?? ""}
+          colado={(o) => { setOrc(o); setPainel(null); setSalvo(true); grade.current?.focus(); }} fechar={() => { setPainel(null); grade.current?.focus(); }} />
       )}
       {painel?.tipo === "detalhe" && porId.get(painel.id) && (
         <Detalhe l={porId.get(painel.id)!} obra={obra} orc={orc} salvar={(dados) => executar(obrasApi.editar(painel.id, dados))} fechar={() => setPainel(null)}
@@ -315,6 +334,75 @@ const LinhaGrade = memo(function LinhaGrade({ l, sel, campo, inicial, peso, desp
 const qtdSimples = (v: string) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 4 });
 
 /** Busca na base e lança: digitar → ↓↑ escolhe → Enter lança → quantidade → Enter volta para a busca. */
+/** Colar do Excel: o texto copiado (código e quantidade por linha) vira itens da etapa escolhida, com prévia. */
+function ColarExcel({ orc, inicial, etapas, etapaInicial, colado, fechar }: {
+  orc: Orcamento; inicial: string; etapas: Linha[]; etapaInicial: string; colado: (o: Orcamento) => void; fechar: () => void }) {
+  const [texto, setTexto] = useState(inicial);
+  const [etapa, setEtapa] = useState(etapaInicial || etapas[0]?.id || "");
+  const [previa, setPrevia] = useState<PreviaColar | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  useEsc(fechar);
+  useEffect(() => {
+    if (!texto.trim() || !etapa) { setPrevia(null); return; }
+    let vale = true;
+    const espera = setTimeout(() => obrasApi.colar(orc.id, texto, etapa).then((p) => { if (vale) { setPrevia(p); setErro(null); } })
+      .catch((e) => { if (vale) { setPrevia(null); setErro((e as Error).message); } }), 250);
+    return () => { vale = false; clearTimeout(espera); };
+  }, [texto, etapa, orc.id]);
+  async function aplicar() {
+    setOcupado(true);
+    try { const r = await obrasApi.colar(orc.id, texto, etapa, true); if (r.orcamento) colado(r.orcamento); }
+    catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
+  }
+  const r = previa?.resumo;
+  return (
+    <div className="veu" onMouseDown={(e) => { if (e.target === e.currentTarget) fechar(); }}>
+      <div className="dialogo largo">
+        <h2>Colar do Excel</h2>
+        <p className="mudo">Copie na planilha as linhas com o <b>código</b> da composição (ou insumo) e a <b>quantidade</b> e cole aqui. As outras colunas são ignoradas. Nada entra antes de você conferir a prévia.</p>
+        {etapas.length === 0 ? <div className="faixa atencao">▲ Crie uma etapa antes de colar os itens.</div> : (
+          <div className="form">
+            <label>Etapa que recebe os itens
+              <select value={etapa} onChange={(e) => setEtapa(e.target.value)}>{etapas.map((g) => <option key={g.id} value={g.id}>{g.numero} {g.descricao}</option>)}</select></label>
+            <label>Linhas copiadas
+              <textarea autoFocus rows={previa ? 3 : 6} value={texto} onChange={(e) => setTexto(e.target.value)} spellCheck={false} className="mono"
+                placeholder={"103328\t412,35\n87878\t824,70\n(cole aqui com Ctrl+V)"} /></label>
+          </div>)}
+        {erro && <div className="faixa erro">■ {erro}</div>}
+        {previa && r && (
+          <>
+            <div className="pacote-resumo">
+              <Estado tipo="ok">entram</Estado> <b className="mono">{r.entra}</b>
+              {r.erro > 0 && <><Estado tipo="erro">com erro</Estado> <b className="mono">{r.erro}</b></>}
+              {r.ignorada > 0 && <span className="mudo">{r.ignorada} linha(s) sem código ignorada(s)</span>}
+            </div>
+            {r.erro > 0 && <div className="faixa atencao">▲ Corrija as linhas com erro no texto acima (ou apague-as): com erro, nada é colado.</div>}
+            <div className="tabela-rolagem colar-previa">
+              <table className="tabela compacta">
+                <thead><tr><th>Linha</th><th>Situação</th><th>Código</th><th>Serviço</th><th className="num">Quantidade</th><th className="num">Custo unit.</th></tr></thead>
+                <tbody>{previa.linhas.map((l) => (
+                  <tr key={l.n} className={l.situacao === "ignorada" ? "apagado" : ""}>
+                    <td className="mono mudo">{l.n}</td>
+                    <td>{l.situacao === "entra" ? <Estado tipo="ok">entra</Estado> : l.situacao === "erro" ? <Estado tipo="erro">erro</Estado> : <span className="mudo pequeno">ignorada</span>}</td>
+                    <td className="mono">{l.codigo}</td>
+                    <td>{l.descricao ? <span className="uma-linha" title={l.descricao}>{l.descricao}</span> : <span className="mudo pequeno">{l.texto}</span>}
+                      {l.situacao !== "entra" && l.detalhe && <div className={l.situacao === "erro" ? "texto-erro pequeno" : "mudo pequeno"}>{l.detalhe}</div>}</td>
+                    <td className="num mono">{l.quantidade ? `${qtd(l.quantidade)} ${l.unidade}` : ""}</td>
+                    <td className="num mono">{l.custo_unitario ? brl(l.custo_unitario) : ""}</td></tr>))}</tbody>
+              </table>
+            </div>
+          </>)}
+        <div className="acoes">
+          <button className="btn" onClick={fechar}>Cancelar</button>
+          <button className="btn primario" disabled={ocupado || !r || r.entra === 0 || r.erro > 0} onClick={aplicar}>
+            {ocupado ? "Colando…" : r && r.entra > 0 ? `Colar ${r.entra} ${r.entra === 1 ? "item" : "itens"} em ${previa!.etapa.slice(0, 28)}` : "Colar"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Adicionar({ orc, onde, adicionar, quantidade, fechar, novaHN }: {
   orc: Orcamento; onde: string; adicionar: (origem: Lancavel) => Promise<Linha | null>;
   quantidade: (id: string, q: string) => void; fechar: () => void; novaHN: () => void;
@@ -559,18 +647,40 @@ function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN }: {
 }
 
 /** SICRO: materiais que as composições consomem e o DNIT não precifica (ligantes betuminosos). Não estão no total. */
-function AvisoNaoIncluso({ orc }: { orc: Orcamento }) {
+function AvisoNaoIncluso({ orc, setOrc }: { orc: Orcamento; setOrc: (o: Orcamento) => void }) {
   const [faltam, setFaltam] = useState<NaoIncluso[]>([]);
+  const [lancando, setLancando] = useState<{ codigo: number; preco: string; fonte: string; erro?: string } | null>(null);
   useEffect(() => { obrasApi.naoIncluso(orc.id).then(setFaltam).catch(() => setFaltam([])); }, [orc.id, orc.totais.custo_total, orc.linhas.length]);
   if (!faltam.length) return null;
+  const pendentes = faltam.filter((x) => Number(x.falta) > 0);
+  const alvo = lancando && faltam.find((x) => x.codigo === lancando.codigo);
+  async function lancar() {
+    if (!lancando) return;
+    try { setOrc(await obrasApi.lancarAquisicao(orc.id, { insumo: lancando.codigo, preco: lancando.preco.replace(",", "."), fonte: lancando.fonte })); setLancando(null); }
+    catch (e) { setLancando({ ...lancando, erro: (e as Error).message }); }
+  }
   return (
-    <div className="faixa atencao">
-      <Estado tipo="atencao">fora do total</Estado>
-      <span>O SICRO não publica preço para {faltam.length === 1 ? "este material" : "estes materiais"}, que as composições consomem:{" "}
-        {faltam.map((x, i) => (
-          <span key={x.codigo} title={`Consumido em: ${x.itens.map((n) => `${n.numero} ${n.descricao}`).join(" · ")}`}>
-            {i > 0 && " · "}<b>{qtd(x.quantidade)} {x.unidade}</b> de {x.descricao} <span className="mono mudo">({cod("SICRO", x.codigo)})</span></span>
-        ))}. Orce a aquisição e o transporte em itens próprios (composição HN com o preço e a fonte).</span>
+    <div className={`faixa coluna ${pendentes.length ? "atencao" : "info"}`}>
+      <span><Estado tipo={pendentes.length ? "atencao" : "ok"}>{pendentes.length ? "fora do total" : "aquisição lançada"}</Estado>{" "}
+        O SICRO não publica preço para {faltam.length === 1 ? "este material" : "estes materiais"}, que as composições consomem. A aquisição entra como item próprio, com preço e fonte; o transporte, pelo painel do serviço.</span>
+      <div className="ligantes">
+        {faltam.map((x) => (
+          <span key={x.codigo} className="ligante" title={`Consumido em: ${x.itens.map((n) => `${n.numero} ${n.descricao}`).join(" · ")}`}>
+            <b>{qtd(x.quantidade)} {x.unidade}</b> de {x.descricao} <span className="mono mudo">({cod("SICRO", x.codigo)})</span>
+            {Number(x.adquirido) > 0 && <span className="mudo"> · lançado {qtd(x.adquirido)} {x.unidade}</span>}
+            {Number(x.falta) > 0
+              ? <button className="btn pequeno" onClick={() => setLancando({ codigo: x.codigo, preco: "", fonte: "" })}><Plus size={12} /> Lançar aquisição{Number(x.adquirido) > 0 ? ` (${qtd(x.falta)} ${x.unidade})` : ""}</button>
+              : <Estado tipo="ok">ok</Estado>}
+          </span>))}
+      </div>
+      {lancando && alvo && (
+        <form className="form sup-nova" onSubmit={(e) => { e.preventDefault(); lancar(); }}>
+          <label>Preço de aquisição (R$/{alvo.unidade})<input autoFocus inputMode="decimal" value={lancando.preco} onChange={(e) => setLancando({ ...lancando, preco: e.target.value })} placeholder="0,00" /></label>
+          <label className="cresce">Fonte do preço<input value={lancando.fonte} onChange={(e) => setLancando({ ...lancando, fonte: e.target.value })} placeholder="ex.: ANP, preço médio de distribuição no PI, 07/2026" /></label>
+          <button className="btn primario" disabled={!lancando.preco.trim() || !lancando.fonte.trim()}>Lançar {qtd(alvo.falta)} {alvo.unidade}</button>
+          <button type="button" className="btn" onClick={() => setLancando(null)}>Cancelar</button>
+          {lancando.erro && <span className="texto-erro pequeno">{lancando.erro}</span>}
+        </form>)}
     </div>
   );
 }

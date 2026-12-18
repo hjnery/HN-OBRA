@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { CalendarDays, FolderSync, GitBranch, HardDriveDownload, RotateCcw, Trash2, Truck } from "lucide-react";
-import { sistemaApi, supApi, TIPOLOGIAS, type CalendarioPadrao, type Familia, type ModeloSequencia, type SituacaoBackup } from "./api";
+import { CalendarDays, FolderSync, Gauge, GitBranch, HardDriveDownload, Percent, RotateCcw, Trash2, Truck } from "lucide-react";
+import { sistemaApi, supApi, TIPOLOGIAS, type CalendarioPadrao, type FaixasBdi, type Familia, type Limites, type ModeloSequencia, type SituacaoBackup } from "./api";
 import Estado from "./Estado";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
@@ -13,21 +13,23 @@ export default function Configuracoes() {
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const tentar = async <T,>(op: () => Promise<T>, depois: (r: T) => void, ok?: string) => {
-    try { depois(await op()); setErro(null); setAviso(ok ?? null); } catch (e) { setErro((e as Error).message); setAviso(null); }
+    try { depois(await op()); setErro(null); setAviso(ok ?? null); return true; } catch (e) { setErro((e as Error).message); setAviso(null); return false; }
   };
   return (
     <div className="pagina config">
-      <header className="pagina-topo"><div><h1>Configurações</h1><p className="sub">Backup, regras de compra, calendário padrão e modelos de sequência.</p></div></header>
-      {erro && <div className="faixa erro">■ {erro}</div>}
+      <header className="pagina-topo"><div><h1>Configurações</h1><p className="sub">Backup, regras de compra, limites de alerta, faixas de BDI, calendário padrão e modelos de sequência.</p></div></header>
+      {erro && <div className="faixa erro fixa">■ {erro}</div>}
       {aviso && <div className="faixa ok">● {aviso}</div>}
       <Backup tentar={tentar} />
       <Familias tentar={tentar} />
+      <LimitesAlerta tentar={tentar} />
+      <FaixasDeBdi tentar={tentar} />
       <Calendario tentar={tentar} />
       <Modelos tentar={tentar} />
     </div>
   );
 }
-type Tentar = <T,>(op: () => Promise<T>, depois: (r: T) => void, ok?: string) => Promise<void>;
+type Tentar = <T,>(op: () => Promise<T>, depois: (r: T) => void, ok?: string) => Promise<boolean>;
 
 function Backup({ tentar }: { tentar: Tentar }) {
   const [b, setB] = useState<SituacaoBackup | null>(null);
@@ -101,6 +103,70 @@ function Familias({ tentar }: { tentar: Tentar }) {
               ? <button className="btn pequeno" title={`Padrão: prazo ${f.padrao.prazo}, margem ${f.padrao.margem}, janela ${f.padrao.janela}`} onClick={() => tentar(() => supApi.salvarFamilia(f.familia, { padrao: true }), setFs)}><RotateCcw size={13} /> Voltar ao padrão</button>
               : <span className="mudo pequeno">padrão</span>}</td>
           </tr>))}</tbody>
+      </table>
+    </section>
+  );
+}
+
+const CAMPOS_LIMITE: [keyof Limites, string, string][] = [
+  ["mercado_ok", "Mercado: verde até (± %)", "Diferença entre o preço oficial e a mediana de mercado que ainda é normal."],
+  ["mercado_atencao", "Mercado: amarelo até (± %)", "Acima disso a diferença aparece em vermelho."],
+  ["mercado_meses", "Preço de mercado vale por (meses)", "Fonte mais antiga que isso aparece como desatualizada."],
+  ["abc_a", "Curva ABC: faixa A até (% acumulado)", "Itens que somam esse percentual do custo são faixa A."],
+  ["abc_b", "Curva ABC: faixa B até (% acumulado)", "Entre o limite A e este é faixa B; o resto é C."],
+];
+
+function LimitesAlerta({ tentar }: { tentar: Tentar }) {
+  const [l, setL] = useState<Limites | null>(null);
+  useEffect(() => { sistemaApi.limites().then(setL).catch(() => undefined); }, []);
+  if (!l) return null;
+  return (
+    <section className="cartao">
+      <div className="cartao-titulo"><Gauge size={16} /> Limites de alerta
+        <span className="direita"><button className="btn pequeno" onClick={() => tentar(() => sistemaApi.salvarLimites({ padrao: true }), setL, "Limites de volta ao padrão.")}>Voltar ao padrão</button></span></div>
+      <p className="mudo">Valem para todas as obras: cores da aba Mercado, validade dos preços de mercado e faixas da curva ABC (que também define a estratégia de compra em Suprimentos). Padrão: 10 / 25 %, 6 meses, 80 / 95 %.</p>
+      <div className="form limites">{CAMPOS_LIMITE.map(([campo, rotulo, dica]) => (
+        <label key={campo} title={dica}>{rotulo}
+          <input inputMode="decimal" defaultValue={String(l[campo]).replace(".", ",")} key={String(l[campo])}
+            onBlur={(e) => { const v = e.target.value.trim().replace(",", "."); const el = e.target; const antes = String(l[campo]).replace(".", ","); if (v && v !== String(l[campo])) tentar(() => sistemaApi.salvarLimites({ [campo]: v }), setL).then((ok) => { if (!ok) el.value = antes; }); else el.value = antes; }}
+            onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} /></label>))}</div>
+    </section>
+  );
+}
+
+const PERFIS_BDI = { edificios: "Edifícios", rodovias: "Rodovias e pavimentação", fornecimento: "Fornecimento (BDI diferenciado)" } as const;
+const COMPONENTES_BDI: [string, string][] = [["adm_central", "Administração central"], ["seguro_garantia", "Seguro e garantia"], ["risco", "Risco"],
+  ["despesas_financeiras", "Despesas financeiras"], ["lucro", "Lucro"], ["bdi", "BDI final"]];
+
+function FaixasDeBdi({ tentar }: { tentar: Tentar }) {
+  const [f, setF] = useState<FaixasBdi | null>(null);
+  const [perfil, setPerfil] = useState<keyof typeof PERFIS_BDI>("edificios");
+  useEffect(() => { sistemaApi.faixasBdi().then(setF).catch(() => undefined); }, []);
+  if (!f) return null;
+  const br = (v: string) => v.replace(".", ",");
+  return (
+    <section className="cartao">
+      <div className="cartao-titulo"><Percent size={16} /> Faixas de referência do BDI
+        <span className="direita">{f.proprias.length > 0
+          ? <button className="btn pequeno" onClick={() => tentar(() => sistemaApi.salvarFaixasBdi({ padrao: true }), setF, "Faixas de volta às do acórdão.")}>Voltar às do TCU</button>
+          : <Estado tipo="ok">faixas do Acórdão TCU 2622/2013</Estado>}</span></div>
+      <p className="mudo">Mínimo (1º quartil), médio e máximo (3º quartil), em %. Componente fora da faixa aparece em amarelo na aba BDI; BDI final fora, em vermelho. <b>Confira com o acórdão antes de usar em licitação</b> e corrija aqui se houver diferença.</p>
+      <div className="segmentado">{(Object.keys(PERFIS_BDI) as (keyof typeof PERFIS_BDI)[]).map((p) => (
+        <button key={p} className={p === perfil ? "ativo" : ""} onClick={() => setPerfil(p)}>{PERFIS_BDI[p]}</button>))}</div>
+      <table className="tabela compacta config-familias">
+        <thead><tr><th>Componente</th><th className="num">Mínimo</th><th className="num">Médio</th><th className="num">Máximo</th><th /></tr></thead>
+        <tbody>{COMPONENTES_BDI.map(([nome, rotulo]) => {
+          const faixa = f[perfil][nome], propria = f.proprias.includes(`${perfil}.${nome}`);
+          return (
+            <tr key={`${perfil}-${nome}`}><td><b>{rotulo}</b></td>
+              {faixa.map((v, i) => (
+                <td className="num" key={i}><input className={`celula-num curta ${propria ? "proprio" : ""}`} inputMode="decimal" defaultValue={br(v)} key={v}
+                  onBlur={(e) => { const novo = e.target.value.trim().replace(",", "."); const el = e.target; if (novo && Number(novo) !== Number(v)) tentar(() => sistemaApi.salvarFaixasBdi({ [perfil]: { [nome]: faixa.map((x, n) => (n === i ? novo : x)) } }), setF).then((ok) => { if (!ok) el.value = br(v); }); else el.value = br(v); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} /></td>))}
+              <td className="direita-acoes">{propria
+                ? <button className="btn pequeno" onClick={() => tentar(() => sistemaApi.salvarFaixasBdi({ [perfil]: { [nome]: null } }), setF)}><RotateCcw size={12} /> TCU</button>
+                : <span className="mudo pequeno">TCU</span>}</td></tr>);
+        })}</tbody>
       </table>
     </section>
   );

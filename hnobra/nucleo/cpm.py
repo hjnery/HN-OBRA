@@ -1,4 +1,4 @@
-"""Método do caminho crítico (CPM) com dependências TI, II, TT e IT e defasagem em dias úteis.
+"""Método do caminho crítico (CPM) com dependências TI, II, TT e IT e defasagem em dias úteis ou corridos.
 
 O tempo é contado em instantes inteiros de dia útil: 0 é a manhã do primeiro dia; uma tarefa de 3 dias que começa
 em 0 termina em 3 (ocupa os dias 0, 1 e 2). A conversão para datas fica em `hnobra.nucleo.calendario`.
@@ -11,6 +11,10 @@ em 0 termina em 3 (ocupa os dias 0, 1 e 2). A conversão para datas fica em `hno
 `fim(tarefa, início)` devolve o término de uma tarefa que começa em `início`. O padrão é início + duração; o
 calendário passa outra função quando há dias que rendem menos (sábado de meia jornada, chuva em tarefa externa).
 Ela precisa ser não decrescente e nunca menor que início + duração.
+
+Defasagem em dias corridos (cura, secagem, prazo de entrega): a dependência vem com `corridos=True` e o calendário
+passa `corridos(instante, dias, de_termino, para_termino)`, que devolve o instante `dias` corridos depois. Ela
+precisa ser não decrescente no instante.
 
 Crítica é a tarefa sem folga ou que está no caminho mais longo (a cadeia de predecessoras que define o término).
 Com dias que rendem menos, uma tarefa do caminho mais longo pode ter 1 dia de folga (terminar no sábado de meia
@@ -36,6 +40,7 @@ class Dependencia:
     para: str  # sucessora
     tipo: str
     defasagem: int = 0
+    corridos: bool = False  # defasagem em dias corridos (senão, em dias úteis)
 
 
 @dataclass(frozen=True)
@@ -113,13 +118,15 @@ def _achar_ciclo(presas: list[str], sucessoras: dict[str, list[str]]) -> list[st
     return presas  # não acontece: se sobrou tarefa presa, há ciclo
 
 
-def calcular(tarefas: list[Tarefa], deps: list[Dependencia], fim=None) -> Resultado:
+def calcular(tarefas: list[Tarefa], deps: list[Dependencia], fim=None, corridos=None) -> Resultado:
     por_id = {t.id: t for t in tarefas}
     for d in deps:
         if d.tipo not in TIPOS:
             raise ValueError(f"tipo de dependência desconhecido: {d.tipo}")
         if d.de not in por_id or d.para not in por_id:
             raise ValueError("dependência aponta para tarefa que não existe")
+        if d.corridos and corridos is None:
+            raise ValueError("defasagem em dias corridos precisa da conversão do calendário (corridos)")
     ordem = _ordem([t.id for t in tarefas], deps)
 
     def termino(t: Tarefa, inicio: int) -> int:
@@ -139,6 +146,23 @@ def calcular(tarefas: list[Tarefa], deps: list[Dependencia], fim=None) -> Result
             s -= 1
         return s
 
+    def depois(d: Dependencia, instante: int) -> int:
+        """Instante mínimo da sucessora (início em TI/II, término em TT/IT) dado o instante da predecessora."""
+        if not d.corridos or not d.defasagem:
+            return instante + d.defasagem
+        return corridos(instante, d.defasagem, d.tipo in ("TI", "TT"), d.tipo in ("TT", "IT"))
+
+    def antes(d: Dependencia, alvo: int) -> int:
+        """Maior instante da predecessora que ainda deixa a sucessora em `alvo` ou antes (inverso de `depois`)."""
+        if not d.corridos or not d.defasagem:
+            return alvo - d.defasagem
+        r = alvo - d.defasagem if d.defasagem < 0 else alvo
+        while depois(d, r) > alvo:
+            r -= 1
+        while depois(d, r + 1) <= alvo:
+            r += 1
+        return r
+
     entram: dict[str, list[Dependencia]] = {i: [] for i in por_id}
     saem: dict[str, list[Dependencia]] = {i: [] for i in por_id}
     for d in deps:
@@ -154,7 +178,7 @@ def calcular(tarefas: list[Tarefa], deps: list[Dependencia], fim=None) -> Result
         t = por_id[i]
         logico, exigem = 0, []
         for d in entram[i]:
-            base = (tc if d.tipo in ("TI", "TT") else ic)[d.de] + d.defasagem
+            base = depois(d, (tc if d.tipo in ("TI", "TT") else ic)[d.de])
             exigem.append((base if d.tipo in ("TI", "II") else menor_inicio(t, base), d.de))
             logico = max(logico, exigem[-1][0])
         ic[i] = logico
@@ -182,7 +206,7 @@ def calcular(tarefas: list[Tarefa], deps: list[Dependencia], fim=None) -> Result
         t = por_id[i]
         tarde = prazo
         for d in saem[i]:
-            base = (it if d.tipo in ("TI", "II") else tt)[d.para] - d.defasagem
+            base = antes(d, (it if d.tipo in ("TI", "II") else tt)[d.para])
             tarde = min(tarde, base if d.tipo in ("TI", "TT") else termino(t, base))
         if t.limite is not None:
             tarde = min(tarde, t.limite)
@@ -194,7 +218,7 @@ def calcular(tarefas: list[Tarefa], deps: list[Dependencia], fim=None) -> Result
         i = t.id
         livre = prazo - tc[i]
         for d in saem[i]:
-            livre = min(livre, (ic if d.tipo in ("TI", "II") else tc)[d.para] - d.defasagem
+            livre = min(livre, antes(d, (ic if d.tipo in ("TI", "II") else tc)[d.para])
                         - (tc if d.tipo in ("TI", "TT") else ic)[i])
         total = min(it[i] - ic[i], tt[i] - tc[i])
         estourou = t.limite is not None and tc[i] > t.limite

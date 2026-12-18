@@ -37,7 +37,7 @@ _ENCARGOS = ("EPI", "FERRAMENTAS", "ALIMENTACAO", "SEGURO", "EXAMES", "TRANSPORT
 _AJUDANTES = ("SERVENTE", "AJUDANTE", "AUXILIAR")
 _CAMPOS_TAREFA = ("pai_id", "ordem", "tipo", "nome", "duracao", "equipe", "horas", "memoria", "externa", "curva",
                   "nao_antes", "limite", "local_id")
-_PREDECESSORA = re.compile(r"^(\d+(?:\.\d+)*)\s*(TI|II|TT|IT)?\s*([+-]\s*\d+)?$", re.IGNORECASE)
+_PREDECESSORA = re.compile(r"^(\d+(?:\.\d+)*)\s*(TI|II|TT|IT)?\s*([+-]\s*\d+)?\s*(c)?$", re.IGNORECASE)
 
 
 # ---------------------------------------------------------------- utilidades
@@ -210,8 +210,9 @@ def _tarefas(con: sqlite3.Connection, obra_id: str) -> list[dict]:
 
 
 def _dependencias(con: sqlite3.Connection, obra_id: str) -> list[dict]:
-    return _linhas(con, """SELECT id, predecessora_id AS de, sucessora_id AS para, tipo, defasagem FROM dependencia
-                           WHERE obra_id=? AND excluido_em IS NULL ORDER BY criado_em, rowid""", obra_id)
+    linhas = _linhas(con, """SELECT id, predecessora_id AS de, sucessora_id AS para, tipo, defasagem, corridos FROM dependencia
+                             WHERE obra_id=? AND excluido_em IS NULL ORDER BY criado_em, rowid""", obra_id)
+    return [d | {"corridos": bool(d["corridos"])} for d in linhas]
 
 
 def _vinculos(con: sqlite3.Connection, obra_id: str) -> list[dict]:
@@ -329,8 +330,9 @@ class _Plano:
                               linha.indice(date.fromisoformat(t["limite"]) + timedelta(days=1)) if t["limite"] else None)
                    for t in self.folhas]
         try:
-            self.cpm = cpm.calcular(entrada, [cpm.Dependencia(d["de"], d["para"], d["tipo"], d["defasagem"]) for d in self.deps],
-                                    lambda t, inicio: linha.fim(inicio, t.duracao, externas[t.id]))
+            self.cpm = cpm.calcular(entrada, [cpm.Dependencia(d["de"], d["para"], d["tipo"], d["defasagem"], d["corridos"])
+                                             for d in self.deps],
+                                    lambda t, inicio: linha.fim(inicio, t.duracao, externas[t.id]), linha.corridos)
         except cpm.Ciclo as erro:
             def curto(t: dict) -> str:
                 nome = t["nome"] if len(t["nome"]) <= 32 else t["nome"][:30].rstrip() + "…"
@@ -368,7 +370,7 @@ def _predecessoras(p: _Plano, tarefa_id: str) -> str:
         if d["para"] == tarefa_id:
             sufixo = "" if d["tipo"] == "TI" and not d["defasagem"] else d["tipo"]
             if d["defasagem"]:
-                sufixo = (sufixo or "TI") + f"{d['defasagem']:+d}"
+                sufixo = (sufixo or "TI") + f"{d['defasagem']:+d}" + ("c" if d["corridos"] else "")
             partes.append(p.por_id[d["de"]]["numero"] + sufixo)
     return "; ".join(partes)
 
@@ -471,7 +473,7 @@ def plano(con: sqlite3.Connection, obra_id: str, base_id: str | None = None) -> 
         "linhas_base": _listar_bases(con, obra_id),
         "estado": {"calendario": {k: p.cfg[k] for k in ("inicio", "jornada", "chuva_meses", "chuva_fator")},
                    "tarefas": [{k: t[k] for k in ("id", *_CAMPOS_TAREFA)} for t in p.tarefas],
-                   "dependencias": [{k: d[k] for k in ("id", "de", "para", "tipo", "defasagem")} for d in p.deps],
+                   "dependencias": [{k: d[k] for k in ("id", "de", "para", "tipo", "defasagem", "corridos")} for d in p.deps],
                    "vinculos": [x for x in p.vinculos if x["tarefa_id"] in p.por_id]},
     }
     if not saida:
@@ -846,7 +848,7 @@ def _mover(con: sqlite3.Connection, t: dict, passo: int) -> None:
 
 
 def _trocar_predecessoras(con: sqlite3.Connection, t: dict, texto: str) -> None:
-    """Predecessoras digitadas como no Excel: “2.1; 1.3II+2; 3.2TT-1” (número da tarefa, tipo, defasagem)."""
+    """Predecessoras digitadas como no Excel: “2.1; 1.3II+2; 3.2TT-1; 1.1TI+7c” (número, tipo, defasagem; “c” = dias corridos)."""
     if t["tipo"] == "resumo":
         raise Invalido("tarefa-resumo não recebe dependência: ligue as tarefas de dentro dela")
     por_numero = {x["numero"]: x for x in _em_arvore(_tarefas(con, t["obra_id"]))}
@@ -854,15 +856,16 @@ def _trocar_predecessoras(con: sqlite3.Connection, t: dict, texto: str) -> None:
     for parte in filter(None, (p.strip() for p in re.split(r"[;,]", texto))):
         m = _PREDECESSORA.match(parte)
         if not m:
-            raise Invalido(f"predecessora “{parte}”: escreva o número da tarefa, o tipo e a defasagem, como 2.1, 2.1II+3 ou 1.4TT-2")
+            raise Invalido(f"predecessora “{parte}”: escreva o número da tarefa, o tipo e a defasagem, como 2.1, 2.1II+3, 1.4TT-2 ou 1.1TI+7c (c = dias corridos)")
         if m.group(1) not in por_numero:
             raise Invalido(f"predecessora “{parte}”: não existe tarefa {m.group(1)}")
-        novas.append((por_numero[m.group(1)], (m.group(2) or "TI").upper(), int((m.group(3) or "0").replace(" ", ""))))
+        novas.append((por_numero[m.group(1)], (m.group(2) or "TI").upper(), int((m.group(3) or "0").replace(" ", "")),
+                      int(bool(m.group(4) and m.group(3)))))
     _excluir(con, "dependencia", "sucessora_id=?", t["id"])
-    for de, tipo, defasagem in novas:
+    for de, tipo, defasagem, corridos in novas:
         _validar_ligacao(con, t["obra_id"], de["id"], t["id"])
         _inserir(con, "dependencia", obra_id=t["obra_id"], predecessora_id=de["id"], sucessora_id=t["id"], tipo=tipo,
-                 defasagem=defasagem)
+                 defasagem=defasagem, corridos=corridos)
 
 
 def _ligar_itens(con: sqlite3.Connection, t: dict, itens: list[str]) -> None:
@@ -924,6 +927,8 @@ def _campos_dependencia(dados: dict) -> dict:
         campos["tipo"] = obras._escolha(str(dados["tipo"]).upper(), cpm.TIPOS, "tipo de dependência")
     if "defasagem" in dados:
         campos["defasagem"] = _inteiro(dados["defasagem"] or 0, "defasagem", -9999)
+    if "corridos" in dados:
+        campos["corridos"] = int(bool(dados["corridos"]))
     return campos
 
 
@@ -995,7 +1000,8 @@ def restaurar(con: sqlite3.Connection, obra_id: str, estado: dict) -> dict:
                             "local_id": t["local_id"]})
         ids = {t["id"] for t in tarefas}
         deps = [{"id": str(d["id"]), "predecessora_id": d["de"], "sucessora_id": d["para"],
-                 "tipo": obras._escolha(d["tipo"], cpm.TIPOS, "tipo de dependência"), "defasagem": int(d["defasagem"])}
+                 "tipo": obras._escolha(d["tipo"], cpm.TIPOS, "tipo de dependência"), "defasagem": int(d["defasagem"]),
+                 "corridos": int(bool(d.get("corridos")))}
                 for d in estado["dependencias"] if d["de"] in ids and d["para"] in ids]
         vinculos = [{"id": str(v["id"]), "tarefa_id": v["tarefa_id"], "item_eap_id": v["item_eap_id"],
                      "fracao": _texto(obras._decimal(v["fracao"], "fração"))}

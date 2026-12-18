@@ -109,6 +109,20 @@ class LinhaDoTempo:
             self._crescer(30)
         return bisect_left(self._dias, dia)
 
+    def corridos(self, instante: int, dias: int, de_termino: bool, para_termino: bool) -> int:
+        """Instante que fica `dias` corridos depois de `instante` (defasagem de cura, secagem, entrega).
+
+        `de_termino`: o instante é o término da predecessora (senão, o início). `para_termino`: o resultado é o
+        término mínimo da sucessora (senão, o início mínimo). Entre o dia em que uma termina e o dia em que a
+        outra começa passam `dias` dias corridos inteiros; com zero, o resultado é o da defasagem zero em dias úteis.
+        """
+        referencia = self.data(instante - 1) if de_termino and instante > 0 else self.data(instante)
+        if de_termino and instante <= 0:
+            referencia -= timedelta(days=1)
+        alvo = referencia + timedelta(days=dias + (1 if de_termino and not para_termino else 0))
+        indice = self.indice(alvo)
+        return indice + 1 if de_termino and para_termino else indice
+
     def fim(self, inicio: int, duracao: int, externa: bool) -> int:
         """Instante em que termina uma tarefa de `duracao` dias que começa em `inicio`."""
         if duracao <= 0:

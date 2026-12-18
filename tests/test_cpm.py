@@ -107,3 +107,31 @@ def test_caminho_mais_longo_e_critico_mesmo_com_folga_de_calendario():
     assert r.prazo == 4
     assert (r.tarefas["X"].folga_total, r.tarefas["X"].critica) == (1, True)
     assert (r.tarefas["Z"].folga_total, r.tarefas["Z"].critica) == (3, False)
+
+
+def test_defasagem_em_dias_corridos_usa_a_conversao_do_calendario():
+    """Semana de 5 dias úteis: A (5 dias) → B com 7 dias corridos de cura → C; D depende de A sem defasagem.
+
+    A: 0–5 (segunda a sexta). 7 dias corridos depois da sexta é o sábado seguinte → B começa na 3ª segunda (instante 10).
+    Em dias úteis, +7 daria o instante 12.
+    """
+    def corridos(instante, n, de_termino, para_termino):
+        dia = (instante - 1) // 5 * 7 + (instante - 1) % 5 if de_termino else instante // 5 * 7 + instante % 5
+        alvo = dia + n + (1 if de_termino and not para_termino else 0)
+        semana, resto = divmod(max(alvo, 0), 7)
+        indice = semana * 5 + resto if resto < 5 else (semana + 1) * 5
+        return indice + 1 if de_termino and para_termino else indice
+
+    tarefas = [Tarefa("A", 5), Tarefa("B", 2), Tarefa("C", 1), Tarefa("D", 1)]
+    deps = [Dependencia("A", "B", "TI", 7, corridos=True), Dependencia("B", "C", "TI"), Dependencia("A", "D", "TI")]
+    r = calcular(tarefas, deps, corridos=corridos)
+    assert (r.tarefas["B"].inicio_cedo, r.tarefas["B"].termino_cedo, r.prazo) == (10, 12, 13)
+    assert r.tarefas["A"].termino_tarde == 5 and r.tarefas["A"].folga_total == 0 and r.tarefas["A"].critica
+    assert r.tarefas["A"].folga_livre == 0
+    assert r.tarefas["D"].folga_total == 7 and not r.tarefas["D"].critica
+    # sem a conversão do calendário, dias corridos não têm como ser calculados
+    with pytest.raises(ValueError, match="corridos"):
+        calcular(tarefas, deps)
+    # a mesma rede em dias úteis
+    uteis = calcular(tarefas, [Dependencia("A", "B", "TI", 7), deps[1], deps[2]])
+    assert uteis.tarefas["B"].inicio_cedo == 12

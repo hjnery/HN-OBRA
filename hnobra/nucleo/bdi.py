@@ -71,9 +71,12 @@ class Alerta:
     estado: str  # "ok" (verde, círculo) | "atencao" (amarelo, triângulo) | "erro" (vermelho, quadrado)
 
 
-def alertas(c: ComponentesBDI, perfil: str) -> list[Alerta]:
-    """Um alerta por componente com faixa: fora da faixa é 'atencao'; BDI final fora da faixa é 'erro'."""
-    faixas = FAIXAS[perfil]
+def alertas(c: ComponentesBDI, perfil: str, faixas: dict | None = None) -> list[Alerta]:
+    """Um alerta por componente com faixa: fora da faixa é 'atencao'; BDI final fora da faixa é 'erro'.
+
+    `faixas` troca as do acórdão pelas configuradas pelo usuário (mesmo formato de `FAIXAS[perfil]`).
+    """
+    faixas = faixas or FAIXAS[perfil]
     valores = {nome: getattr(c, nome) for nome in faixas if nome != "bdi"} | {"bdi": calcular_bdi(c)}
     saida = []
     for nome, (minimo, _, maximo) in faixas.items():

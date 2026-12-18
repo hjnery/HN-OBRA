@@ -10,7 +10,7 @@ import sqlite3
 from datetime import date, timedelta
 from decimal import Decimal
 
-from hnobra.dados import obras, precos
+from hnobra.dados import configuracao, obras, precos
 from hnobra.dados import planejamento as plan
 from hnobra.dados.obras import Invalido, _atualizar, _excluir, _inserir, _linha, _linhas, _texto
 from hnobra.nucleo import abc, codigos
@@ -257,7 +257,8 @@ def plano(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str, 
                 x["sem_data"] += quantidade * (1 - ligado)
 
     faixas = {l.chave: l.faixa for l in abc.classificar([(k, arredondar(x["valor"], 2, Modo.ARREDONDAR))
-                                                         for k, x in insumos.items()])}
+                                                         for k, x in insumos.items()],
+                                                        *(Decimal(configuracao.limites(con)[c]) for c in ("abc_a", "abc_b")))}
     feitos: dict[tuple[str, str], list[dict]] = {}
     for f in _linhas(con, "SELECT id, base, insumo, descricao, unidade, data, quantidade, fornecedor, observacao FROM pedido "
                           "WHERE obra_id=? AND excluido_em IS NULL ORDER BY data, criado_em", obra_id):

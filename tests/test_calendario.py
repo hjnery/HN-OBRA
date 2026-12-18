@@ -71,3 +71,24 @@ def test_calendario_invalido():
         Calendario(JORNADA_PADRAO, frozenset(), frozenset({1}), D(0))  # fator zero nunca termina
     with pytest.raises(ValueError):
         Calendario(JORNADA_PADRAO, frozenset(), frozenset({1}), D("1.2"))
+
+
+def test_defasagem_em_dias_corridos():
+    """Obra de segunda a sexta começando na segunda 03/08/2026: instante 5 = fim da sexta 07/08 = manhã da segunda 10/08."""
+    linha = LinhaDoTempo(cal(SEG_A_SEX), date(2026, 8, 3))
+    # término → início: n dias corridos inteiros entre o dia em que uma termina e o dia em que a outra começa
+    assert linha.corridos(5, 0, True, False) == 5      # termina sexta, começa segunda (igual à defasagem zero em dias úteis)
+    assert linha.corridos(5, 2, True, False) == 5      # sábado e domingo já contam: segunda 10/08
+    assert linha.corridos(5, 3, True, False) == 6      # terça 11/08
+    assert linha.corridos(5, 7, True, False) == 10     # 15/08 é sábado → segunda 17/08 (em dias úteis seria o instante 12)
+    # início → início: começa segunda 03/08; 7 dias corridos depois é a segunda 10/08
+    assert linha.corridos(0, 7, False, False) == 5
+    assert linha.corridos(0, 0, False, False) == 0
+    # término → término: termina 3 dias corridos depois da sexta 07/08 → durante a segunda 10/08 → instante 6
+    assert linha.corridos(5, 0, True, True) == 5
+    assert linha.corridos(5, 3, True, True) == 6
+    # início → término, sem defasagem: igual à regra em dias úteis
+    assert linha.corridos(5, 0, False, True) == 5
+    # defasagem negativa adianta, sem passar do início da obra
+    assert linha.corridos(5, -3, True, False) == 2     # sábado 08/08 − 3 = quarta 05/08
+    assert linha.corridos(1, -30, True, False) == 0

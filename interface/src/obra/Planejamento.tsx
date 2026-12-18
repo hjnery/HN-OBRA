@@ -241,7 +241,7 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
                 ? `M${x1},${y1} H${x1 + fora} V${y2} H${x2}` : `M${x1},${y1} H${x1 + fora} V${meio} H${x2 + chega} V${y2} H${x2}`;
               const critica = a.critica && b.critica;
               return <path key={d.id} d={caminho} className={`g-seta ${critica ? "critica" : ""}`} markerEnd={`url(#${critica ? "seta-critica" : "seta"})`}
-                onClick={() => { setSel(d.para); setPainel("tarefa"); }}><title>{`${d.de_numero} → ${d.para_numero} · ${d.tipo}${d.defasagem ? (d.defasagem > 0 ? "+" : "") + d.defasagem : ""} (clique para editar)`}</title></path>;
+                onClick={() => { setSel(d.para); setPainel("tarefa"); }}><title>{`${d.de_numero} → ${d.para_numero} · ${d.tipo}${d.defasagem ? (d.defasagem > 0 ? "+" : "") + d.defasagem + (d.corridos ? "c" : "") : ""} (clique para editar)`}</title></path>;
             })}
             {tarefas.map((t, i) => {
               if (!t.inicio || !t.termino) return null;
@@ -459,9 +459,12 @@ function PainelTarefa({ t, plano, fechar, editar, excluir, aplicar }: { t: Taref
             <span className="dep-nome" title={nomeDe(d.de)}>{nomeDe(d.de)}</span>
             <select value={d.tipo} title={TIPOS_DEPENDENCIA[d.tipo]} onChange={(e) => aplicar(() => planoApi.editarDependencia(d.id, { tipo: e.target.value }))}>
               {Object.entries(TIPOS_DEPENDENCIA).map(([k, r]) => <option key={k} value={k} title={r}>{k}</option>)}</select>
-            <input type="number" className="dep-lag" defaultValue={d.defasagem} key={d.defasagem} title="Defasagem em dias úteis (negativa adianta)"
+            <input type="number" className="dep-lag" defaultValue={d.defasagem} key={d.defasagem} title={d.corridos ? "Defasagem em dias corridos (cura, secagem, entrega)" : "Defasagem em dias úteis da obra (negativa adianta)"}
               onBlur={(e) => { if (+e.target.value !== d.defasagem) aplicar(() => planoApi.editarDependencia(d.id, { defasagem: e.target.value || 0 })); }}
               onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+            <select className="dep-un" value={d.corridos ? "c" : "u"} title="Unidade da defasagem: dias úteis da obra ou dias corridos (cura do concreto, secagem)"
+              onChange={(e) => aplicar(() => planoApi.editarDependencia(d.id, { corridos: e.target.value === "c" }))}>
+              <option value="u">úteis</option><option value="c">corridos</option></select>
             <button className="btn-icone" title="Remover dependência" onClick={() => aplicar(() => planoApi.excluirDependencia(d.id))}><Trash2 size={13} /></button>
           </div>))}
         <div className="dep">
