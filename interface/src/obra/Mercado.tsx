@@ -162,7 +162,7 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
           )}
           <p className="mudo pequeno legenda">
             <Estado tipo="ok">até ±{qtdInt(dados.limite_ok)}%</Estado> <Estado tipo="atencao">até ±{qtdInt(dados.limite_atencao)}%</Estado> <Estado tipo="erro">acima</Estado>
-            {" "}· preço com mais de {dados.meses} meses aparece como desatualizado · para usar no orçamento: 1 nota fiscal ou 3 cotações · pesquisa web é só indicativa.
+            {" "}· preço com mais de {dados.meses} meses aparece como desatualizado · com nota fiscal ou cotação, a pesquisa na internet sai da mediana.
           </p>
         </>
       )}
@@ -233,7 +233,7 @@ function LinhaInsumo({ i, base, sel, alternar, aberto, fontes, abrir, novoPreco,
         <td className="sem-quebra">
           {i.trocado && <span className="chip uso" title={`Este orçamento usa ${brl(i.preco_orcamento)} no lugar do oficial`}>em uso: {brl(i.preco_orcamento)}</span>}
           {i.desatualizado && <span className="tag-texto" title="A fonte mais recente passou da validade definida em Configurações">desatualizado</span>}
-          {i.indicativa && <span className="tag-texto" title="Só há pesquisa web: indicativo, não entra em orçamento">só web</span>}
+          {i.indicativa && <span className="tag-texto" title="Preço vindo de pesquisa na internet: confira o link antes de usar">internet</span>}
           {i.mediana && !i.pode_usar && !i.indicativa && !i.trocado && <span className="tag-texto" title={i.motivo}>não utilizável</span>}
         </td>
         <td className="sem-quebra direita-acoes">

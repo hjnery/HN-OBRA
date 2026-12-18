@@ -349,7 +349,7 @@ def test_pacote_de_precos_de_mercado(casa):
         preco, preco | {"codigo": "987654321"}, preco | {"codigo": None, "descricao": "Telha colonial", "unidade": "mil"}]}
     p = ok(enviar(cliente, pacote))
     assert [l["situacao"] for l in p["linhas"]] == ["entra", "erro", "entra"]
-    assert "indicativa" in " ".join(p["linhas"][0]["notas"]) and "987654321" in p["linhas"][1]["detalhe"]
+    assert "pesquisa na internet" in " ".join(p["linhas"][0]["notas"]) and "987654321" in p["linhas"][1]["detalhe"]
     assert ok(cliente.get("/api/mercado/precos")) == []
     ok(enviar(cliente, pacote, aplicar=True))
     precos = ok(cliente.get("/api/mercado/precos"))

@@ -58,4 +58,4 @@ a conversão na observação. Se não der para converter com segurança, não ma
 (AAAA-MM-DD). Preço com ponto decimal, sem "R$" (ex.: "36.90"). Não invente preço: sem fonte, não mande.
 4. Use o código do insumo exatamente como veio na lista. Mão de obra e equipamento não se cotam aqui.
 5. Em observacoes, diga o que não achou, frete, preço à vista ou a prazo e o que o engenheiro deve conferir.
-Os preços entram como pesquisa web (só indicativa); o engenheiro decide se adota cada um como preço HN no meta."""
+Os preços entram como pesquisa na internet, com o link; o engenheiro decide na aba Mercado se usa cada um no orçamento."""

@@ -395,7 +395,7 @@
     {
       "tela": "assistente",
       "titulo": "Preço de mercado vindo do assistente",
-      "texto": "Pesquisa de internet entra só como indicativa. Para valer no orçamento meta continua a regra: 1 nota fiscal ou 3 cotações do insumo."
+      "texto": "Preço da internet com link já pode ir para o orçamento: marque o insumo na aba Mercado e use o preço. Nota fiscal ou cotação do mesmo insumo, quando houver, têm preferência na mediana."
     },
     {
       "tela": "inicio",

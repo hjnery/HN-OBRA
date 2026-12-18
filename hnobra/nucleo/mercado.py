@@ -1,7 +1,8 @@
 """Comparação do preço oficial com o mercado e regra de uso do preço de mercado.
 
-Fontes fortes: nota fiscal (base própria HN) e cotação de fornecedor. Pesquisa web é fraca: só entra na
-mediana quando não há fonte forte, e então o resultado é apenas indicativo.
+Nota fiscal (base própria HN) e cotação de fornecedor têm preferência: quando existem, a pesquisa na internet
+sai da mediana. Sem elas, a mediana é a da internet. Uma fonte basta para usar o preço (decisão do usuário,
+18/12/2026); em licitação, no orçamento de venda, vale `pode_usar_mercado`.
 """
 
 from dataclasses import dataclass
@@ -11,7 +12,6 @@ from decimal import Decimal
 from hnobra.nucleo.dinheiro import Modo, arredondar
 
 TIPOS_FONTE = ("nf", "cotacao", "web")
-MINIMO_COTACOES = 3
 MINIMO_FONTES_LICITACAO = 3
 
 
@@ -31,8 +31,8 @@ class Comparacao:
     dif_pct: Decimal | None  # (mediana − oficial) ÷ oficial, em %
     estado: str | None  # "ok" (verde) | "atencao" (amarelo) | "erro" (vermelho)
     desatualizado: bool  # a fonte mais recente tem mais de `meses` meses
-    indicativa: bool  # só pesquisa web
-    utilizavel: bool  # pode virar preço de orçamento: 1 nota fiscal ou 3 cotações
+    indicativa: bool  # só pesquisa web (informação; não impede o uso)
+    utilizavel: bool  # pode virar preço de orçamento: basta uma fonte
     motivo: str  # por que não é utilizável
 
 
@@ -64,16 +64,8 @@ def comparar(oficial: Decimal | None, fontes: list[Fonte], hoje: date, limite_ok
         dif = arredondar((med - oficial) * 100 / oficial, 2, Modo.ARREDONDAR)
         estado = "ok" if abs(dif) <= limite_ok else "atencao" if abs(dif) <= limite_atencao else "erro"
     recente = max(f.data for f in usadas)
-    notas = sum(1 for f in fortes if f.tipo == "nf")
-    cotacoes = len(fortes) - notas
-    if not fortes:
-        motivo = "só há pesquisa web, que é apenas indicativa"
-    elif notas == 0 and cotacoes < MINIMO_COTACOES:
-        motivo = f"são necessárias {MINIMO_COTACOES} cotações (há {cotacoes}) ou uma nota fiscal"
-    else:
-        motivo = ""
     return Comparacao(med, len(usadas), len(web), recente, dif, estado, recente < _meses_atras(hoje, meses),
-                      not fortes, not motivo, motivo)
+                      not fortes, True, "")
 
 
 def pode_usar_mercado(modo: str, tipo_orcamento: str, tem_oficial: bool, fontes: int) -> tuple[bool, str]:

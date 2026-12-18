@@ -64,7 +64,7 @@ e, por enquanto, é recusado com essa mensagem. `contexto_obra` é gerado pelo p
 
 - Obrigatórios: `descricao`, `unidade`, `preco`, `fonte`, `data` (não pode ser futura).
 - `codigo` é o do insumo na base (`SICRO` aceita "M0191"); `null` registra o preço sem vínculo com insumo.
-- Preço de fonte `web` é só indicativo: continua valendo a regra de 1 nota fiscal ou 3 cotações para entrar no orçamento.
+- Preço de fonte `web` (com link) já pode ser usado no orçamento; se o insumo tiver nota fiscal ou cotação, elas têm preferência na mediana.
 
 ## `modelo_sequencia` — `conteudo` é um objeto
 

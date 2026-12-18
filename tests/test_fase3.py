@@ -116,18 +116,18 @@ def test_troca_em_lote_previa_e_aplicacao(casa):
     assert orc["totais"]["custo_total"] == "21530.21" and linha(orc, 103328)["preco_trocado"] is False
 
 
-def test_preco_de_mercado_precisa_de_fonte_forte(casa):
+def test_preco_de_mercado_com_uma_fonte_ou_so_da_internet(casa):
     cliente, obra, _ = casa
     meta = criar_meta(cliente, obra)
     pedido = {"trocas": [{"insumo": BLOCO, "fonte": "mercado"}], "aplicar": True}
-    ok(preco(cliente, "0.90"))
-    ok(preco(cliente, "1.00"))
-    ok(preco(cliente, "0.70", "web"))
-    r = cliente.post(f"/api/orcamentos/{meta}/trocas", json=pedido)
-    assert r.status_code == 422 and "3 cotações" in r.json()["detail"]
-    ok(preco(cliente, "0.95", "nf"))  # uma nota fiscal basta
+    ok(preco(cliente, "0.70", "web"))  # só a pesquisa na internet já vale
     ok(cliente.post(f"/api/orcamentos/{meta}/trocas", json=pedido))
-    assert ok(cliente.get(f"/api/orcamentos/{meta}/trocas"))[0]["preco"] == "0.95"  # mediana das fortes; a web não entra
+    troca = ok(cliente.get(f"/api/orcamentos/{meta}/trocas"))[0]
+    assert troca["preco"] == "0.70" and troca["fonte"]["fontes"][0]["tipo"] == "web"
+    assert troca["fonte"]["fontes"][0]["link"]  # a origem do preço fica guardada (link da pesquisa)
+    ok(preco(cliente, "0.95", "cotacao"))  # com nota ou cotação, a internet sai da mediana
+    ok(cliente.post(f"/api/orcamentos/{meta}/trocas", json=pedido))
+    assert ok(cliente.get(f"/api/orcamentos/{meta}/trocas"))[0]["preco"] == "0.95"
 
 
 def test_preco_de_mercado_exige_origem(cliente):
