@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bot, FileText, HelpCircle, ListChecks, Mic, Trash2, Upload } from "lucide-react";
+import { Bot, Copy, FileText, HelpCircle, ListChecks, Mic, Trash2, Upload } from "lucide-react";
 import { dataBR, OPCOES_CONTEXTO, projetoApi, type Anexo, type Contexto, type Leitura, type Obra, type PreviaPacote, type SituacaoChave, type SituacaoPacote } from "../api";
 import { LinhaPrevia, SITUACAO } from "../Assistente";
 import Estado from "../Estado";
 
 const ROTULOS: Record<string, string> = { servico: "Tipo de serviço", fornecimento: "Fornecimento", padrao: "Padrão de acabamento", contratante: "Contratante" };
 const SITUACAO_LEITURA: Record<Leitura["situacao"], { rotulo: string; estado: "ok" | "atencao" | "erro" | "neutro" }> = {
-  rodando: { rotulo: "rodando", estado: "atencao" }, concluida: { rotulo: "concluída", estado: "ok" }, erro: { rotulo: "erro", estado: "erro" },
+  rodando: { rotulo: "rodando", estado: "atencao" }, aguardando: { rotulo: "aguardando o Claude", estado: "atencao" },
+  com_claude: { rotulo: "com o Claude", estado: "atencao" }, concluida: { rotulo: "concluída", estado: "ok" }, erro: { rotulo: "erro", estado: "erro" },
   cancelada: { rotulo: "cancelada", estado: "neutro" }, interrompida: { rotulo: "interrompida", estado: "erro" } };
 const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
 const usd = (v: string) => `US$ ${Number(v).toFixed(2).replace(".", ",")}`;
+const PEDIDO_APP = "claude-app";
+const FRASE = "atende o HN OBRA";
+const emAberto = (l: Leitura) => ["rodando", "aguardando", "com_claude"].includes(l.situacao);
 
 /** Projetos em PDF, contexto contado pelo engenheiro, perguntas da IA e proposta de itens do orçamento. */
 export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; recarregar: () => void; irPara: (destino: string) => void }) {
@@ -40,14 +44,14 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
   }, [obra.id, carregarLeituras]);
 
   // enquanto uma leitura roda, acompanha a cada 2 s; ao terminar, recarrega o contexto (a análise traz perguntas)
-  const rodando = leituras.find((l) => l.situacao === "rodando");
+  const rodando = leituras.find(emAberto);
   useEffect(() => {
     if (!rodando) return;
     const t = window.setInterval(async () => {
       const l = await projetoApi.leituras(obra.id).catch(() => null);
       if (!l) return;
       setLeituras(l);
-      if (!l.some((x) => x.situacao === "rodando")) projetoApi.contexto(obra.id).then(mostrar).catch(() => undefined);
+      if (!l.some(emAberto)) projetoApi.contexto(obra.id).then(mostrar).catch(() => undefined);
     }, 2000);
     return () => window.clearInterval(t);
   }, [rodando?.id, obra.id]);
@@ -76,12 +80,12 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
     try { mostrar(await projetoApi.salvarContexto(obra.id, { respostas })); setAviso({ tipo: "ok", texto: "Respostas salvas." }); }
     catch (x) { falha(x as Error); }
   }
-  async function ler(etapa: "analisar" | "orcar") {
+  async function ler(etapa: "analisar" | "orcar", pelaApi = false) {
     setAviso(null);
     try {
       // guarda o que estiver digitado antes de mandar para a IA
       mostrar(await projetoApi.salvarContexto(obra.id, { ...f, respostas }));
-      const l = await projetoApi.ler(obra.id, etapa);
+      const l = pelaApi ? await projetoApi.ler(obra.id, etapa) : await projetoApi.pedirAoClaude(obra.id, etapa);
       setLeituras((x) => [l, ...x]);
     } catch (x) { falha(x as Error); }
   }
@@ -130,14 +134,14 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
                 <label key={k}>{ROTULOS[k]}<select {...campo(k)}><option value="">—</option>
                   {Object.entries(OPCOES_CONTEXTO[k]).map(([v, r]) => <option key={v} value={v}>{r}</option>)}</select></label>))}
             </div>
-            <div className="form-linha">
+            <div className="form-linha quebra">
               {(["padrao", "contratante"] as const).map((k) => (
                 <label key={k}>{ROTULOS[k]}<select {...campo(k)}><option value="">—</option>
                   {Object.entries(OPCOES_CONTEXTO[k]).map(([v, r]) => <option key={v} value={v}>{r}</option>)}</select></label>))}
               <label>Prazo desejado<input {...campo("prazo_desejado")} placeholder="ex.: 4 meses" /></label>
               <label>Início previsto<input {...campo("inicio_previsto")} placeholder="ex.: jan/2027" /></label>
             </div>
-            <label>Descrição da obra (escreva ou dite com <kbd>Windows</kbd> + <kbd>H</kbd>)
+            <label><span>Descrição da obra (escreva ou dite com <kbd>Windows</kbd> + <kbd>H</kbd>)</span>
               <textarea rows={7} {...campo("descricao")} placeholder="Conte tudo o que muda o orçamento: o que é a obra, o que a HN faz e o que não faz, quem fornece o material, acesso, horário, o que já existe no local, exigências do cliente…" /></label>
             <div className="form-linha">
               <label>Restrições (acesso, horário, vizinhos…)<textarea rows={2} {...campo("restricoes")} /></label>
@@ -150,40 +154,53 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
       </div>
 
       <section className="cartao">
-        <div className="cartao-titulo"><Bot size={16} /> Leitura com IA
-          {chave?.configurada && <span className="mudo pequeno direita">modelo {chave.modelo} · custo cobrado na conta da API da Anthropic</span>}</div>
-        {semChave && <div className="faixa atencao">▲ Falta a chave da API da Anthropic. <button className="link" onClick={() => irPara("config")}>Informar em Configurações</button></div>}
+        <div className="cartao-titulo"><Bot size={16} /> Leitura dos projetos pelo Claude</div>
+        <p className="mudo pequeno">O pedido fica guardado aqui. Para o Claude atender, abra no app do Claude uma sessão do Claude Code ligada a este computador
+          e escreva <b>“{FRASE}”</b>. Ele lê os projetos e o contexto e devolve o resultado para esta tela, sem custo à parte da sua assinatura.
+          {semChave && " (Com uma chave da API em Configurações, dá também para ler direto pelo programa.)"}</p>
         <div className="passos-ia">
           <div>
             <b>1. Analisar os projetos</b>
             <p className="mudo pequeno">A IA lê as pranchas e o contexto, diz o que entendeu, o que falta e faz perguntas. Rode de novo depois de responder ou mudar o contexto.</p>
-            <button className="btn primario" disabled={!!rodando || anexos.length === 0} onClick={() => ler("analisar")}>{analise ? "Analisar de novo" : "Analisar projetos"}</button>
+            <div className="acoes">
+              <button className="btn primario" disabled={!!rodando || anexos.length === 0} onClick={() => ler("analisar")}>{analise ? "Pedir nova análise ao Claude" : "Pedir análise ao Claude"}</button>
+              {chave?.configurada && <button className="btn" disabled={!!rodando || anexos.length === 0} onClick={() => ler("analisar", true)} title="Lê pelo programa, com a chave da API (cobrada por uso)">Ler pela API</button>}
+            </div>
           </div>
           <div>
             <b>2. Gerar os itens do orçamento</b>
             <p className="mudo pequeno">Levanta quantitativos com memória de cálculo e procura as composições na data-base da obra. Os itens só entram depois da sua prévia.</p>
-            <button className="btn primario" disabled={!!rodando || anexos.length === 0} onClick={() => ler("orcar")}>{proposta ? "Gerar itens de novo" : "Gerar itens"}</button>
+            <div className="acoes">
+              <button className="btn primario" disabled={!!rodando || anexos.length === 0} onClick={() => ler("orcar")}>{proposta ? "Pedir novos itens ao Claude" : "Pedir itens ao Claude"}</button>
+              {chave?.configurada && <button className="btn" disabled={!!rodando || anexos.length === 0} onClick={() => ler("orcar", true)} title="Lê pelo programa, com a chave da API (cobrada por uso)">Ler pela API</button>}
+            </div>
             {pendentes > 0 && <div className="mudo pequeno">▲ {pendentes} pergunta(s) sem resposta: a IA vai adotar premissas.</div>}
           </div>
         </div>
         {anexos.length === 0 && <p className="mudo pequeno">Anexe pelo menos um PDF de projeto para liberar a leitura.</p>}
-        {rodando && (
-          <div className="faixa info"><span className="girando" /> {rodando.etapa === "analisar" ? "Analisando" : "Gerando itens"}: {rodando.progresso ?? "…"}
-            <span className="mudo pequeno">({usd(rodando.custo_usd)} até agora)</span>
+        {rodando && rodando.situacao === "aguardando" && (
+          <div className="faixa atencao">▲ {rodando.etapa === "analisar" ? "Análise" : "Itens"} pedidos ao Claude. No app do Claude, numa sessão ligada a este computador, escreva: <b className="sem-quebra">“{FRASE}”</b>
+            <button className="btn pequeno" onClick={() => navigator.clipboard?.writeText(FRASE)} title="Copiar a frase"><Copy size={12} /> Copiar</button>
+            <button className="btn pequeno direita" onClick={() => projetoApi.cancelar(rodando.id).then(carregarLeituras)}>Cancelar pedido</button></div>)}
+        {rodando && rodando.situacao !== "aguardando" && (
+          <div className="faixa info"><span className="girando" /> {rodando.situacao === "com_claude" ? "Com o Claude" : rodando.etapa === "analisar" ? "Analisando" : "Gerando itens"}: {rodando.progresso ?? "…"}
+            {rodando.modelo !== PEDIDO_APP && <span className="mudo pequeno">({usd(rodando.custo_usd)} até agora)</span>}
             <button className="btn pequeno direita" onClick={() => projetoApi.cancelar(rodando.id).then(carregarLeituras)}>Cancelar</button></div>)}
         {ultima && !rodando && ultima.situacao !== "concluida" && (
           <div className={`faixa ${ultima.situacao === "erro" || ultima.situacao === "interrompida" ? "erro" : "info"}`}>
             {ultima.situacao === "erro" || ultima.situacao === "interrompida" ? "■ " : ""}Última leitura {SITUACAO_LEITURA[ultima.situacao].rotulo}{ultima.erro ? `: ${ultima.erro}` : "."}</div>)}
         {ultima?.resultado?.aviso && <p className="mudo pequeno">▲ {ultima.resultado.aviso}</p>}
         {leituras.length > 0 && (
-          <details className="historico-ia"><summary className="mudo pequeno">Histórico de leituras ({leituras.length}) · total {usd(String(leituras.reduce((s, l) => s + Number(l.custo_usd || 0), 0)))}</summary>
+          <details className="historico-ia"><summary className="mudo pequeno">Histórico de leituras ({leituras.length}){leituras.some((l) => l.modelo !== PEDIDO_APP) && ` · total pela API ${usd(String(leituras.reduce((s, l) => s + Number(l.custo_usd || 0), 0)))}`}</summary>
             <table className="tabela compacta">
-              <thead><tr><th>Quando</th><th>Etapa</th><th>Situação</th><th className="num">Tokens (entrada / cache / saída)</th><th className="num">Custo</th></tr></thead>
+              <thead><tr><th>Quando</th><th>Etapa</th><th>Situação</th><th>Por</th><th className="num">Tokens (entrada / cache / saída)</th><th className="num">Custo</th></tr></thead>
               <tbody>{leituras.map((l) => (
                 <tr key={l.id}><td className="mono">{new Date(l.criado_em).toLocaleString("pt-BR")}</td><td>{l.etapa === "analisar" ? "Análise" : "Itens"}</td>
                   <td><Estado tipo={SITUACAO_LEITURA[l.situacao].estado}>{SITUACAO_LEITURA[l.situacao].rotulo}</Estado></td>
-                  <td className="num mono">{l.tokens_entrada.toLocaleString("pt-BR")} / {l.tokens_cache.toLocaleString("pt-BR")} / {l.tokens_saida.toLocaleString("pt-BR")}</td>
-                  <td className="num mono">{usd(l.custo_usd)}</td></tr>))}</tbody>
+                  <td>{l.modelo === PEDIDO_APP ? "Claude (app)" : "API"}</td>
+                  {l.modelo === PEDIDO_APP ? <><td className="num mudo">—</td><td className="num mudo">na assinatura</td></>
+                    : <><td className="num mono">{l.tokens_entrada.toLocaleString("pt-BR")} / {l.tokens_cache.toLocaleString("pt-BR")} / {l.tokens_saida.toLocaleString("pt-BR")}</td>
+                      <td className="num mono">{usd(l.custo_usd)}</td></>}</tr>))}</tbody>
             </table></details>)}
       </section>
 

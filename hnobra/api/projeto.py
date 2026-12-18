@@ -10,11 +10,15 @@ from pydantic import BaseModel
 from hnobra.api import sistema
 from hnobra.dados import bases, contexto, obras, troca
 from hnobra.dados.banco import abrir
-from hnobra.ia import chave, leitura
+from hnobra.ia import chave, leitura, pedidos
 
 
 class PedidoChave(BaseModel):
     chave: str
+
+
+class Progresso(BaseModel):
+    progresso: str = ""
 
 
 class PedidoPrevia(BaseModel):
@@ -117,6 +121,33 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
     def cancelar_leitura(leitura_id: str):
         with bancos() as (con, _):
             return leitura.cancelar(con, leitura_id)
+
+    # ---- pedir ao Claude do app (sem API)
+    @r.post("/obras/{obra_id}/claude/{etapa}")
+    def pedir_ao_claude(obra_id: str, etapa: str):
+        with bancos() as (con, _):
+            return pedidos.pedir(con, obra_id, etapa)
+
+    @r.get("/claude/pedidos")
+    def fila_do_claude():
+        with bancos() as (con, _):
+            return pedidos.fila(con, pasta_dados)
+
+    @r.post("/claude/pedidos/{pedido_id}/assumir")
+    def assumir_pedido(pedido_id: str, pedido: Progresso):
+        with bancos() as (con, _):
+            try:
+                return pedidos.assumir(con, pedido_id, pedido.progresso)
+            except pedidos.Encerrado as erro:
+                raise HTTPException(409, str(erro)) from None
+
+    @r.post("/claude/pedidos/{pedido_id}/resultado")
+    def resultado_do_claude(pedido_id: str, dados: dict):
+        with bancos() as (con, _):
+            try:
+                return pedidos.receber(con, pedido_id, dados)
+            except pedidos.Encerrado as erro:
+                raise HTTPException(409, str(erro)) from None
 
     def _proposta(con, leitura_id: str) -> tuple[dict, dict]:
         l = leitura.obter(con, leitura_id)

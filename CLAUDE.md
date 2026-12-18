@@ -50,7 +50,9 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
   assistente, `configuracao.py` ajustes gerais, limites de alerta e faixas de BDI, `contexto.py` contexto da obra e projetos em PDF,
   `resumo.py` aba Resumo)
 - `hnobra/ia/` leitura dos projetos com IA (Claude pela API da Anthropic): `chave.py` (chave fora do backup), `paginas.py`
-  (PDF em imagens e texto), `leitura.py` (análise e itens, em segundo plano) e `instrucoes.py`; testes com cliente falso
+  (PDF em imagens e texto), `leitura.py` (análise e itens, em segundo plano), `pedidos.py` (“Pedir ao Claude”: fila atendida pelo Claude do app,
+  sem API) e `instrucoes.py`; testes com cliente falso
+- `.claude/skills/atender-hn-obra/` roteiro do Claude para atender os pedidos (“atende o HN OBRA”)
 - `hnobra/api/` FastAPI local (127.0.0.1)
 - `hnobra/relatorios/` Excel e PDF (`pdf.py` no padrão HN, com logo e fontes em `recursos/`)
 - `hnobra/desktop.py` janela desktop (pywebview)

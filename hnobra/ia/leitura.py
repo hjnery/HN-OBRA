@@ -122,26 +122,42 @@ def cancelar(con: sqlite3.Connection, leitura_id: str) -> dict:
     atual = obter(con, leitura_id)
     if atual["situacao"] == "rodando":
         _CANCELAR.add(leitura_id)
+    elif atual["situacao"] in ("aguardando", "com_claude"):   # pedido ao Claude do app: cancela na hora
+        with con:
+            _atualizar(con, "leitura_ia", leitura_id, situacao="cancelada", progresso="Cancelado pelo usuário")
+        atual = obter(con, leitura_id)
     return atual
+
+
+def ocupada(con: sqlite3.Connection, obra_id: str) -> bool:
+    """Há leitura pela API rodando ou pedido ao Claude do app em aberto nesta obra."""
+    return any((l["situacao"] == "rodando" and l["id"] in _ATIVAS) or l["situacao"] in ("aguardando", "com_claude")
+               for l in listar(con, obra_id))
+
+
+def conferir_pedido(con: sqlite3.Connection, obra_id: str, etapa: str) -> dict:
+    """O que precisa existir antes de ler (pela API ou pelo Claude do app). Devolve a obra."""
+    if etapa not in ETAPAS:
+        raise Invalido(f"etapa desconhecida: {etapa} (use {', '.join(ETAPAS)})")
+    obra = obras.obter_obra(con, obra_id)
+    if not contexto.listar_anexos(con, obra_id):
+        raise Invalido("anexe pelo menos um PDF de projeto antes de pedir a leitura")
+    if etapa == "orcar" and not any(o["tipo"] == "venda" for o in obra["orcamentos"]):
+        raise Invalido("a obra não tem orçamento de venda para receber os itens")
+    if ocupada(con, obra_id):
+        raise Invalido("já há uma leitura ou um pedido ao Claude em aberto nesta obra; espere terminar ou cancele")
+    return obra
 
 
 # ---------------------------------------------------------------- início
 
 def iniciar(pasta_dados, obra_id: str, etapa: str, cliente=None, em_segundo_plano: bool = True) -> dict:
     """Confere o que precisa, registra a leitura e roda (em segundo plano, no programa)."""
-    if etapa not in ETAPAS:
-        raise Invalido(f"etapa desconhecida: {etapa} (use {', '.join(ETAPAS)})")
     con = abrir(Path(pasta_dados), "obras")
     try:
         obras.criar_esquema(con)
-        obra = obras.obter_obra(con, obra_id)
-        if not contexto.listar_anexos(con, obra_id):
-            raise Invalido("anexe pelo menos um PDF de projeto antes de pedir a leitura com IA")
-        if etapa == "orcar" and not any(o["tipo"] == "venda" for o in obra["orcamentos"]):
-            raise Invalido("a obra não tem orçamento de venda para receber os itens")
         with _TRAVA:
-            if any(l["situacao"] == "rodando" and l["id"] in _ATIVAS for l in listar(con, obra_id)):
-                raise Invalido("já há uma leitura com IA em andamento nesta obra; espere terminar ou cancele")
+            conferir_pedido(con, obra_id, etapa)
             with con:
                 leitura_id = _inserir(con, "leitura_ia", obra_id=obra_id, etapa=etapa, situacao="rodando", modelo=MODELO,
                                       progresso="Preparando as pranchas", tokens_entrada=0, tokens_saida=0,

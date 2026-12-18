@@ -43,10 +43,11 @@ function LeituraIA({ tentar }: { tentar: Tentar }) {
   const testar = async () => { setTestando(true); setTeste(await projetoApi.testarChave().catch((e) => ({ ok: false, mensagem: (e as Error).message }))); setTestando(false); };
   return (
     <section className="cartao">
-      <div className="cartao-titulo"><Bot size={16} /> Leitura dos projetos com IA
-        <span className="direita">{s.configurada ? <Estado tipo="ok">{ORIGEM[s.origem]}{s.final && ` (…${s.final})`}</Estado> : <Estado tipo="erro">sem chave</Estado>}</span></div>
-      <p className="mudo">A aba “Projeto e contexto” de cada obra manda as pranchas para o Claude ({s.modelo}) pela API da Anthropic. A API é cobrada à parte da assinatura do Claude,
-        por uso: crie a conta e a chave em <span className="mono">console.anthropic.com</span> (Settings › API keys). A chave fica só neste computador, fora dos bancos e do backup.</p>
+      <div className="cartao-titulo"><Bot size={16} /> Leitura dos projetos pela API (opcional)
+        <span className="direita">{s.configurada ? <Estado tipo="ok">{ORIGEM[s.origem]}{s.final && ` (…${s.final})`}</Estado> : <Estado tipo="neutro">sem chave</Estado>}</span></div>
+      <p className="mudo">Sem chave, os projetos são lidos pelo Claude do app: na aba “Projeto e contexto”, use “Pedir ao Claude” e, no app, escreva “atende o HN OBRA”.
+        Com uma chave da API da Anthropic, aparece também o botão “Ler pela API”, que lê direto pelo programa ({s.modelo}). A API é cobrada à parte da assinatura do Claude,
+        por uso: conta e chave em <span className="mono">console.anthropic.com</span> (Settings › API keys). A chave fica só neste computador, fora dos bancos e do backup.</p>
       <form className="form sup-nova" onSubmit={(e) => { e.preventDefault(); tentar(() => projetoApi.gravarChave(nova), (x) => { setS(x); setNova(""); setTeste(null); }, "Chave gravada."); }}>
         <label className="cresce">Chave da API<input type="password" value={nova} onChange={(e) => setNova(e.target.value)} placeholder="sk-ant-…" autoComplete="off" spellCheck={false} /></label>
         <button className="btn primario" disabled={!nova.trim()}>Gravar chave</button>

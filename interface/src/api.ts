@@ -412,7 +412,7 @@ export type Resumo = NumerosResumo & { obra_id: string; venda_id: string; meta_i
 export type SimulacaoLucro = { alvo: "margem" | "bdi"; valor: string; lucro_bdi: string; bdi: string; antes: NumerosResumo; depois: NumerosResumo; aplicado: boolean };
 export type Analise = { entendimento: string; documentos: { disciplina: string; situacao: string; observacao: string }[]; faltando: string[];
   incompatibilidades: string[]; premissas: string[]; perguntas: { pergunta: string; motivo: string }[] };
-export type Leitura = { id: string; obra_id: string; etapa: "analisar" | "orcar"; situacao: "rodando" | "concluida" | "erro" | "cancelada" | "interrompida";
+export type Leitura = { id: string; obra_id: string; etapa: "analisar" | "orcar"; situacao: "rodando" | "aguardando" | "com_claude" | "concluida" | "erro" | "cancelada" | "interrompida";
   modelo: string; erro: string | null; progresso: string | null; tokens_entrada: number; tokens_saida: number; tokens_cache: number; custo_usd: string;
   criado_em: string; alterado_em: string;
   resultado: null | { aviso?: string; paginas?: { arquivo: string; pagina: number; recortes: number }[]; analise?: Analise;
@@ -440,6 +440,7 @@ export const projetoApi = {
     pedir<SimulacaoLucro>(`/api/obras/${obra}/resumo/lucro`, json("POST", { alvo, valor, aplicar })),
   leituras: (obra: string) => pedir<Leitura[]>(`/api/obras/${obra}/leituras`),
   ler: (obra: string, etapa: "analisar" | "orcar") => pedir<Leitura>(`/api/obras/${obra}/ia/${etapa}`, { method: "POST" }),
+  pedirAoClaude: (obra: string, etapa: "analisar" | "orcar") => pedir<Leitura>(`/api/obras/${obra}/claude/${etapa}`, { method: "POST" }),
   cancelar: (leitura: string) => pedir<Leitura>(`/api/leituras/${leitura}/cancelar`, { method: "POST" }),
   previa: (leitura: string, escolhas: Record<string, string> = {}) => pedir<PreviaPacote>(`/api/leituras/${leitura}/previa`, json("POST", { orcamento: "venda", escolhas })),
   aplicar: (leitura: string, escolhas: Record<string, string> = {}) => pedir<PreviaPacote>(`/api/leituras/${leitura}/aplicar`, json("POST", { orcamento: "venda", escolhas })),

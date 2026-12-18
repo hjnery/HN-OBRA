@@ -440,7 +440,7 @@
     {
       "tela": "obra-projeto",
       "titulo": "Analise, responda e só depois gere os itens",
-      "texto": "A análise faz as perguntas que o projeto não responde. Responda, analise de novo se mudou algo importante e só então gere os itens: pergunta sem resposta vira premissa da IA."
+      "texto": "A análise faz as perguntas que o projeto não responde. Responda, peça nova análise se mudou algo importante e só então peça os itens: pergunta sem resposta vira premissa."
     },
     {
       "tela": "obra-projeto",
@@ -466,6 +466,11 @@
       "tela": "config",
       "titulo": "Chave da API só neste computador",
       "texto": "A chave da Anthropic fica num arquivo da pasta de dados e não vai para o backup. Em outro computador, informe a chave de novo. A API é cobrada à parte da assinatura do Claude."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "Pedir ao Claude, sem custo à parte",
+      "texto": "“Pedir ao Claude” deixa o pedido guardado. No app do Claude, numa sessão ligada a este computador, escreva “atende o HN OBRA”: o Claude lê os projetos e devolve o resultado para esta tela. O programa precisa estar aberto."
     }
   ]
 }

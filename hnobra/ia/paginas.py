@@ -102,3 +102,48 @@ def preparar(arquivos: list[tuple[str, Path]], limite_imagens: int = 90, limite_
         avisos.append("algumas pranchas grandes foram sem os recortes ampliados (limite de imagens por leitura)")
     publicas = [{k: v for k, v in p.items() if k not in ("caminho", "indice", "grande")} for p in paginas]
     return {"blocos": blocos, "paginas": publicas, "aviso": "; ".join(avisos)}
+
+
+def exportar_png(pdf: Path, pasta: Path) -> list[dict]:
+    """Para o Claude do app ler as pranchas: cada página em PNG (p01.png) e, nas maiores que A3, os recortes
+    ampliados (p01-r1c2.png = linha 1, coluna 2). Uso: python -m hnobra.ia.paginas <arquivo.pdf> <pasta de saída>."""
+    import pypdfium2 as pdfium
+
+    pasta = Path(pasta)
+    pasta.mkdir(parents=True, exist_ok=True)
+    saida = []
+    doc = pdfium.PdfDocument(str(pdf))
+    try:
+        for i in range(len(doc)):
+            pagina = doc[i]
+            largura, altura = pagina.get_size()
+            figura = pagina.render(scale=min(LADO / max(largura, altura), 2.5)).to_pil()
+            nome = pasta / f"p{i + 1:02d}.png"
+            figura.save(nome)
+            saida.append({"arquivo": str(nome), "pagina": i + 1, "recorte": None,
+                          "largura_mm": round(largura * 25.4 / 72), "altura_mm": round(altura * 25.4 / 72)})
+            if max(largura, altura) > PRANCHA_GRANDE:
+                grande = pagina.render(scale=ESCALA_RECORTE).to_pil()
+                w, h = grande.size
+                colunas, linhas = math.ceil(w / LADO), math.ceil(h / LADO)
+                px, py = math.ceil(w / colunas), math.ceil(h / linhas)
+                for lin in range(linhas):
+                    for col in range(colunas):
+                        nome = pasta / f"p{i + 1:02d}-r{lin + 1}c{col + 1}.png"
+                        grande.crop((col * px, lin * py, min(w, (col + 1) * px), min(h, (lin + 1) * py))).save(nome)
+                        saida.append({"arquivo": str(nome), "pagina": i + 1, "recorte": f"linha {lin + 1}, coluna {col + 1}"})
+            texto = pagina.get_textpage().get_text_bounded().strip()
+            if texto:
+                (pasta / f"p{i + 1:02d}.txt").write_text(texto, encoding="utf-8")
+    finally:
+        doc.close()
+    return saida
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+
+    if len(sys.argv) != 3:
+        sys.exit("uso: python -m hnobra.ia.paginas <arquivo.pdf> <pasta de saída>")
+    print(json.dumps(exportar_png(Path(sys.argv[1]), Path(sys.argv[2])), ensure_ascii=False, indent=1))

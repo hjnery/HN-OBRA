@@ -503,3 +503,5 @@ tr.riscado td:nth-child(-n+2) { text-decoration: line-through; color: var(--mudo
 kbd { font: 600 11px var(--mono); padding: 1px 5px; border: 1px solid var(--linha-2); border-bottom-width: 2px; border-radius: 4px; background: var(--painel); }
 .girando { width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: girar .8s linear infinite; }
 @keyframes girar { to { transform: rotate(360deg); } }
+.sem-quebra { white-space: nowrap; }
+.form-linha.quebra { flex-wrap: wrap; } .form-linha.quebra > label { min-width: 150px; }
