@@ -154,7 +154,10 @@ _COLUNAS_NOVAS = (("item_eap", "venda_id", "TEXT"), ("item_orcamento", "composic
                   # custo unitário informado pelo engenheiro (preço HN): JSON com motivo, data e o custo de antes
                   ("item_orcamento", "preco_hn", "TEXT"),
                   # desconto linear sobre todos os preços (proposta de licitação, negociação): % em texto
-                  ("orcamento", "desconto", "TEXT NOT NULL DEFAULT '0'"))
+                  ("orcamento", "desconto", "TEXT NOT NULL DEFAULT '0'"),
+                  # anexo da obra: "projeto" (PDF lido pela IA) ou "arquivo" (planilha, memorial, qualquer outro);
+                  # `planilha`: JSON com a aba, a linha de início e o mapa de colunas escolhidos para ler a planilha
+                  ("anexo", "tipo", "TEXT NOT NULL DEFAULT 'projeto'"), ("anexo", "planilha", "TEXT"))
 
 
 def criar_esquema(con: sqlite3.Connection) -> None:

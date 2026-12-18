@@ -3,6 +3,7 @@ import { Bot, Copy, FileText, HelpCircle, ListChecks, Mic, Trash2, Upload } from
 import { dataBR, OPCOES_CONTEXTO, projetoApi, type Anexo, type Contexto, type Leitura, type Obra, type PreviaPacote, type SituacaoChave, type SituacaoPacote } from "../api";
 import { LinhaPrevia, SITUACAO } from "../Assistente";
 import Estado from "../Estado";
+import Arquivos, { Planilha } from "./Arquivos";
 
 const ROTULOS: Record<string, string> = { servico: "Tipo de serviço", fornecimento: "Fornecimento", padrao: "Padrão de acabamento", contratante: "Contratante" };
 const SITUACAO_LEITURA: Record<Leitura["situacao"], { rotulo: string; estado: "ok" | "atencao" | "erro" | "neutro" }> = {
@@ -31,6 +32,7 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
   const [ctx, setCtx] = useState<Contexto | null>(null);
   const [f, setF] = useState<Record<string, string>>({});
   const [anexos, setAnexos] = useState<Anexo[]>([]);
+  const [planilhaAberta, setPlanilhaAberta] = useState<string | null>(null);
   const [leituras, setLeituras] = useState<Leitura[]>([]);
   const [chave, setChave] = useState<SituacaoChave | null>(null);
   const [aviso, setAviso] = useState<{ tipo: "ok" | "erro" | "info"; texto: string } | null>(null);
@@ -116,6 +118,7 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
     <div className="pagina-aba projeto-obra">
       {aviso && <div className={`faixa ${aviso.tipo}`}>{aviso.tipo === "erro" ? "■ " : aviso.tipo === "ok" ? "● " : ""}{aviso.texto}</div>}
       <div className="grade-2">
+        <div className="pilha">
         <section className="cartao">
           <div className="cartao-titulo"><FileText size={16} /> Projetos da obra (PDF)</div>
           <div className={`soltar compacto ${sobre ? "sobre" : ""}`} role="button" onClick={() => entrada.current?.click()}
@@ -136,6 +139,8 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
                   <td><button className="btn icone" title="Tirar da obra" onClick={() => excluir(a)}><Trash2 size={14} /></button></td></tr>))}</tbody>
             </table>)}
         </section>
+        <Arquivos obra={obra} aviso={(tipo, texto) => setAviso({ tipo, texto })} aberto={planilhaAberta} setAberto={setPlanilhaAberta} />
+        </div>
 
         <section className="cartao">
           <div className="cartao-titulo"><Mic size={16} /> Contexto da obra</div>
@@ -163,6 +168,8 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
           </form>
         </section>
       </div>
+      {planilhaAberta && <Planilha key={planilhaAberta} anexo={planilhaAberta} obra={obra} aviso={(tipo, texto) => setAviso({ tipo, texto })}
+        levado={carregarLeituras} fechar={() => setPlanilhaAberta(null)} />}
 
       <section className="cartao">
         <div className="cartao-titulo"><Bot size={16} /> Leitura dos projetos pelo Claude</div>
@@ -208,7 +215,7 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
               <tbody>{leituras.map((l) => (
                 <tr key={l.id}><td className="mono">{new Date(l.criado_em).toLocaleString("pt-BR")}</td><td>{l.etapa === "analisar" ? "Análise" : l.etapa === "cotar" ? "Cotação (aba Mercado)" : "Itens"}</td>
                   <td><Estado tipo={SITUACAO_LEITURA[l.situacao].estado}>{SITUACAO_LEITURA[l.situacao].rotulo}</Estado></td>
-                  <td>{l.modelo === PEDIDO_APP ? "Claude (app)" : "API"}</td>
+                  <td>{l.modelo === PEDIDO_APP ? "Claude (app)" : l.modelo === "planilha" ? "Planilha" : "API"}</td>
                   {l.modelo === PEDIDO_APP ? <><td className="num mudo">—</td><td className="num mudo">na assinatura</td></>
                     : <><td className="num mono">{l.tokens_entrada.toLocaleString("pt-BR")} / {l.tokens_cache.toLocaleString("pt-BR")} / {l.tokens_saida.toLocaleString("pt-BR")}</td>
                       <td className="num mono">{usd(l.custo_usd)}</td></>}</tr>))}</tbody>
@@ -264,7 +271,7 @@ function Proposta({ leitura, recarregar, irPara, obra }: { leitura: Leitura; rec
 
   return (
     <section className="cartao">
-      <div className="cartao-titulo"><ListChecks size={16} /> Itens propostos pela IA
+      <div className="cartao-titulo"><ListChecks size={16} /> {leitura.modelo === "planilha" ? "Itens trazidos da planilha" : "Itens propostos pela IA"}
         <span className="mudo pequeno direita">gerados em {new Date(leitura.criado_em).toLocaleString("pt-BR")}</span></div>
       {erro && <div className="faixa erro">■ {erro}</div>}
       {(res?.premissas?.length || res?.pendencias?.length) ? (

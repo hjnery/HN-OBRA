@@ -40,7 +40,8 @@ def api(caminho, dados=None, metodo=None):
 
 `GET /api/claude/pedidos` devolve os pedidos em aberto, do mais antigo para o mais novo. Cada um traz:
 `id`, `etapa` (`analisar`, `orcar` ou `cotar`), `obra`, `data_base` (base, UF, mês, regime), `anexos` (nome, páginas e
-caminho do PDF no computador), `dados_da_obra` (cadastro, contexto contado pelo engenheiro, perguntas já
+caminho do PDF no computador), `arquivos` (planilhas e outros arquivos que o engenheiro anexou, como a
+planilha da licitação ou um orçamento anterior, com o caminho), `dados_da_obra` (cadastro, contexto contado pelo engenheiro, perguntas já
 respondidas e, para `orcar`, os itens que já estão no orçamento), `regras`, `tarefa` e `esquema` (JSON Schema da
 resposta). No `cotar` não há anexos: vem `insumos` (materiais das faixas A e B da curva ABC, com código, descrição,
 unidade, quantidade e preço do orçamento). Fila vazia: diga ao usuário que não há pedido e pare.
@@ -56,6 +57,9 @@ Atenda um pedido por vez. Ao começar: `POST /api/claude/pedidos/<id>/assumir` c
   `python -m hnobra.ia.paginas "<caminho do PDF>" "<%TEMP%>\hnobra-<id do pedido>\<n>"`.
   Sai `p01.png` (página inteira), `p01-r1c2.png` (recortes ampliados das pranchas maiores que A3, para ler cotas) e
   `p01.txt` (texto que o PDF traz). Leia as páginas inteiras primeiro e os recortes onde precisar de cota.
+- Leia também os `arquivos` que ajudam (planilha licitada, orçamento anterior, memorial): Excel com
+  `openpyxl` (`load_workbook(caminho, read_only=True, data_only=True)`), Word com `python-docx` se houver. Use-os para
+  conferir quantidades e serviços e cite na memória quando uma quantidade vier deles.
 - Meça no desenho e anote a memória de cálculo com as cotas lidas. Divergência entre área escrita e cotas: use as
   cotas e registre.
 

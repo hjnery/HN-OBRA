@@ -66,6 +66,8 @@ def fila(con: sqlite3.Connection, pasta_dados: Path, con_bases: sqlite3.Connecti
             "obra": {"id": obra["id"], "nome": obra["nome"]},
             "data_base": {k: venda[k] for k in ("base", "uf", "mes", "regime")} if venda else None,
             "anexos": [{"nome": a["nome"], "paginas": a["paginas"], "caminho": str(caminho)} for a, caminho in anexos],
+            "arquivos": [{"nome": a["nome"], "caminho": str(caminho)}
+                         for a, caminho in contexto.anexos_com_caminho(con, pasta_dados, obra["id"], "arquivo")],
             "dados_da_obra": leitura._dados_da_obra(con, obra, l["etapa"]),
             "regras": instrucoes.SISTEMA,
             "tarefa": _TAREFA[l["etapa"]],

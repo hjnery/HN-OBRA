@@ -1,5 +1,6 @@
 """Rotas do contexto da obra, dos projetos anexados e da leitura com IA."""
 
+import mimetypes
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -8,7 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from hnobra.api import sistema
-from hnobra.dados import bases, contexto, obras, troca
+from hnobra.dados import bases, contexto, obras, planilhas, troca
 from hnobra.dados.banco import abrir
 from hnobra.ia import chave, leitura, pedidos
 
@@ -67,8 +68,42 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
     def baixar_anexo(anexo_id: str):
         with bancos() as (con, _):
             a, caminho = contexto.caminho(con, pasta_dados, anexo_id)
-        return FileResponse(caminho, media_type="application/pdf", filename=a["nome"],
-                            content_disposition_type="inline")
+        pdf = a["tipo"] == "projeto" or a["nome"].lower().endswith(".pdf")
+        tipo = "application/pdf" if pdf else (mimetypes.guess_type(a["nome"])[0] or "application/octet-stream")
+        return FileResponse(caminho, media_type=tipo, filename=a["nome"],
+                            content_disposition_type="inline" if pdf else "attachment")
+
+    # ---- planilhas e outros arquivos da obra
+    @r.get("/obras/{obra_id}/arquivos")
+    def arquivos(obra_id: str):
+        with bancos() as (con, _):
+            return contexto.listar_anexos(con, obra_id, "arquivo")
+
+    @r.post("/obras/{obra_id}/arquivos")
+    def anexar_arquivo(obra_id: str, arquivo: UploadFile = File(...)):
+        conteudo = arquivo.file.read()
+        with bancos() as (con, _):
+            return contexto.anexar_arquivo(con, pasta_dados, obra_id, arquivo.filename or "arquivo", conteudo)
+
+    @r.get("/anexos/{anexo_id}/planilha")
+    def ler_planilha(anexo_id: str):
+        with bancos() as (con, _):
+            return planilhas.ler(con, pasta_dados, anexo_id)
+
+    @r.put("/anexos/{anexo_id}/planilha")
+    def guardar_planilha(anexo_id: str, pedido: dict):
+        with bancos() as (con, _):
+            return planilhas.guardar(con, pasta_dados, anexo_id, pedido)
+
+    @r.get("/anexos/{anexo_id}/comparar")
+    def comparar_planilha(anexo_id: str, orcamento: str):
+        with bancos() as (con, _):
+            return planilhas.comparar(con, pasta_dados, anexo_id, orcamento)
+
+    @r.post("/anexos/{anexo_id}/levar")
+    def levar_planilha(anexo_id: str):
+        with bancos() as (con, _):
+            return planilhas.levar(con, pasta_dados, anexo_id)
 
     @r.delete("/anexos/{anexo_id}")
     def excluir_anexo(anexo_id: str):

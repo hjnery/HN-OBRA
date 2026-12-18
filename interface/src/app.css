@@ -509,3 +509,13 @@ kbd { font: 600 11px var(--mono); padding: 1px 5px; border: 1px solid var(--linh
 .rotulo-ditado { display: flex; align-items: center; gap: 8px; }
 .campo-ditado { display: flex; gap: 6px; align-items: center; }
 .campo-ditado input { flex: 1; }
+
+/* planilhas e outros arquivos da obra */
+.pilha { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.pilha > .cartao { margin-top: 0; }
+.planilha-obra { margin-top: 16px; }
+.planilha-obra .form-linha label { min-width: 92px; }
+.rolagem-planilha { overflow: auto; max-height: 420px; border: 1px solid var(--linha); }
+.grade-planilha td { white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.grade-planilha td.marcada { background: #f3f8f6; }
+.grade-planilha th .papel { font-weight: 400; font-size: 11px; color: var(--destaque, #0b6e5a); }

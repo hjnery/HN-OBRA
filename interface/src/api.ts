@@ -407,7 +407,19 @@ export const ROTULO_PRAZO: Record<PrazoEstado, { rotulo: string; estado: EstadoC
 export type Pergunta = { id: string; pergunta: string; motivo: string; resposta: string };
 export type Contexto = { obra_id: string; alterado_em: string | null; servico: string; fornecimento: string; padrao: string; contratante: string;
   prazo_desejado: string; inicio_previsto: string; descricao: string; restricoes: string; exclusoes: string; entendimento: string; perguntas: Pergunta[] };
-export type Anexo = { id: string; obra_id: string; nome: string; tamanho: number; paginas: number; criado_em: string };
+export type Anexo = { id: string; obra_id: string; nome: string; tamanho: number; paginas: number; criado_em: string; tipo?: "projeto" | "arquivo"; planilha?: boolean };
+export type MapaPlanilha = Partial<Record<"item" | "codigo" | "base" | "descricao" | "unidade" | "quantidade" | "preco_unitario", number>>;
+export type ItemPlanilha = { linha: number; item: string; codigo: string; base: string; descricao: string; unidade: string; quantidade: string;
+  preco_unitario: string | null; total: string | null; etapa: string; subetapa: string };
+export type LeituraPlanilha = { anexo: Anexo; abas: string[]; aba: string; mapa: MapaPlanilha; inicio: number; guardado: boolean;
+  campos: { campo: keyof MapaPlanilha; rotulo: string }[]; colunas: number; linhas: string[][]; total_linhas: number;
+  leitura: { itens: ItemPlanilha[]; etapas: { linha: number; item: string; descricao: string }[]; ignoradas: number[]; erros: string[]; total: string } | null };
+export type ComparacaoPlanilha = { tipo: "venda" | "meta"; comparado: string;
+  linhas: { linha: number; item: string; codigo: string; base: string; descricao: string; unidade: string; quantidade: string; unitario: string | null;
+    total: string | null; etapa: string; unidade_diferente: boolean; dif_quantidade_pct: string | null; dif_unitario_pct: string | null;
+    nosso: { id: string; numero: string; descricao: string; unidade: string; quantidade: string; unitario: string; total: string } | null }[];
+  so_no_orcamento: { id: string; numero: string; codigo: string; descricao: string; unidade: string; quantidade: string; unitario: string; total: string }[];
+  totais: { planilha: string; orcamento: string; casados_planilha: string; casados_orcamento: string; dif_casados_pct: string | null; itens_casados: number; itens_planilha: number } };
 export type NumerosResumo = { custo_direto: string; preco_venda: string; valor_bdi: string; custo_meta: string; meta_estimado: boolean;
   tributos: string; despesas_indiretas: string; lucro: string; lucro_pct: string | null };
 export type Resumo = NumerosResumo & { obra_id: string; venda_id: string; meta_id: string | null; base: string; uf: string; mes: string; regime: string;
@@ -442,6 +454,12 @@ export const projetoApi = {
   anexos: (obra: string) => pedir<Anexo[]>(`/api/obras/${obra}/anexos`),
   anexar: (obra: string, arquivo: File) => { const f = new FormData(); f.append("arquivo", arquivo); return pedir<Anexo>(`/api/obras/${obra}/anexos`, { method: "POST", body: f }); },
   arquivo: (anexo: string) => `/api/anexos/${anexo}/arquivo`,
+  arquivos: (obra: string) => pedir<Anexo[]>(`/api/obras/${obra}/arquivos`),
+  anexarArquivo: (obra: string, arquivo: File) => { const f = new FormData(); f.append("arquivo", arquivo); return pedir<Anexo>(`/api/obras/${obra}/arquivos`, { method: "POST", body: f }); },
+  planilha: (anexo: string) => pedir<LeituraPlanilha>(`/api/anexos/${anexo}/planilha`),
+  guardarPlanilha: (anexo: string, dados: { aba: string; inicio: number; mapa: MapaPlanilha }) => pedir<LeituraPlanilha>(`/api/anexos/${anexo}/planilha`, json("PUT", dados)),
+  compararPlanilha: (anexo: string, orc: string) => pedir<ComparacaoPlanilha>(`/api/anexos/${anexo}/comparar?orcamento=${orc}`),
+  levarPlanilha: (anexo: string) => pedir<Leitura>(`/api/anexos/${anexo}/levar`, { method: "POST" }),
   excluirAnexo: (anexo: string) => pedir<unknown>(`/api/anexos/${anexo}`, { method: "DELETE" }),
   resumo: (obra: string) => pedir<Resumo>(`/api/obras/${obra}/resumo`),
   lucro: (obra: string, alvo: "margem" | "bdi", valor: string, aplicar = false) =>

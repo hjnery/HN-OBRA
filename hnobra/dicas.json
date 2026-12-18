@@ -501,6 +501,11 @@
       "tela": "obra-projeto",
       "titulo": "Gravar em vez de digitar",
       "texto": "O botão “Gravar” abre o ditado do Windows no campo: fale e o texto aparece, já pontuado. Precisa de internet. Também funciona com Windows + H em qualquer campo."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "Planilha da licitação ou de outro orçamento",
+      "texto": "Em “Planilhas e outros arquivos”, anexe o Excel e clique em “Ler planilha”. Confira as colunas sugeridas e guarde. Depois compare com a venda ou o meta, item a item pelo código, ou leve os itens para o orçamento: eles passam pela prévia antes de entrar."
     }
   ]
 }

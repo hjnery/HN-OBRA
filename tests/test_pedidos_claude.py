@@ -33,9 +33,19 @@ def test_pedido_fica_aguardando_e_aparece_na_fila_com_tudo_que_o_claude_precisa(
     assert f["obra"]["nome"] == obra["nome"] and f["etapa"] == "analisar"
     assert f["data_base"] == {"base": "SINAPI", "uf": "PI", "mes": "2026-11", "regime": "SD"}
     assert Path(f["anexos"][0]["caminho"]).is_file() and f["anexos"][0]["paginas"] == 1
+    assert f["arquivos"] == []
     assert "Canil para a PAVCON" in f["dados_da_obra"] and "so_mao_de_obra" in f["dados_da_obra"]
     assert "ANALISAR" in f["tarefa"] and f["regras"].startswith("Você é o engenheiro")
     assert f["esquema"]["required"] == list(ANALISE)
+
+
+def test_fila_traz_as_planilhas_e_arquivos_da_obra(obra_com_projeto):
+    cliente, obra, _, _ = obra_com_projeto
+    ok(cliente.post(f"/api/obras/{obra['id']}/arquivos", files={"arquivo": ("licitada.csv", b"ITEM;DESCRICAO\n")}))
+    ok(cliente.post(f"/api/obras/{obra['id']}/claude/orcar"))
+    f = ok(cliente.get("/api/claude/pedidos"))[0]
+    assert [a["nome"] for a in f["anexos"]] == ["arquitetura.pdf"]
+    assert [a["nome"] for a in f["arquivos"]] == ["licitada.csv"] and Path(f["arquivos"][0]["caminho"]).is_file()
 
 
 def test_pedido_sem_projeto_e_recusado(casa):
