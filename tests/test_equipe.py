@@ -96,6 +96,16 @@ def test_tarefas_trazem_a_equipe_de_cada_servico(plano):
         assert len(f["pessoas_periodos"]) == 7
 
 
+def test_equipe_equivalente_nao_arredonda_cada_funcao(plano):
+    """Equivalente = horas de todas as funções no dia ÷ jornada; o pico soma cada função já arredondada."""
+    cliente, obra, _ = plano
+    e = ver(cliente, obra, "semanal")
+    eq = [Decimal(x) for x in e["total"]["equivalente_periodos"]]
+    assert len(eq) == len(e["periodos"])
+    assert all(x <= p for x, p in zip(eq, e["total"]["pessoas_periodos"]))
+    assert Decimal(e["total"]["equivalente"]) == max(eq) and Decimal(e["total"]["equivalente"]) > 0
+
+
 def test_sem_cronograma_responde_vazio(casa):
     cliente, obra, _ = casa
     e = ver(cliente, obra)

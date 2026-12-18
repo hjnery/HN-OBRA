@@ -283,7 +283,7 @@ export type FisicoFinanceiro = {
 export type FuncaoEquipe = { nome: string; horas: string; horas_periodos: string[]; pessoas_periodos: number[]; pico: number; media: string };
 export type Equipe = {
   periodo: string; periodos: { inicio: string; fim: string; rotulo: string }[]; funcoes: FuncaoEquipe[];
-  total: { horas: string; pico: number; media: string; horas_periodos?: string[]; pessoas_periodos?: number[] };
+  total: { horas: string; pico: number; media: string; equivalente: string; horas_periodos?: string[]; pessoas_periodos?: number[]; equivalente_periodos?: string[] };
   tarefas: { id: string; numero: string; nome: string; inicio: string; termino: string; dias: number; equipe_cadastrada: number;
     equipe: { funcao: string; horas: string; pessoas: number }[] }[];
   sem_tarefa: { horas: string; itens: number }; sem_mao_de_obra: { numero: string; descricao: string }[]; horas_dia: string | null;
