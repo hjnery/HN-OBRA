@@ -128,7 +128,7 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
           </div>
 
           {visao === "insumos" ? (
-            <table className="tabela compacta tabela-mercado">
+            <div className="rolagem-x"><table className="tabela compacta tabela-mercado">
               <thead><tr>
                 <th className="c-check"><input type="checkbox" title="Selecionar todos os que podem usar o preço de mercado" disabled={usaveis.length === 0}
                   checked={usaveis.length > 0 && usaveis.every((i) => sel.has(i.codigo as number))}
@@ -145,7 +145,7 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
                   adotar={licitacaoVenda && i.preco_oficial != null ? undefined : () => adotarHN(i)} />)}
                 {linhas.length === 0 && <tr><td colSpan={12} className="mudo centro">{dados.insumos.length === 0 ? "O orçamento ainda não tem itens." : "Nenhum insumo neste filtro."}</td></tr>}
               </tbody>
-            </table>
+            </table></div>
           ) : (
             <table className="tabela compacta">
               <thead><tr><th>Item</th><th>Código</th><th>Serviço</th><th>Un.</th><th className="num">Custo oficial</th><th className="num">A mercado</th><th className="num">Diferença</th>

@@ -145,12 +145,12 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
         <section className="cartao">
           <div className="cartao-titulo"><Mic size={16} /> Contexto da obra</div>
           <form className="form" onSubmit={salvarContexto}>
-            <div className="form-linha">
+            <div className="form-grade">
               {(["servico", "fornecimento"] as const).map((k) => (
                 <label key={k}>{ROTULOS[k]}<select {...campo(k)}><option value="">—</option>
                   {Object.entries(OPCOES_CONTEXTO[k]).map(([v, r]) => <option key={v} value={v}>{r}</option>)}</select></label>))}
             </div>
-            <div className="form-linha quebra">
+            <div className="form-grade">
               {(["padrao", "contratante"] as const).map((k) => (
                 <label key={k}>{ROTULOS[k]}<select {...campo(k)}><option value="">—</option>
                   {Object.entries(OPCOES_CONTEXTO[k]).map(([v, r]) => <option key={v} value={v}>{r}</option>)}</select></label>))}
@@ -159,7 +159,7 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
             </div>
             <label><span className="rotulo-ditado">Descrição da obra (escreva ou grave falando) <Ditado erro={(texto) => setAviso({ tipo: "erro", texto })} /></span>
               <textarea rows={7} {...campo("descricao")} placeholder="Conte tudo o que muda o orçamento: o que é a obra, o que a HN faz e o que não faz, quem fornece o material, acesso, horário, o que já existe no local, exigências do cliente…" /></label>
-            <div className="form-linha">
+            <div className="form-grade">
               <label>Restrições (acesso, horário, vizinhos…)<textarea rows={2} {...campo("restricoes")} /></label>
               <label>Fora do escopo<textarea rows={2} {...campo("exclusoes")} /></label>
             </div>

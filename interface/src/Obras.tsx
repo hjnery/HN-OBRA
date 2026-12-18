@@ -35,7 +35,7 @@ export default function Obras({ abrir }: { abrir: (id: string, aba?: string) => 
         {obras && obras.length === 0 ? (
           <div className="vazio-grande"><HardHat size={28} /><p>Nenhuma obra ainda. Clique em <b>Nova obra</b> para começar o primeiro orçamento.</p></div>
         ) : (
-          <table className="tabela">
+          <div className="rolagem-x"><table className="tabela">
             <thead><tr><th>Obra</th><th>Tipo</th><th>Data-base</th><th>Situação</th><th>Revisão</th><th className="num">Preço de venda (R$)</th><th>Alterada</th></tr></thead>
             <tbody>
               {(obras ?? []).map((o) => {
@@ -54,7 +54,7 @@ export default function Obras({ abrir }: { abrir: (id: string, aba?: string) => 
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
       {nova && <NovaObra refs={refs} fechar={() => setNova(false)} criada={(o) => abrir(o.id, "projeto")} />}

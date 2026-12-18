@@ -522,8 +522,17 @@ kbd { font: 600 11px var(--mono); padding: 1px 5px; border: 1px solid var(--linh
 
 /* Equipe: histograma de pessoas por período */
 .histograma { display: flex; align-items: flex-end; gap: 6px; height: 170px; padding: 8px 4px 0; overflow-x: auto; }
-.hist-coluna { flex: 1 0 34px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; }
+.hist-coluna { flex: 1 0 34px; max-width: 110px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; }
 .hist-coluna i { display: block; width: 70%; min-height: 2px; background: var(--acento-suave); border: 1px solid #b8ddd4; border-radius: 3px 3px 0 0; }
 .hist-coluna i.pico { background: var(--acento); border-color: var(--acento); }
 .hist-coluna small { font-size: 11px; color: var(--mudo); white-space: nowrap; }
 .equipe-tag { margin: 1px 4px 1px 0; display: inline-block; }
+
+/* sub-abas da obra (Orçamento: venda, meta…; Planejamento: cronograma, físico, equipe) */
+.subabas { display: flex; gap: 4px; padding: 8px 20px; border-bottom: 1px solid var(--linha); background: var(--fundo); overflow-x: auto; flex: none; }
+.subabas button { border: 1px solid transparent; background: none; font-size: 12.5px; padding: 5px 12px; border-radius: 99px; cursor: pointer; color: var(--texto-2); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.subabas button:hover { border-color: var(--linha-2); color: var(--texto); }
+.subabas button.ativo { background: var(--acento-suave); color: var(--acento); border-color: #b8ddd4; font-weight: 600; }
+.dicas { width: clamp(240px, 20vw, 300px); }
+.form-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 4px; } .form-grade > label { min-width: 0; }
+.rolagem-x { overflow-x: auto; max-width: 100%; }
