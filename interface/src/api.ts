@@ -306,7 +306,7 @@ export const diaSemana = (n: number) => (new Date(n * DIA_MS).getUTCDay() + 6) %
 
 // ---------------------------------------------------------------- Fase 6: suprimentos, avisos, backup, pacote de troca
 export type PrazoEstado = "atrasado" | "7dias" | "14dias" | "adiante";
-export type PedidoSugerido = { pedir_em: string; na_obra: string; quantidade: string; percentual: string; saldo: string; prazo: PrazoEstado; valor: string };
+export type PedidoSugerido = { pedir_em: string; na_obra: string; quantidade: string; percentual: string; saldo: string; prazo: PrazoEstado; valor: string; local?: boolean };
 export type PedidoFeito = { id: string; data: string; quantidade: string; fornecedor: string; observacao: string };
 export type InsumoSup = {
   base: string; insumo: string; codigo: string; descricao: string; unidade: string; familia: string; familia_nome: string; faixa: "A" | "B" | "C";
@@ -316,7 +316,7 @@ export type InsumoSup = {
 export type Contratacao = { id: string; servico: string; tarefa_id: string | null; tarefa: string | null; antecedencia: number; prazo: number;
   situacao: "a_contratar" | "contratado"; contratado_em: string | null; fornecedor: string; observacao: string; inicio: string | null;
   contratar_em: string | null; prazo_estado: PrazoEstado | null };
-export type ItemAgenda = { tipo: "pedido" | "contratacao"; data: string; prazo: PrazoEstado; na_obra: string; descricao: string; base?: string; insumo?: string;
+export type ItemAgenda = { tipo: "pedido" | "contratacao"; local?: boolean; data: string; prazo: PrazoEstado; na_obra: string; descricao: string; base?: string; insumo?: string;
   codigo?: string; unidade?: string; quantidade?: string; valor?: string; faixa?: string; id?: string; tarefa?: string | null };
 export type PlanoSup = {
   obra_id: string; hoje: string; tem_meta: boolean; tem_cronograma: boolean; insumos: InsumoSup[]; contratacoes: Contratacao[]; agenda: ItemAgenda[];
@@ -407,6 +407,8 @@ export type NumerosResumo = { custo_direto: string; preco_venda: string; valor_b
   tributos: string; despesas_indiretas: string; lucro: string; lucro_pct: string | null };
 export type Resumo = NumerosResumo & { obra_id: string; venda_id: string; meta_id: string | null; base: string; uf: string; mes: string; regime: string;
   custo_material: string; custo_mao_obra: string; custo_equipamento: string; preco_material: string; preco_mao_obra: string;
+  venda: { material: string; mao_obra: string; total: string };
+  meta: { material: string; mao_obra: string; equipamento: string; total: string; estimado: boolean };
   bdi_pct: string; lucro_bdi_pct: string; area: string | null; custo_m2: string | null; preco_m2: string | null;
   prazo: { inicio: string; termino: string; dias_uteis: number; dias_corridos: number } | null };
 export type SimulacaoLucro = { alvo: "margem" | "bdi"; valor: string; lucro_bdi: string; bdi: string; antes: NumerosResumo; depois: NumerosResumo; aplicado: boolean };
@@ -429,6 +431,7 @@ export const OPCOES_CONTEXTO: Record<string, Record<string, string>> = {
 
 
 export const projetoApi = {
+  ditado: () => pedir<{ aberto: boolean }>("/api/ditado", { method: "POST" }),
   contexto: (obra: string) => pedir<Contexto>(`/api/obras/${obra}/contexto`),
   salvarContexto: (obra: string, dados: Record<string, unknown>) => pedir<Contexto>(`/api/obras/${obra}/contexto`, json("PUT", dados)),
   anexos: (obra: string) => pedir<Anexo[]>(`/api/obras/${obra}/anexos`),

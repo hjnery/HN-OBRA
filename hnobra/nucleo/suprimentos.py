@@ -15,6 +15,8 @@ from hnobra.nucleo.dinheiro import Modo, arredondar
 
 ZERO = Decimal(0)
 _FIO = Decimal("1e-9")  # resíduo de dízima: abaixo disso não é falta de material
+# pedido abaixo desta fração do total, com outro pedido depois, é compra local (balcão), um dia antes do uso
+PEDIDO_LOCAL = Decimal("0.05")
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,7 @@ class Pedido:
     quantidade: Decimal
     percentual: Decimal  # do total previsto
     saldo: Decimal       # o que ainda falta comprar depois deste pedido
+    local: bool = False  # quantidade ínfima antes do consumo principal: compra no balcão, sem prazo nem margem
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,9 @@ def pedidos(consumo: list[tuple[date, Decimal]], p: Parametros, ja_pedido: Decim
             saida.append(Pedido(dia - timedelta(days=p.prazo + p.margem), dia, quantidade, _pct(quantidade, total),
                                 max(total - comprado, ZERO)))
         estoque -= por_dia[dia]
+    for n, q in enumerate(saida[:-1]):
+        if q.quantidade < total * PEDIDO_LOCAL:
+            saida[n] = Pedido(q.na_obra - timedelta(days=1), q.na_obra, q.quantidade, q.percentual, q.saldo, True)
     return saida
 
 
@@ -143,6 +149,9 @@ FAMILIAS = (
              "REGISTRO DE PRESSAO", "REGISTRO DE GAVETA", "DUCHA", "SIFAO", "MISTURADOR")),
     Familia("esquadrias", "Esquadrias sob medida", 40, 5, 0, (("UN", "1"), ("CJ", "1")), "conjunto",
             ("PORTA", "JANELA", "ESQUADRIA", "KIT PORTA", "PORTAO", "BASCULANTE", "GUARDA-CORPO")),
+    Familia("perfil", "Perfis e tubos de aço de estoque", 7, 3, 0, (), "peça de 6 m",
+            ("PERFIL \"U\" ENRIJECIDO", "PERFIL U ENRIJECIDO", "PERFIL \"Z\"", "PERFIL Z ", "PERFIL \"U\" SIMPLES",
+             "PERFIL U SIMPLES", "TUBO DE ACO", "TUBO ACO", "METALON", "CANTONEIRA")),
     Familia("metalica", "Estrutura metálica", 45, 5, 0, (), "conjunto",
             ("ESTRUTURA METALICA", "PERFIL \"I\"", "PERFIL \"U\"", "PERFIL I", "PERFIL U", "TRELICA METALICA"),
             ("ESTRUTURA METALICA",)),

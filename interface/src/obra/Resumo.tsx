@@ -40,16 +40,21 @@ export default function ResumoObra({ obra, recarregar, irPara }: { obra: Obra; r
             </tbody>
           </table>
           <table className="tabela compacta">
-            <thead><tr><th>Orçamento de venda</th><th className="num">Custo (R$)</th><th className="num">Com BDI (R$)</th></tr></thead>
+            <thead><tr><th /><th className="num" title="O que se vende ao cliente: custo do orçamento de venda com BDI">Venda, com BDI (R$)</th>
+              <th className="num" title={r.meta.estimado ? "Sem orçamento meta: estimado pelo custo do orçamento de venda" : "O que a HN espera gastar: orçamento meta, sem BDI"}>{r.meta.estimado ? "Meta estimado (R$)" : "Meta, custo real (R$)"}</th>
+              <th className="num" title="Venda − meta">Diferença (R$)</th></tr></thead>
             <tbody>
-              <tr><td>Material</td><td className="num mono">{brl(r.custo_material)}</td><td className="num mono">{brl(r.preco_material)}</td></tr>
-              <tr><td>Mão de obra</td><td className="num mono">{brl(r.custo_mao_obra)}</td><td className="num mono">{brl(r.preco_mao_obra)}</td></tr>
-              <tr><td>Equipamento</td><td className="num mono">{brl(r.custo_equipamento)}</td><td className="mudo num">no material</td></tr>
-              <tr><td>BDI ({pct(r.bdi_pct)}; lucro do BDI {pct(r.lucro_bdi_pct)})</td><td className="num mono">—</td><td className="num mono">{brl(r.valor_bdi)}</td></tr>
-              <tr className="total"><td>Total</td><td className="num mono">{brl(r.custo_direto)}</td><td className="num mono">{brl(r.preco_venda)}</td></tr>
+              <tr><td>Material</td><td className="num mono">{brl(r.venda.material)}</td><td className="num mono">{brl((Number(r.meta.material) + Number(r.meta.equipamento)).toFixed(2))}</td>
+                <td className="num mono">{brl((Number(r.venda.material) - Number(r.meta.material) - Number(r.meta.equipamento)).toFixed(2))}</td></tr>
+              <tr><td>Mão de obra</td><td className="num mono">{brl(r.venda.mao_obra)}</td><td className="num mono">{brl(r.meta.mao_obra)}</td>
+                <td className="num mono">{brl((Number(r.venda.mao_obra) - Number(r.meta.mao_obra)).toFixed(2))}</td></tr>
+              <tr className="total"><td>Total</td><td className="num mono">{brl(r.venda.total)}</td><td className="num mono">{brl(r.meta.total)}</td>
+                <td className="num mono">{brl((Number(r.venda.total) - Number(r.meta.total)).toFixed(2))}</td></tr>
             </tbody>
           </table>
         </div>
+        <p className="mudo pequeno">Equipamento entra junto do material ({r.meta.estimado ? "estimado" : "meta"}: R$ {brl(r.meta.equipamento)}). Custo do orçamento de venda sem BDI: R$ {brl(r.custo_direto)}; BDI {pct(r.bdi_pct)} (lucro do BDI {pct(r.lucro_bdi_pct)}) = R$ {brl(r.valor_bdi)}.
+          {r.meta.estimado && " Crie o orçamento meta (aba Orçamento) para ter o custo real previsto separado da venda."}</p>
         <p className="mudo pequeno">Lucro previsto = preço de venda − custo real − despesas indiretas − tributos. As despesas indiretas e os tributos seguem as taxas do BDI.
           É o lucro que sobra se a obra custar o que está no meta; o “lucro do BDI” é só a taxa usada para formar o preço.</p>
       </section>

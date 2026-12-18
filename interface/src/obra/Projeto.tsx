@@ -9,6 +9,17 @@ const SITUACAO_LEITURA: Record<Leitura["situacao"], { rotulo: string; estado: "o
   rodando: { rotulo: "rodando", estado: "atencao" }, aguardando: { rotulo: "aguardando o Claude", estado: "atencao" },
   com_claude: { rotulo: "com o Claude", estado: "atencao" }, concluida: { rotulo: "concluída", estado: "ok" }, erro: { rotulo: "erro", estado: "erro" },
   cancelada: { rotulo: "cancelada", estado: "neutro" }, interrompida: { rotulo: "interrompida", estado: "erro" } };
+/** Microfone: põe o foco no campo do mesmo rótulo e abre o ditado do Windows (Windows + H), que transcreve a fala. */
+function Ditado({ erro }: { erro: (m: string) => void }) {
+  return (
+    <button type="button" className="btn pequeno" title="Gravar: fale e o Windows escreve no campo (Windows + H)"
+      onClick={(e) => {
+        const campo = e.currentTarget.closest("label")?.querySelector<HTMLTextAreaElement | HTMLInputElement>("textarea, input");
+        if (campo) { campo.focus(); campo.setSelectionRange(campo.value.length, campo.value.length); }
+        projetoApi.ditado().catch((x) => erro((x as Error).message));
+      }}><Mic size={13} /> Gravar</button>);
+}
+
 const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
 const usd = (v: string) => `US$ ${Number(v).toFixed(2).replace(".", ",")}`;
 const PEDIDO_APP = "claude-app";
@@ -141,7 +152,7 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
               <label>Prazo desejado<input {...campo("prazo_desejado")} placeholder="ex.: 4 meses" /></label>
               <label>Início previsto<input {...campo("inicio_previsto")} placeholder="ex.: jan/2027" /></label>
             </div>
-            <label><span>Descrição da obra (escreva ou dite com <kbd>Windows</kbd> + <kbd>H</kbd>)</span>
+            <label><span className="rotulo-ditado">Descrição da obra (escreva ou grave falando) <Ditado erro={(texto) => setAviso({ tipo: "erro", texto })} /></span>
               <textarea rows={7} {...campo("descricao")} placeholder="Conte tudo o que muda o orçamento: o que é a obra, o que a HN faz e o que não faz, quem fornece o material, acesso, horário, o que já existe no local, exigências do cliente…" /></label>
             <div className="form-linha">
               <label>Restrições (acesso, horário, vizinhos…)<textarea rows={2} {...campo("restricoes")} /></label>
@@ -222,7 +233,7 @@ export default function Projeto({ obra, recarregar, irPara }: { obra: Obra; reca
               <div className="form perguntas-ia">
                 {ctx.perguntas.map((p) => (
                   <label key={p.id}>{p.pergunta}{p.motivo && <span className="mudo pequeno normal">{p.motivo}</span>}
-                    <input value={respostas[p.id] ?? ""} placeholder="sua resposta (ou dite com Windows + H)" onChange={(e) => setRespostas({ ...respostas, [p.id]: e.target.value })} /></label>))}
+                    <span className="campo-ditado"><input value={respostas[p.id] ?? ""} placeholder="sua resposta (escreva ou grave)" onChange={(e) => setRespostas({ ...respostas, [p.id]: e.target.value })} /><Ditado erro={(texto) => setAviso({ tipo: "erro", texto })} /></span></label>))}
                 <div className="acoes"><button className="btn primario" onClick={salvarRespostas}>Salvar respostas</button>
                   <span className="mudo pequeno">Depois de responder, analise de novo ou gere os itens.</span></div>
               </div>)}

@@ -98,7 +98,7 @@ export default function Suprimentos({ obra, temMeta, versao, irPara }: { obra: O
                       <td>{a.tipo === "pedido"
                         ? <button className="link forte" onClick={() => setAberto(chave(a))} title="Ver o material"><span className={`faixa-abc f${a.faixa}`}>{a.faixa}</span> {a.descricao}</button>
                         : <><Handshake size={13} /> <b>Contratar:</b> {a.descricao} <span className="mudo pequeno" title={a.tarefa ?? ""}>— para {(a.tarefa ?? "").length > 60 ? `${(a.tarefa ?? "").slice(0, 60)}…` : a.tarefa}</span></>}</td>
-                      <td className="num mono">{a.tipo === "pedido" ? `${qtd(a.quantidade)} ${a.unidade}` : ""}</td>
+                      <td className="num mono">{a.tipo === "pedido" ? `${qtd(a.quantidade)} ${a.unidade}` : ""}{a.local && <div className="mudo pequeno" title="Quantidade pequena antes do consumo principal: compra no balcão, um dia antes">compra local</div>}</td>
                       <td className="mono c-data">{diaBR(a.na_obra)}</td>
                       <td className="num mono">{a.valor ? brl(a.valor) : ""}</td>
                       <td className="direita-acoes">{a.tipo === "pedido"
@@ -197,6 +197,7 @@ function PainelInsumo({ i, plano, obra, aplicar, fechar, pedir }: { i: InsumoSup
       </div>
       <div className="barra-progresso grande" title={`${pct(i.pct_pedido)} já pedido`}><i style={{ width: `${i.pct_pedido}%` }} /></div>
       <p className="mudo pequeno">Curva {i.faixa}: compra {i.estrategia}. Valor previsto R$ {brl(i.valor)} (R$ {brl(i.preco)} por {i.unidade}).
+        {" "}Pede-se {i.parametros.prazo + i.parametros.margem} dias antes de precisar na obra ({i.parametros.prazo} de entrega + {i.parametros.margem} de segurança{i.faixa === "A" ? ", com tempo para cotar" : ""}).
         {Number(i.sem_data) > 0 && <b className="texto-erro"> ▲ {qtd(i.sem_data)} {i.unidade} em item sem tarefa no cronograma: sem data de pedido.</b>}</p>
 
       <h3 className="secao">Pedidos a fazer</h3>
@@ -205,7 +206,7 @@ function PainelInsumo({ i, plano, obra, aplicar, fechar, pedir }: { i: InsumoSup
           <thead><tr><th>Pedir até</th><th>Na obra em</th><th className="num">Quantidade</th><th className="num">% do total</th><th /></tr></thead>
           <tbody>{i.proximos.map((q, n) => (
             <tr key={n}><td className="mono">{diaBR(q.pedir_em)} <Estado tipo={ROTULO_PRAZO[q.prazo].estado}>{ROTULO_PRAZO[q.prazo].rotulo}</Estado></td>
-              <td className="mono">{diaBR(q.na_obra)}</td><td className="num mono">{qtd(q.quantidade)}</td><td className="num mono">{pct(q.percentual)}</td>
+              <td className="mono">{diaBR(q.na_obra)}{q.local && <span className="mudo pequeno" title="Quantidade pequena antes do consumo principal: compra no balcão, um dia antes"> · compra local</span>}</td><td className="num mono">{qtd(q.quantidade)}</td><td className="num mono">{pct(q.percentual)}</td>
               <td className="direita-acoes"><button className="btn pequeno" onClick={() => pedir(q.quantidade)} title="Registrar este pedido como feito"><Check size={13} /> Pedido feito</button></td></tr>))}</tbody>
         </table>)}
       <div className="acoes"><button className="btn pequeno" onClick={() => pedir("")}><Plus size={13} /> Registrar outro pedido</button></div>

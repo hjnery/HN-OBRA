@@ -505,3 +505,7 @@ kbd { font: 600 11px var(--mono); padding: 1px 5px; border: 1px solid var(--linh
 @keyframes girar { to { transform: rotate(360deg); } }
 .sem-quebra { white-space: nowrap; }
 .form-linha.quebra { flex-wrap: wrap; } .form-linha.quebra > label { min-width: 150px; }
+
+.rotulo-ditado { display: flex; align-items: center; gap: 8px; }
+.campo-ditado { display: flex; gap: 6px; align-items: center; }
+.campo-ditado input { flex: 1; }

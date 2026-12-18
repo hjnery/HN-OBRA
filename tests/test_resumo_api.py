@@ -51,3 +51,26 @@ def test_alvo_invalido(casa):
     cliente, obra, _ = casa
     assert cliente.post(f"/api/obras/{obra['id']}/resumo/lucro", json={"alvo": "margem", "valor": "95"}).status_code == 422
     assert cliente.post(f"/api/obras/{obra['id']}/resumo/lucro", json={"alvo": "outro", "valor": "10"}).status_code == 422
+
+
+def test_resumo_separa_material_e_mao_de_obra_da_venda_e_do_meta(casa):
+    cliente, obra, venda = casa
+    orcs = ok(cliente.post(f"/api/obras/{obra['id']}/meta"))["orcamentos"]
+    meta = next(o["id"] for o in orcs if o["tipo"] == "meta")
+    # no meta a HN espera gastar menos: corta a quantidade do primeiro item pela metade
+    item = next(l for l in ok(cliente.get(f"/api/orcamentos/{meta}"))["linhas"] if l["tipo"] == "item")
+    ok(cliente.patch(f"/api/nos/{item['id']}", json={"quantidade": str(D(item["quantidade"]) / 2)}))
+    r = ok(cliente.get(f"/api/obras/{obra['id']}/resumo"))
+    v, m = r["venda"], r["meta"]
+    assert v["total"] == r["preco_venda"] and m["total"] == r["custo_meta"]
+    assert D(v["material"]) + D(v["mao_obra"]) == D(v["total"])               # preço de venda, com BDI
+    assert abs(D(m["material"]) + D(m["mao_obra"]) + D(m["equipamento"]) - D(m["total"])) <= D("0.05")
+    assert D(m["total"]) < D(r["custo_direto"])                               # o meta é outro orçamento
+    assert m["estimado"] is False
+
+
+def test_resumo_sem_meta_mostra_o_meta_estimado_pelo_custo_da_venda(casa):
+    cliente, obra, _ = casa
+    r = ok(cliente.get(f"/api/obras/{obra['id']}/resumo"))
+    assert r["meta"]["estimado"] is True and r["meta"]["total"] == r["custo_direto"]
+    assert r["meta"]["material"] == r["custo_material"]

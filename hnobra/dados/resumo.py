@@ -74,7 +74,12 @@ def resumo(con: sqlite3.Connection, obra_id: str) -> dict:
     def por_m2(valor: Decimal) -> str | None:
         return _texto(arredondar(valor / area, 2, Modo.ARREDONDAR)) if area else None
 
+    meta_classes = _custos_por_classe(meta) if meta else classes
+    lado_venda = {"material": venda["totais"]["preco_total_material"], "mao_obra": venda["totais"]["preco_total_mao_obra"],
+                  "total": venda["totais"]["preco_total"]}
+    lado_meta = {c: _texto(v) for c, v in meta_classes.items()} | {"total": _texto(r.custo_meta), "estimado": meta is None}
     return {"obra_id": obra_id, "venda_id": venda["id"], "meta_id": meta["id"] if meta else None,
+            "venda": lado_venda, "meta": lado_meta,
             "base": venda["base"], "uf": venda["uf"], "mes": venda["mes"], "regime": venda["regime"],
             "custo_material": _texto(classes["material"]), "custo_mao_obra": _texto(classes["mao_obra"]),
             "custo_equipamento": _texto(classes["equipamento"]),

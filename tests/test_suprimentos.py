@@ -113,3 +113,22 @@ def test_residuo_de_divisao_nao_vira_pedido():
     plano = pedidos(consumo, Parametros(prazo=1, margem=0, janela=2, lote=D(0)), ja_pedido=terco + terco)
     assert len(plano) == 1 and plano[0].na_obra == SEG + timedelta(days=2)
     assert pedidos(consumo, Parametros(prazo=1, margem=0, janela=2, lote=D(0)), ja_pedido=D(1) - D("1e-20")) == []
+
+
+def test_perfil_dobrado_de_terca_e_de_estoque_nao_estrutura_metalica_fabricada():
+    # perfil U enrijecido (terça) se compra pronto na loja; não espera os 45 dias de fabricação
+    assert familia_de('PERFIL "U" ENRIJECIDO, EM CHAPA DOBRADA DE ACO LAMINADO, E = 3,75 MM') == "perfil"
+    assert familia_de('PERFIL "I" DE ACO LAMINADO, ALMA 4"') == "metalica"
+
+
+def test_pedido_infimo_antes_do_consumo_principal_vira_compra_local():
+    # 2 L de tinta na 1ª semana (placa de obra) e 300 L dois meses depois: os 2 L não são o 1º pedido "de verdade";
+    # saem como compra local, 1 dia antes, sem o prazo e a margem da família
+    consumo = [(SEG, D(2)), (SEG + timedelta(weeks=8), D(300))]
+    plano = pedidos(consumo, Parametros(prazo=3, margem=10, janela=14, lote=D(0)))
+    assert [(p.quantidade, p.local) for p in plano] == [(D(2), True), (D(300), False)]
+    assert plano[0].pedir_em == SEG - timedelta(days=1)
+    assert plano[1].pedir_em == SEG + timedelta(weeks=8) - timedelta(days=13)
+    # pedido pequeno que é o único (ou o último) segue a regra normal
+    unico = pedidos([(SEG, D(2))], Parametros(prazo=3, margem=10, janela=14, lote=D(0)))
+    assert not unico[0].local and unico[0].pedir_em == SEG - timedelta(days=13)
