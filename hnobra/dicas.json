@@ -270,7 +270,7 @@
     {
       "tela": "obra-planejamento",
       "titulo": "Duração = horas da composição ÷ equipe",
-      "texto": "A duração sai das horas do profissional que comanda o serviço (pedreiro na alvenaria) divididas pela equipe × horas do dia. Dobrar a equipe corta a duração pela metade. A conta aparece nos detalhes da tarefa; se digitar a duração, vale a sua."
+      "texto": "A duração sai das horas do profissional que comanda o serviço (pedreiro na alvenaria) divididas pela equipe × horas do dia. Dobrar a equipe corta a duração pela metade. A conta aparece nos detalhes da tarefa; se digitar a duração, vale a sua. Mudou os dias (na coluna Dias ou com as setinhas nos detalhes)? Em meio segundo o início, o término, as tarefas seguintes, o Gantt e o físico-financeiro já se ajustam; Ctrl+Z desfaz."
     },
     {
       "tela": "obra-planejamento",

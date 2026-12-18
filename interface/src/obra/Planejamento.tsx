@@ -206,7 +206,9 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
                   {celula("nome", t.nome, (v) => editar(t, { nome: v })) ?? <span className="uma-linha" style={{ paddingLeft: (t.nivel - 1) * 12 }}>
                     {t.tipo === "marco" && <Diamond size={11} className="ic-marco" />}{t.nome}</span>}</td>
                 <td className={`num mono g-dias ${resumo || t.tipo === "marco" ? "" : "editavel"}`} onDoubleClick={!resumo && t.tipo !== "marco" ? abrir("duracao") : undefined}>
-                  {celula("duracao", String(t.duracao), (v) => editar(t, { duracao: v })) ?? (t.tipo === "marco" ? "—" : t.duracao)}</td>
+                  {editando?.id === t.id && editando.campo === "duracao"
+                    ? <NumeroVivo autoFocus className="celula-edicao" valor={t.duracao} min={1} salvar={(v) => editar(t, { duracao: v })} aoSair={() => setEditando(null)} />
+                    : t.tipo === "marco" ? "—" : t.duracao}</td>
                 <td className={`mono g-data ${resumo ? "" : "editavel"}`} onDoubleClick={!resumo ? abrir("inicio") : undefined}
                   title={t.nao_antes ? `Não iniciar antes de ${diaBR(t.nao_antes)}` : resumo ? undefined : "Digitar uma data cria a restrição “não iniciar antes de”"}>
                   {celula("inicio", t.inicio ?? "", (v) => editar(t, { nao_antes: v || null }), "date") ?? <>{diaBR(t.inicio)}{t.nao_antes && <Flag size={10} className={t.restricao_domina ? "ic-restricao domina" : "ic-restricao"} />}</>}</td>
@@ -402,6 +404,28 @@ function LinhaDeBase({ plano, baseId, escolher, salvar, excluir }: { plano: Plan
   );
 }
 
+// ---------------------------------------------------------------- número que grava sozinho
+
+/** Campo numérico que grava meio segundo depois da última mudança (digitar ou setinhas), sem esperar sair do
+ * campo: duração e equipe mudam o início, o término, as sucessoras e o Gantt na hora. */
+function NumeroVivo({ valor, salvar, min, autoFocus, className, aoSair }: {
+  valor: number; salvar: (v: string) => void; min?: number; autoFocus?: boolean; className?: string; aoSair?: () => void }) {
+  const [texto, setTexto] = useState(String(valor));
+  const focado = useRef(false), relogio = useRef<number>();
+  const enviado = useRef(String(valor));
+  useEffect(() => { if (!focado.current) setTexto(String(valor)); enviado.current = String(valor); }, [valor]);
+  const gravar = (v: string) => {
+    window.clearTimeout(relogio.current);
+    if (v === "" || v === enviado.current || (min !== undefined && Number(v) < min)) return;
+    enviado.current = v; salvar(v);
+  };
+  return <input type="number" min={min} autoFocus={autoFocus} className={className} value={texto}
+    onFocus={(e) => { focado.current = true; e.target.select(); }}
+    onChange={(e) => { const v = e.target.value; setTexto(v); window.clearTimeout(relogio.current); relogio.current = window.setTimeout(() => gravar(v), 500); }}
+    onBlur={() => { focado.current = false; gravar(texto); if (texto === "") setTexto(String(valor)); aoSair?.(); }}
+    onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { window.clearTimeout(relogio.current); setTexto(String(valor)); aoSair?.(); } e.stopPropagation(); }} />;
+}
+
 // ---------------------------------------------------------------- painel da tarefa
 
 function PainelTarefa({ t, plano, fechar, editar, excluir, aplicar }: { t: Tarefa; plano: Plano; fechar: () => void; editar: (d: Record<string, unknown>) => Promise<boolean>;
@@ -434,8 +458,8 @@ function PainelTarefa({ t, plano, fechar, editar, excluir, aplicar }: { t: Taref
         <label>Nome{texto("nome", t.nome)}</label>
         {!resumo && <>
           <div className="form-linha">
-            {t.tipo !== "marco" && <label>Duração (dias de trabalho){texto("duracao", t.duracao, "number", { min: 0 })}</label>}
-            {t.tipo !== "marco" && <label title="Profissionais que comandam o serviço (no SICRO, número de equipes)">Equipe{texto("equipe", t.equipe, "number", { min: 1 })}</label>}
+            {t.tipo !== "marco" && <label>Duração (dias de trabalho)<NumeroVivo valor={t.duracao} min={1} salvar={(v) => editar({ duracao: v })} /></label>}
+            {t.tipo !== "marco" && <label title="Profissionais que comandam o serviço (no SICRO, número de equipes)">Equipe<NumeroVivo valor={t.equipe} min={1} salvar={(v) => editar({ equipe: v })} /></label>}
           </div>
           {t.memoria && <p className="memoria"><b>Como a duração foi calculada:</b> {t.memoria}{t.calculavel && ". Mudar a equipe recalcula a duração."}</p>}
           <div className="form-linha">
