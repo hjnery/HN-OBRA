@@ -13,7 +13,9 @@ type Lancavel = { tipo: "COMPOSICAO" | "INSUMO"; codigo: number } | { tipo: "HN"
 type Edicao = { id: string; campo: Campo; inicial?: string } | null;
 
 /** Planilha do orçamento. Com `margem` (orçamento meta) troca BDI e preço pelas colunas de venda e margem. */
-export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orcamento; setOrc: (o: Orcamento) => void; obra: Obra; margem?: Margem | null }) {
+export default function OrcamentoGrade({ orc, setOrc, obra, margem, irQuantidades }: {
+  orc: Orcamento; setOrc: (o: Orcamento) => void; obra: Obra; margem?: Margem | null; irQuantidades: (item: string, alt?: string) => void;
+}) {
   const meta = orc.tipo === "meta";
   const margens = useMemo(() => new Map((margem?.linhas ?? []).filter((l) => l.meta_id).map((l) => [l.meta_id!, l])), [margem]);
   const soVenda = useMemo(() => (margem?.linhas ?? []).filter((l) => l.situacao === "so_venda" && l.tipo === "item"), [margem]);
@@ -103,10 +105,11 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
     });
   }
 
-  const comLocais = (l: Linha) => l.tipo === "item" && !!l.quantidades_local?.length;
-  function editar(l: Linha, inicial?: string) {
-    if (comLocais(l)) setPainel({ tipo: "detalhe", id: l.id }); // a quantidade vem dos locais
-    else setEditando({ id: l.id, campo: l.tipo === "item" ? "quantidade" : "descricao", inicial });
+  /** A quantidade é uma só, na aba Quantidades (no meta, a do item da venda de que a linha nasceu). */
+  const paraQuantidades = (l: Linha) => irQuantidades(l.venda_id ?? l.id, l.id);
+  function editar(l: Linha) {
+    if (l.tipo === "item") paraQuantidades(l);
+    else setEditando({ id: l.id, campo: "descricao" });
   }
 
   // as linhas são memorizadas; as ações chegam por uma função estável que lê o estado mais recente
@@ -115,7 +118,7 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
     const l = porId.get(id);
     if (!l) return;
     if (acao === "selecionar") setSel(id);
-    else if (acao === "editar") { setSel(id); if (campo === "quantidade" && comLocais(l)) setPainel({ tipo: "detalhe", id }); else setEditando({ id, campo: campo! }); }
+    else if (acao === "editar") { setSel(id); if (campo === "quantidade") paraQuantidades(l); else setEditando({ id, campo: campo! }); }
     else if (acao === "cancelar") { setEditando(null); grade.current?.focus(); }
     else if (acao === "detalhe") { setSel(id); setPainel({ tipo: "detalhe", id }); }
     else if (acao === "confirmar") {
@@ -131,11 +134,6 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
         const naHora = c === "descricao" ? { descricao: texto } : c === "quantidade" && /^\d+([.,]\d+)?$/.test(texto) ? { quantidade: texto.replace(",", ".") } : null;
         if (naHora) setOrc({ ...orc, linhas: orc.linhas.map((x) => (x.id === id ? { ...x, ...naHora } : x)) });
         executar(obrasApi.editar(id, { [c]: texto }));
-      }
-      if (campo === "quantidade") { // Enter na quantidade desce para o próximo item, como numa planilha
-        const i = orc.linhas.findIndex((x) => x.id === id);
-        const prox = orc.linhas.slice(i + 1).find((x) => x.tipo === "item" && !comLocais(x));
-        if (prox) { setSel(prox.id); setEditando({ id: prox.id, campo: "quantidade" }); }
       }
     } else if (acao === "soltar") {
       const origem = arrastado.current;
@@ -171,7 +169,6 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
     else if (e.key === "Delete" && selecionada) { excluir(); feito(); }
     else if (e.ctrlKey && e.key.toLowerCase() === "d" && selecionada) { executar(obrasApi.duplicar(selecionada.id), (o) => setSel(o.novo_id!)); feito(); }
     else if (e.ctrlKey && e.key.toLowerCase() === "z" && desfazer) { restaurar(); feito(); }
-    else if (/^[0-9,]$/.test(e.key) && !e.ctrlKey && !e.altKey && selecionada?.tipo === "item") { editar(selecionada, e.key); feito(); } // digitar já edita a quantidade
   }
 
   function restaurar() {
@@ -205,7 +202,7 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
       </div>
       {ajuda && (
         <div className="atalhos">
-          <span><kbd>Insert</kbd> lançar item</span><span><kbd>0–9</kbd> digitar a quantidade</span><span><kbd>Enter</kbd> confirma e desce</span>
+          <span><kbd>Insert</kbd> lançar item</span><span><kbd>Enter</kbd> no item abre a quantidade na aba Quantidades</span>
           <span><kbd>F2</kbd> editar</span><span><kbd>Esc</kbd> cancela</span><span><kbd>↑</kbd><kbd>↓</kbd> mudar de linha</span><span><kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> mover</span>
           <span><kbd>Ctrl</kbd>+<kbd>V</kbd> colar do Excel</span><span><kbd>Ctrl</kbd>+<kbd>D</kbd> duplicar</span><span><kbd>Delete</kbd> excluir</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> desfaz a exclusão</span>
           <span>duplo clique na descrição ou no ×1 da etapa para editar · arraste a linha para trocar de etapa</span>
@@ -256,7 +253,11 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
 
       {painel?.tipo === "adicionar" && (
         <Adicionar orc={orc} onde={selecionada ? `${selecionada.tipo === "grupo" ? "dentro de" : "abaixo de"} ${selecionada.numero} ${selecionada.descricao.length > 48 ? `${selecionada.descricao.slice(0, 48)}…` : selecionada.descricao}` : "na última etapa"}
-          adicionar={adicionar} quantidade={(id, q) => executar(obrasApi.editar(id, { quantidade: q }))} fechar={() => { setPainel(null); grade.current?.focus(); }}
+          adicionar={adicionar} quantidade={(id, q) => {
+            // no meta, o item que ficou ligado ao par da venda já veio com a quantidade da venda
+            if (meta && porId.get(id)?.venda_id) setErro("Este item já existe na venda: a quantidade veio de lá. Para mudar, use a aba Quantidades.");
+            else executar(obrasApi.editar(id, { quantidade: q }));
+          }} fechar={() => { setPainel(null); grade.current?.focus(); }}
           novaHN={() => setPainel({ tipo: "hn", id: null })} />
       )}
       {painel?.tipo === "colar" && (
@@ -265,7 +266,7 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
       )}
       {painel?.tipo === "detalhe" && porId.get(painel.id) && (
         <Detalhe l={porId.get(painel.id)!} obra={obra} orc={orc} salvar={(dados) => executar(obrasApi.editar(painel.id, dados))} fechar={() => setPainel(null)}
-          setOrc={setOrc} editarHN={(id) => setPainel({ tipo: "hn", id })} />
+          setOrc={setOrc} editarHN={(id) => setPainel({ tipo: "hn", id })} quantidades={() => paraQuantidades(porId.get(painel.id)!)} />
       )}
       {painel?.tipo === "hn" && (
         <EditorHN id={painel.id} orc={orc} licitacao={obra.modo === "licitacao"} fechar={() => setPainel(null)}
@@ -302,7 +303,7 @@ const LinhaGrade = memo(function LinhaGrade({ l, sel, campo, inicial, peso, desp
         {campo === "descricao" ? celula("descricao", l.descricao) : <span className="duas-linhas">{l.descricao}</span>}
       </td>
       <td className="mono c-un">{grupo ? "" : l.unidade}</td>
-      <td className={`num mono c-qtd ${grupo ? "" : "editavel"} ${zerado ? "zerado" : ""}`}
+      <td className={`num mono c-qtd ${grupo ? "" : "vai-qtd"} ${zerado ? "zerado" : ""}`} title={grupo ? undefined : "A quantidade se altera na aba Quantidades: clique para ir"}
         onClick={grupo || campo ? undefined : () => despachar("editar", l.id, undefined, "quantidade")}
         onDoubleClick={grupo ? () => despachar("editar", l.id, undefined, "multiplicador") : undefined}>
         {grupo
@@ -326,7 +327,7 @@ const LinhaGrade = memo(function LinhaGrade({ l, sel, campo, inicial, peso, desp
         </>
       )}
       <td className="num mono c-peso">{peso}</td>
-      <td className="c-acao">{!grupo && <button className="btn-icone" title="Composição aberta, memória de cálculo, BDI e locais" onClick={(e) => { e.stopPropagation(); despachar("detalhe", l.id); }}><PanelRight size={14} /></button>}</td>
+      <td className="c-acao">{!grupo && <button className="btn-icone" title="Composição aberta, BDI e preço HN" onClick={(e) => { e.stopPropagation(); despachar("detalhe", l.id); }}><PanelRight size={14} /></button>}</td>
     </tr>
   );
 });
@@ -520,9 +521,9 @@ function Adicionar({ orc, onde, adicionar, quantidade, fechar, novaHN }: {
   );
 }
 
-function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN }: {
+function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN, quantidades }: {
   l: Linha; obra: Obra; orc: Orcamento; salvar: (dados: Record<string, unknown>) => void; fechar: () => void;
-  setOrc: (o: Orcamento) => void; editarHN: (id: string) => void;
+  setOrc: (o: Orcamento) => void; editarHN: (id: string) => void; quantidades: () => void;
 }) {
   const [itens, setItens] = useState<ItemAnalitico[]>([]);
   const [copiando, setCopiando] = useState<{ motivo: string; justificativa: string; erro?: string } | null>(null);
@@ -540,8 +541,6 @@ function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN }: {
     try { setOrc(await obrasApi.precoHN(l.id, dados)); setPrecoHN(null); }
     catch (e) { setPrecoHN({ custo: precoHN?.custo ?? "", motivo: precoHN?.motivo ?? "", erro: (e as Error).message }); }
   }
-  const [memoria, setMemoria] = useState(l.memoria ?? "");
-  const [locais, setLocais] = useState<Record<string, string>>({});
   const [sicro, setSicro] = useState<SicroAberta | null>(null);
   const ehSicro = l.origem?.base === "SICRO" && l.origem?.tipo === "COMPOSICAO";
   useEffect(() => {
@@ -549,10 +548,6 @@ function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN }: {
     if (ehSicro) obrasApi.sicro(l.id).then(setSicro).catch(() => setSicro(null));
     else obrasApi.analitico(l.id).then(setItens).catch(() => setItens([]));
   }, [l.id, ehSicro, l.origem?.mes, l.origem?.regime, l.origem?.codigo, l.custo_unitario]);
-  useEffect(() => {
-    setMemoria(l.memoria ?? "");
-    setLocais(Object.fromEntries((l.quantidades_local ?? []).map((q) => [q.local_id, q.quantidade])));
-  }, [l.id, l.memoria, l.quantidades_local]);
   const o = l.origem!;
   useEsc(fechar);
   return (
@@ -597,27 +592,12 @@ function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN }: {
             </select>
           </label>
         )}
-        <label>Memória de cálculo da quantidade
-          <textarea rows={3} value={memoria} onChange={(e) => setMemoria(e.target.value)} onBlur={() => memoria !== (l.memoria ?? "") && salvar({ memoria })}
-            placeholder={orc.base === "SICRO" ? "Ex.: estacas 0 a 50 (1.000 m) × 7,00 m de pista × 0,05 m × 2,4 t/m³" : "Ex.: paredes dos eixos A a F, descontados vãos acima de 2 m²"} />
-        </label>
-        {obra.locais.length > 0 && (
-          <fieldset>
-            <legend>Quantidade por local</legend>
-            {obra.locais.map((loc) => (
-              <div className="form-linha alinhada" key={loc.id}>
-                <span>{loc.nome}{loc.repeticao > 1 && <span className="mudo"> × {loc.repeticao}</span>}</span>
-                <input className="curto num mono" inputMode="decimal" value={locais[loc.id!] ?? ""} placeholder="0"
-                  onChange={(e) => setLocais({ ...locais, [loc.id!]: e.target.value })} />
-                <span className="mono mudo">{l.unidade}</span>
-              </div>
-            ))}
-            <div className="acoes">
-              <button className="btn pequeno primario" onClick={() => salvar({ quantidades_local: Object.entries(locais).filter(([, v]) => v.trim()).map(([local_id, quantidade]) => ({ local_id, quantidade })) })}>Aplicar</button>
-              <span className="mudo pequeno">Total do item = soma de quantidade × repetição. Hoje: <b className="mono">{qtd(l.quantidade)} {l.unidade}</b></span>
-            </div>
-          </fieldset>
-        )}
+        <div className="caixa-qtd">
+          <div><span className="mudo pequeno">Quantidade</span> <b className="mono">{qtd(l.quantidade)} {l.unidade}</b>
+            {l.quantidades_local?.length ? <span className="tag comp" title="Quantidade distribuída por locais">L</span> : null}</div>
+          {l.memoria && <div className="mudo pequeno">{l.memoria}</div>}
+          <button className="btn pequeno" onClick={quantidades} title="Quantidade, memória de cálculo e locais ficam num só lugar">Alterar na aba Quantidades</button>
+        </div>
       </div>
 
       <h3 className="secao">Composição aberta

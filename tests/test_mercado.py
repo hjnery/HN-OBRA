@@ -30,18 +30,18 @@ def test_faixas_de_estado_e_limites_configuraveis():
     assert comparar(D("100"), [_f("108.00", "nf")], HOJE, limite_ok=D(5), limite_atencao=D(7)).estado == "erro"
 
 
-def test_web_so_e_indicativa_e_nao_entra_quando_ha_fonte_forte():
+def test_web_vale_como_preco_e_sai_da_mediana_quando_ha_nota_ou_cotacao():
+    """Decisão do usuário (18/12/2026): preço da internet com link é referência válida e pode ir para o orçamento."""
     so_web = comparar(D("100"), [_f("150.00", "web"), _f("160.00", "web")], HOJE)
-    assert so_web.indicativa and not so_web.utilizavel and so_web.mediana == D("155.00")
+    assert so_web.indicativa and so_web.utilizavel and so_web.motivo == "" and so_web.mediana == D("155.00")
     mista = comparar(D("100"), [_f("150.00", "web"), _f("104.00", "nf")], HOJE)
     assert mista.mediana == D("104.00") and not mista.indicativa and mista.fontes == 1 and mista.fontes_web == 1
 
 
-def test_cotacao_precisa_de_tres_e_nota_fiscal_basta_uma():
-    duas = comparar(D("100"), [_f("101.00"), _f("102.00")], HOJE)
-    assert not duas.utilizavel and "3 cotações" in duas.motivo
-    assert comparar(D("100"), [_f("101.00"), _f("102.00"), _f("103.00")], HOJE).utilizavel
+def test_uma_fonte_basta_seja_nota_cotacao_ou_internet():
+    assert comparar(D("100"), [_f("101.00")], HOJE).utilizavel
     assert comparar(D("100"), [_f("101.00", "nf")], HOJE).utilizavel
+    assert comparar(D("100"), [_f("101.00", "web")], HOJE).utilizavel
 
 
 def test_preco_com_mais_de_seis_meses_e_desatualizado():

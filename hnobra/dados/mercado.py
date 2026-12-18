@@ -158,8 +158,8 @@ def comparativo(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
                 limite_ok: Decimal | None = None, limite_atencao: Decimal | None = None) -> dict:
     """Aba de mercado: cada insumo do orçamento a preço oficial × mediana de mercado, e o total da obra nos dois.
 
-    O total "a mercado" troca o preço de todo insumo que tem fonte forte (nota fiscal ou cotação); pesquisa web é
-    só indicativa e não entra na conta. Nada é gravado: é uma simulação.
+    O total "a mercado" troca o preço de todo insumo que tem preço de mercado (nota fiscal, cotação ou, sem elas,
+    pesquisa na internet). Nada é gravado: é uma simulação.
     """
     hoje = hoje or date.today()
     limites = configuracao.limites(con)
@@ -196,8 +196,7 @@ def comparativo(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
                           "mais_recente": comp.mais_recente.isoformat(), "dif_pct": _texto(comp.dif_pct),
                           "estado": comp.estado, "desatualizado": comp.desatualizado, "indicativa": comp.indicativa,
                           "pode_usar": pode and comp.utilizavel, "motivo": porque or comp.motivo}
-                if not comp.indicativa:
-                    simulacao[i["codigo"]] = comp.mediana
+                simulacao[i["codigo"]] = comp.mediana
         linhas.append(linha)
     linhas.sort(key=lambda l: -Decimal(l["valor_oficial"]))
 
@@ -228,7 +227,7 @@ def comparativo(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
                       "dif_pct": _texto(dif), "estado": estado})
 
     diferenca = mercado.custo_total - oficial.custo_total
-    com_mercado = [l for l in linhas if l["mediana"] is not None and not l["indicativa"]]
+    com_mercado = [l for l in linhas if l["mediana"] is not None]
     saida = {"orcamento_id": orc_id, "tipo": orc["tipo"], "modo": modo_obra, "hoje": hoje.isoformat(),
              "limite_ok": obras._texto(limite_ok), "limite_atencao": obras._texto(limite_atencao),
              "meses": limites["mercado_meses"],

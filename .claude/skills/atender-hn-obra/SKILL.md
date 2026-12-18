@@ -76,8 +76,8 @@ Atenda um pedido por vez. Ao começar: `POST /api/claude/pedidos/<id>/assumir` c
 - `cotar`: pesquise na web (WebSearch e WebFetch) o preço atual de cada insumo da lista, de preferência em lojas de
   Teresina e do PI. De 1 a 3 preços por insumo, cada um com `codigo` igual ao da lista, preço na unidade do insumo
   (converta embalagem e diga a conversão em `observacao`), `fornecedor` (loja), `cidade`, `link` da página e `data`
-  da consulta (AAAA-MM-DD). Sem link, não mande. Não leia os PDFs nesta etapa. Os preços entram como pesquisa web
-  (indicativa); o engenheiro decide na aba Mercado se adota cada um como preço HN no meta.
+  da consulta (AAAA-MM-DD). Sem link, não mande. Não leia os PDFs nesta etapa. Os preços entram como pesquisa web,
+  com o link; o engenheiro decide na aba Mercado se usa cada um no orçamento.
 - Grave o JSON num arquivo e envie: `POST /api/claude/pedidos/<id>/resultado` com o objeto do resultado no corpo.
   Resposta 422 traz todos os erros de uma vez: corrija e envie de novo (nada foi gravado). 409: o engenheiro
   cancelou o pedido; pare.

@@ -134,7 +134,7 @@ export default function Assistente({ irPara }: { irPara: (destino: string) => vo
         <div className="cartao-titulo"><Sparkles size={16} /> O que pedir ao assistente</div>
         <ul className="lista-simples">
           <li><b>Itens de orçamento:</b> “levante os quantitativos deste projeto e gere o pacote de itens” — entra aqui com prévia; composição que não existe na data-base fica para você escolher.</li>
-          <li><b>Preços de mercado:</b> “pesquise o preço destes insumos em Teresina e gere o pacote de preços” — pesquisa web é indicativa e não entra sozinha em orçamento.</li>
+          <li><b>Preços de mercado:</b> “pesquise o preço destes insumos em Teresina e gere o pacote de preços” — os preços vêm com link e você escolhe na aba Mercado quais usar.</li>
           <li><b>Modelo de sequência:</b> “monte a sequência padrão de uma casa térrea e gere o pacote” — depois é só escolher o modelo ao gerar o cronograma.</li>
         </ul>
       </section>

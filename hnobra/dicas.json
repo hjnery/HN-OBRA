@@ -75,7 +75,7 @@
     {
       "tela": "obra-orcamento",
       "titulo": "Lançar rápido",
-      "texto": "Insert abre a busca; clique na composição e ela entra abaixo da linha selecionada. Depois digite a quantidade e tecle Enter: o cursor desce para o próximo item, como numa planilha."
+      "texto": "Insert abre a busca; clique na composição e ela entra abaixo da linha selecionada, já pedindo a quantidade. Depois, para mudar a quantidade, clique nela: abre a aba Quantidades no mesmo item."
     },
     {
       "tela": "obra-orcamento",
@@ -85,7 +85,7 @@
     {
       "tela": "obra-orcamento",
       "titulo": "Registre a memória de cálculo",
-      "texto": "No painel do item (ícone no fim da linha) anote de onde veio a quantidade: eixos, descontos de vãos, prancha. É o que permite conferir e defender o orçamento depois."
+      "texto": "Na aba Quantidades, ao lado de cada quantidade, anote de onde ela veio: eixos, descontos de vãos, prancha. É o que permite conferir e defender o orçamento depois."
     },
     {
       "tela": "obra-orcamento",
@@ -130,7 +130,7 @@
     {
       "tela": "obra-dados",
       "titulo": "Locais para repetir pavimentos",
-      "texto": "Cadastre Térreo, Tipo × 10, Cobertura. Depois, em cada item, informe a quantidade por local: o app multiplica pela repetição e, nas próximas fases, usa os locais no planejamento."
+      "texto": "Cadastre Térreo, Tipo × 10, Cobertura. Depois, na aba Quantidades, clique na quantidade do item e informe quanto vai em cada local: o app multiplica pela repetição e, nas próximas fases, usa os locais no planejamento."
     },
     {
       "tela": "obra-dados",
@@ -395,7 +395,7 @@
     {
       "tela": "assistente",
       "titulo": "Preço de mercado vindo do assistente",
-      "texto": "Pesquisa de internet entra só como indicativa. Para valer no orçamento meta continua a regra: 1 nota fiscal ou 3 cotações do insumo."
+      "texto": "Preço da internet com link já pode ir para o orçamento: marque o insumo na aba Mercado e use o preço. Nota fiscal ou cotação do mesmo insumo, quando houver, têm preferência na mediana."
     },
     {
       "tela": "inicio",
@@ -526,6 +526,26 @@
       "tela": "obra-analise",
       "titulo": "Checagem do cronograma",
       "texto": "A análise confere o que costuma dar problema em cronograma: tarefa sem ligação, defasagem negativa, duração digitada longe da mão de obra, tarefa longa demais, quase tudo crítico, item do orçamento fora do cronograma, pico de equipe, mês concentrado de desembolso, falta de marcos e linha de base desatualizada. Em obra pública, os marcos casam com os eventos de medição; em obra privada, com as parcelas do cliente."
+    },
+    {
+      "tela": "obra-quantidades",
+      "titulo": "Uma quantidade só",
+      "texto": "A quantidade de cada item fica só aqui. Os orçamentos de venda e meta, o Mercado, o cronograma e as compras leem este número; o meta muda o preço, não a quantidade."
+    },
+    {
+      "tela": "obra-quantidades",
+      "titulo": "Digite como numa planilha",
+      "texto": "Clique na quantidade, digite e tecle Enter: o cursor desce para o próximo item. Tab vai para a memória de cálculo. Esc desiste."
+    },
+    {
+      "tela": "obra-quantidades",
+      "titulo": "Memória de cálculo ao lado",
+      "texto": "Escreva de onde veio cada número (eixos, vãos descontados, prancha). Quando o cliente ou a fiscalização perguntarem, a resposta já está na linha."
+    },
+    {
+      "tela": "obra-quantidades",
+      "titulo": "Meta com outra quantidade",
+      "texto": "Orçamentos feitos antes desta aba podem ter quantidade diferente no meta (triângulo amarelo na coluna “No meta”). Confira e use “Igualar o meta à venda”. Item que só a HN vai executar entra no meta e tem quantidade própria, embaixo."
     }
   ]
 }

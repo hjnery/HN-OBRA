@@ -426,7 +426,7 @@ def mercado(orcamento: dict, obra: dict, dados: dict) -> bytes:
     ws = wb.active
     ws.title = "Insumos"
     topo = _cabecalho(ws, "Comparativo oficial × mercado — insumos", orcamento, obra)
-    ws.cell(topo - 1, 1, f"Mediana de notas fiscais e cotações; pesquisa web é só indicativa. Verde até ±{dados['limite_ok']}%, "
+    ws.cell(topo - 1, 1, f"Mediana de notas fiscais e cotações; sem elas, da pesquisa na internet. Verde até ±{dados['limite_ok']}%, "
                          f"amarelo até ±{dados['limite_atencao']}%, vermelho acima. Fonte com mais de 6 meses = desatualizada.")
     _titulos(ws, topo, [("Código", 10), ("Insumo", 70), ("Un.", 8), ("ABC", 6), ("Quantidade", 14), ("Preço oficial", 14),
                         ("Mediana de mercado", 14), ("Fontes", 8), ("Mais recente", 13), ("Diferença (%)", 12),
@@ -441,13 +441,13 @@ def mercado(orcamento: dict, obra: dict, dados: dict) -> bytes:
         ws.cell(r, 4, i["faixa"])
         ws.cell(r, 5, _num(i["quantidade"])).number_format = "#,##0.0000"
         _moeda(ws, r, 6, i["preco_oficial"])
-        _moeda(ws, r, 7, None if i["indicativa"] else i["mediana"])
+        _moeda(ws, r, 7, i["mediana"])
         ws.cell(r, 8, i["fontes"])
         ws.cell(r, 9, i["mais_recente"])
         ws[f"J{r}"] = f'=IF(OR(F{r}="",G{r}=""),"",G{r}/F{r}-1)'
         ws[f"J{r}"].number_format = _PCT
         situacao = {"ok": "dentro", "atencao": "atenção", "erro": "fora"}.get(i["estado"], "sem preço de mercado")
-        ws.cell(r, 11, situacao + (" · só web" if i["indicativa"] else "") + (" · desatualizado" if i["desatualizado"] else ""))
+        ws.cell(r, 11, situacao + (" · internet" if i["indicativa"] else "") + (" · desatualizado" if i["desatualizado"] else ""))
         _moeda(ws, r, 12, f"=E{r}*F{r}")
         _moeda(ws, r, 13, f'=E{r}*IF(G{r}="",F{r},G{r})')
     r += 2

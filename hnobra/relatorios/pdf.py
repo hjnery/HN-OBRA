@@ -419,7 +419,7 @@ def mercado(orcamento: dict, obra: dict, dados: dict) -> bytes:
         indicadores.append(("Custo por m²" + (f" · CUB {cub['projeto']} R$ {dinheiro(cub['valor'])}" if cub["valor"] else ""),
                             f"R$ {dinheiro(cub['custo_m2'])}", None))
     r.indicadores(indicadores)
-    r.nota(f"Mediana das notas fiscais e cotações registradas; pesquisa web é só indicativa e não entra no total. "
+    r.nota(f"Mediana das notas fiscais e cotações registradas; sem elas, da pesquisa na internet. "
            f"Verde até ±{numero(dados['limite_ok'])}%, amarelo até ±{numero(dados['limite_atencao'])}%, vermelho acima. "
            f"Fonte com mais de 6 meses aparece como desatualizada. {t['insumos_com_mercado']} de {t['insumos']} insumos têm "
            f"preço de mercado ({pct(t['cobertura_pct'])} do custo)."
@@ -433,7 +433,7 @@ def mercado(orcamento: dict, obra: dict, dados: dict) -> bytes:
     for i in dados["insumos"]:
         if i["mediana"] is None:
             continue
-        situacao = _ROTULO_ESTADO.get(i["estado"], "—") + (" · só web" if i["indicativa"] else "") + (
+        situacao = _ROTULO_ESTADO.get(i["estado"], "—") + (" · internet" if i["indicativa"] else "") + (
             " · desatualizado" if i["desatualizado"] else "")
         linhas.append({"celulas": [_cod(orcamento, i["codigo"]), i["descricao"], i["unidade"], i["faixa"], dinheiro(i["preco_oficial"]),
                                    dinheiro(i["mediana"]), i["fontes"], _dia(i["mais_recente"]), pct(i["dif_pct"]), situacao],

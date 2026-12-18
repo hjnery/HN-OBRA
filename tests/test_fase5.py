@@ -344,8 +344,9 @@ def test_item_novo_no_meta_fica_sem_tarefa_ate_ser_ligado(plano):
 
 def test_mudar_o_orcamento_refaz_os_valores_do_cronograma(plano):
     cliente, obra, p = plano
-    meta = next(o["id"] for o in ok(cliente.get(f"/api/obras/{obra['id']}"))["orcamentos"] if o["tipo"] == "meta")
-    chapisco = next(l for l in ok(cliente.get(f"/api/orcamentos/{meta}"))["linhas"] if l.get("origem", {}).get("codigo") == 87878)
+    # a quantidade se muda na venda (aba Quantidades) e o meta acompanha
+    venda = next(o["id"] for o in ok(cliente.get(f"/api/obras/{obra['id']}"))["orcamentos"] if o["tipo"] == "venda")
+    chapisco = next(l for l in ok(cliente.get(f"/api/orcamentos/{venda}"))["linhas"] if l.get("origem", {}).get("codigo") == 87878)
     ok(cliente.patch(f"/api/nos/{chapisco['id']}", json={"quantidade": "200"}))
     assert tarefa(ok(cliente.get(f"/api/obras/{obra['id']}/planejamento")), "chapisco")["custo_meta"] == "1160.00"
     assert ff(cliente, obra)["meta"]["total"] == "21036.05"

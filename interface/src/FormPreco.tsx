@@ -103,9 +103,9 @@ export default function FormPreco({ insumo, base, cidade, salvo, cancelar }: {
       {tipo === "web"
         ? <label>Link da pesquisa (obrigatório)<input value={f.link} onChange={(e) => setF({ ...f, link: e.target.value })} placeholder="https://…" /></label>
         : <label>{tipo === "nf" ? "Número da nota fiscal (obrigatório)" : "Documento da cotação (e-mail, proposta nº…)"}<input value={f.documento} onChange={(e) => setF({ ...f, documento: e.target.value })} /></label>}
-      <p className="mudo pequeno">{tipo === "nf" ? "Nota fiscal é fonte forte: uma já permite usar o preço no orçamento."
-        : tipo === "cotacao" ? "Cotação é fonte forte, mas são necessárias 3 do mesmo insumo para usar o preço no orçamento."
-        : "Pesquisa web é só indicativa: aparece na comparação, mas não entra em orçamento."}</p>
+      <p className="mudo pequeno">{tipo === "web"
+        ? "Pesquisa na internet também vale para o orçamento; se houver nota fiscal ou cotação do insumo, elas têm preferência."
+        : "Um preço já basta para usar no orçamento; com vários, vale a mediana."}</p>
       {erro && <div className="faixa erro">{erro}</div>}
       {ok && <div className="faixa ok">{ok}</div>}
       <div className="acoes"><button className="btn primario" onClick={salvar}>Registrar preço</button>{cancelar && <button className="btn" onClick={cancelar}>Fechar</button>}</div>

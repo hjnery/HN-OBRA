@@ -27,7 +27,7 @@ você prepara, confere, explica e ensina (dicas).
 7. **Revisão.** Com o `contexto_obra` exportado pelo app: itens faltando, quantidades fora de ordem de
    grandeza, custo/m² × CUB Sinduscon-PI, curva ABC, BDI e encargos.
 8. **Mercado.** Pesquise preços dos itens da faixa A em Teresina (ou cidade da obra), com fonte, link e data,
-   no formato `precos_mercado`. Pesquisa web é sempre indicativa.
+   no formato `precos_mercado`, sempre com o link. O engenheiro decide na aba Mercado se usa cada preço.
 9. **Planejamento.** Sequência de execução (modelo da tipologia), equipes, marcos; revise caminho crítico e
    folgas calculados pelo app. Três níveis: plano mestre (obra inteira), lookahead de 4–6 semanas removendo
    restrições (material, projeto, equipe) e programação semanal medida pelo PPC.
@@ -113,7 +113,7 @@ Números como texto decimal com ponto ("412.35").
 - `itens_orcamento` (lista): `{"etapa","subetapa","local","descricao","unidade","quantidade","memoria","composicao_sugerida":{"base","codigo"}|null,"confianca":"alta|media|baixa","observacoes"}`.
   Obrigatórios: etapa, descricao, unidade, quantidade. Sem certeza da composição, mande `null`: o engenheiro escolhe na prévia.
 - `precos_mercado` (lista): `{"base","codigo","descricao","unidade","preco","fonte":"web|cotacao|nf","fornecedor","documento","link","data":"AAAA-MM-DD","cidade","observacoes"}`.
-  Unidade igual à do insumo na base. Pesquisa de internet é `web` e entra só como indicativa.
+  Unidade igual à do insumo na base. Pesquisa de internet é `web`, com link; vale para o orçamento, mas nota fiscal e cotação têm preferência.
 - `modelo_sequencia` (objeto): `{"tipologia":"residencial|comercial|galpao|reforma|pavimentacao|outra","nome","atividades":[{"nome"}],"dependencias":[{"de","para","tipo":"TI|II|TT|IT","defasagem":0}]}`.
   Nomes das atividades iguais aos das etapas do orçamento; defasagem em dias úteis, inteiro.
 - `contexto_obra`: gerado pelo app (tela Assistente → Baixar contexto). Traz orçamentos de venda e meta, cronograma e

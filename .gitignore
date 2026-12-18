@@ -11,3 +11,4 @@ interface/dist/
 *.sqlite-wal
 *.sqlite-shm
 *.tsbuildinfo
+conferencia-windows.txt

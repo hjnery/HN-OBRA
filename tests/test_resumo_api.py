@@ -57,9 +57,9 @@ def test_resumo_separa_material_e_mao_de_obra_da_venda_e_do_meta(casa):
     cliente, obra, venda = casa
     orcs = ok(cliente.post(f"/api/obras/{obra['id']}/meta"))["orcamentos"]
     meta = next(o["id"] for o in orcs if o["tipo"] == "meta")
-    # no meta a HN espera gastar menos: corta a quantidade do primeiro item pela metade
+    # no meta a HN espera gastar menos: o primeiro item sai do meta (a quantidade é a mesma da venda)
     item = next(l for l in ok(cliente.get(f"/api/orcamentos/{meta}"))["linhas"] if l["tipo"] == "item")
-    ok(cliente.patch(f"/api/nos/{item['id']}", json={"quantidade": str(D(item["quantidade"]) / 2)}))
+    ok(cliente.delete(f"/api/nos/{item['id']}"))
     r = ok(cliente.get(f"/api/obras/{obra['id']}/resumo"))
     v, m = r["venda"], r["meta"]
     assert v["total"] == r["preco_venda"] and m["total"] == r["custo_meta"]

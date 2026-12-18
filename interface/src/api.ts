@@ -90,6 +90,13 @@ export type Linha = {
   preco_unitario?: string; quantidades_local?: { local_id: string; quantidade: string }[];
   venda_id?: string | null; preco_trocado?: boolean;
 };
+export type LinhaQtd = {
+  id: string; pai: string | null; tipo: "grupo" | "item"; numero: string; nivel: number; descricao: string;
+  codigo?: string; unidade?: string; quantidade?: string; memoria?: string; quantidades_local?: { local_id: string; quantidade: string }[];
+  meta?: { no_id: string; quantidade: string; igual: boolean } | null;
+};
+export type Quantidades = { obra_id: string; venda_id: string; meta_id: string | null; tem_meta: boolean; linhas: LinhaQtd[];
+  so_meta: LinhaQtd[]; divergentes: number; sem_par: number };
 export type EstadoCor = "ok" | "atencao" | "erro";
 export type AlertaBDI = { componente: string; valor: string; minimo: string; maximo: string; estado: EstadoCor };
 export type BDI = Record<string, string> & { tributos: string; bdi: string; perfil: string } &
@@ -128,6 +135,8 @@ export const obrasApi = {
   colar: (orc: string, texto: string, pai_id: string, aplicar = false) => pedir<PreviaColar>(`/api/orcamentos/${orc}/colar`, json("POST", { texto, pai_id, aplicar })),
   inserir: (orc: string, dados: Record<string, unknown>) => pedir<Orcamento>(`/api/orcamentos/${orc}/nos`, json("POST", dados)),
   editar: (no: string, dados: Record<string, unknown>) => pedir<Orcamento>(`/api/nos/${no}`, json("PATCH", dados)),
+  quantidades: (obra: string) => pedir<Quantidades>(`/api/obras/${obra}/quantidades`),
+  igualarQuantidades: (obra: string) => pedir<Quantidades>(`/api/obras/${obra}/quantidades/igualar`, json("POST")),
   mover: (no: string, pai_id: string | null, posicao: number) => pedir<Orcamento>(`/api/nos/${no}/mover`, json("POST", { pai_id, posicao })),
   duplicar: (no: string) => pedir<Orcamento>(`/api/nos/${no}/duplicar`, json("POST")),
   restaurar: (no: string) => pedir<Orcamento>(`/api/nos/${no}/restaurar`, json("POST")),

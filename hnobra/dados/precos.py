@@ -292,9 +292,11 @@ def _fonte_de_mercado(con: sqlite3.Connection, orc: dict, insumo: int, dado: dic
         raise obras.Invalido(porque)
     if not comp.utilizavel:
         raise obras.Invalido(f"insumo {rotulo}: {comp.motivo}")
-    fortes = [{k: f[k] for k in ("tipo", "preco", "data", "fornecedor", "documento", "cidade")}
-              for f in fontes if f["tipo"] != "web"]
-    return comp.mediana, {"tipo": "mercado", "em": hoje.isoformat(), "fontes": fortes}
+    # as fontes da mediana: notas e cotações; sem elas, as da internet (com o link)
+    usadas = [f for f in fontes if f["tipo"] != "web"] or fontes
+    origem = [{k: f[k] for k in ("tipo", "preco", "data", "fornecedor", "documento", "cidade")}
+              | {"link": f["documento"] if f["tipo"] == "web" else ""} for f in usadas]
+    return comp.mediana, {"tipo": "mercado", "em": hoje.isoformat(), "fontes": origem}
 
 
 def _fonte_de_base(con_bases: sqlite3.Connection, orc: dict, insumo: int, t: dict) -> tuple[Decimal, dict]:

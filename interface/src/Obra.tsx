@@ -11,6 +11,8 @@ import Mercado from "./obra/Mercado";
 import OrcamentoGrade from "./obra/Orcamento";
 import Planejamento from "./obra/Planejamento";
 import Projeto from "./obra/Projeto";
+import Quantidades from "./obra/Quantidades";
+import { PEDIDO_DA_BUSCA } from "./BuscaGeral";
 import ResumoObra from "./obra/Resumo";
 import Relatorios from "./obra/Relatorios";
 import Revisoes from "./obra/Revisoes";
@@ -19,6 +21,7 @@ import Suprimentos from "./obra/Suprimentos";
 export const ABAS: { id: string; rotulo: string; fase?: string; grupo: string; curto?: string }[] = [
   { id: "projeto", rotulo: "Projeto e contexto", grupo: "Projeto e contexto" },
   { id: "resumo", rotulo: "Resumo", grupo: "Resumo" },
+  { id: "quantidades", rotulo: "Quantidades", grupo: "Orçamento" },
   { id: "orcamento", rotulo: "Orçamento de venda", curto: "Venda", grupo: "Orçamento" },
   { id: "meta", rotulo: "Orçamento meta", curto: "Meta", grupo: "Orçamento" },
   { id: "mercado", rotulo: "Mercado", grupo: "Orçamento" },
@@ -62,6 +65,12 @@ export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir:
   async function criarMeta() {
     setCriando(true);
     try { await obrasApi.criarMeta(id); await carregar(); } catch (e) { setErro((e as Error).message); } finally { setCriando(false); }
+  }
+
+  /** A quantidade se muda só na aba Quantidades: abre a aba já no item (no meta, pelo item da venda de que nasceu). */
+  function irQuantidades(item: string, alt?: string) {
+    try { sessionStorage.setItem(PEDIDO_DA_BUSCA, JSON.stringify({ item, ...(alt ? { alt } : {}) })); } catch { /* sem armazenamento */ }
+    ir(`obra/${id}/quantidades`);
   }
 
   if (erro) return <div className="pagina"><div className="faixa erro">{erro}</div><button className="btn" onClick={() => ir("obras")}>Voltar para Obras</button></div>;
@@ -122,9 +131,10 @@ export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir:
         {aba === "projeto" && <Projeto obra={obra} recarregar={carregar} irPara={ir} />}
         {aba === "resumo" && <ResumoObra key={`${orc.totais.preco_total}-${meta?.totais.custo_total ?? ""}`} obra={obra} recarregar={carregar} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "dados" && <Dados obra={obra} setObra={setObra} recarregar={carregar} sair={() => ir("obras")} />}
-        {aba === "orcamento" && <OrcamentoGrade orc={orc} setOrc={setOrc} obra={obra} />}
+        {aba === "quantidades" && <Quantidades obra={obra} setVenda={setOrc} setMeta={setMeta} />}
+        {aba === "orcamento" && <OrcamentoGrade orc={orc} setOrc={setOrc} obra={obra} irQuantidades={irQuantidades} />}
         {aba === "meta" && (meta
-          ? <OrcamentoGrade orc={meta} setOrc={setMeta} obra={obra} margem={margem} />
+          ? <OrcamentoGrade orc={meta} setOrc={setMeta} obra={obra} margem={margem} irQuantidades={irQuantidades} />
           : (
             <div className="pagina-aba">
               <section className="cartao intro">
