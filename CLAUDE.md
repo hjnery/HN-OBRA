@@ -53,14 +53,14 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 - `hnobra/desktop.py` janela desktop (pywebview)
 - `interface/` React + TypeScript + Vite
 - `assistente/skills/` skill do assistente (orçamentista e planejador) usada no Projeto "HN OBRA" do Claude
-- `instalador/` PyInstaller para Windows (`gerar.bat`); ainda não testado no Windows
+- `instalador/` PyInstaller para Windows (`gerar.bat`); conferido no Windows em 18/12/2026
 - `ferramentas/` scripts de apoio (ex.: gerar a amostra de testes do SINAPI)
 - `tests/` pytest
 
 ## Situação
 
-Fases 0 a 6 implementadas. Falta o aceite da v1 pelo usuário: obra-piloto real orçada e planejada de ponta a ponta,
-instalador testado no Windows e backup restaurado em outro computador.
+Fases 0 a 6 implementadas. Aceite técnico no Windows feito em 18/12/2026 (testes, janela, instalador, PDF). Falta o
+aceite da v1 pelo usuário: obra-piloto real orçada e planejada de ponta a ponta e backup restaurado em outro computador.
 Pendências assumidas estão em `docs/decisoes.md` (desfazer geral do orçamento, edição de várias linhas, troca por
 outra base sem tela, orçamento com duas bases, conferir faixas de BDI com o acórdão e feriados municipais,
 notificação do Windows, nota fiscal no pacote de troca, tela para modelos de EAP, aprendizado dos parâmetros de compra).
