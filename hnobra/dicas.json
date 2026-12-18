@@ -506,6 +506,11 @@
       "tela": "obra-projeto",
       "titulo": "Planilha da licitação ou de outro orçamento",
       "texto": "Em “Planilhas e outros arquivos”, anexe o Excel e clique em “Ler planilha”. Confira as colunas sugeridas e guarde. Depois compare com a venda ou o meta, item a item pelo código, ou leve os itens para o orçamento: eles passam pela prévia antes de entrar."
+    },
+    {
+      "tela": "obra-equipe",
+      "titulo": "Quantas pessoas de cada função",
+      "texto": "A aba Equipe soma as horas de pedreiro, servente, carpinteiro… de cada composição do orçamento meta e espalha pelos dias de cada tarefa do cronograma. “Pico” é o maior número de profissionais da função no mesmo dia; é o que você precisa mobilizar. Para nivelar a equipe, mude a equipe ou as dependências das tarefas no Planejamento."
     }
   ]
 }

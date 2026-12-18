@@ -40,7 +40,7 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 
 - `hnobra/nucleo/` regras de cálculo puras (sem banco, sem interface): dinheiro, composição, orçamento, BDI, EAP, ABC, revisão, mercado, margem, conferência,
   `sicro.py` (regra de custo do SICRO), `codigos.py` (código como cada base escreve), `cpm.py` (caminho crítico), `calendario.py` (jornada, feriados,
-  chuva), `fisico.py` (duração pela mão de obra, distribuição no centavo, períodos), `suprimentos.py` (pedidos pela janela de
+  chuva), `fisico.py` (duração pela mão de obra, distribuição no centavo, períodos), `equipe.py` (função, pessoas por dia), `suprimentos.py` (pedidos pela janela de
   consumo, lote, famílias de material), `pacote.py` (validação do pacote de troca), `colar.py` (leitura do texto colado do Excel), `planilha.py` (planilha de terceiros: etapas, itens e mapa de colunas) e `resumo.py` (lucro previsto e lucro desejado)
 - `hnobra/importadores/` um módulo por base (`sinapi.py`, `sicro.py`); amostras de teste em `tests/amostras/`
 - `hnobra/dados/` banco SQLite, esquema e migrações (`bases.py` preços oficiais, `obras.py` obras e orçamentos,

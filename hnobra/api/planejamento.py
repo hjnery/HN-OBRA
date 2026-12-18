@@ -102,6 +102,11 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         with bancos() as (con, _):
             return planejamento.fisico_financeiro(con, obra_id, periodo)
 
+    @r.get("/obras/{obra_id}/equipe")
+    def equipe(obra_id: str, periodo: str = "mensal"):
+        with bancos() as (con, con_bases):
+            return planejamento.equipe(con, con_bases, obra_id, periodo)
+
     def _relatorio(con, obra_id: str, periodo: str):
         obra = obras.obter_obra(con, obra_id)
         venda = next(o["id"] for o in obra["orcamentos"] if o["tipo"] == "venda")

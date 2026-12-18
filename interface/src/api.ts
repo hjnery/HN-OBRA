@@ -280,6 +280,15 @@ export type FisicoFinanceiro = {
   saldo_acumulado: string[]; nao_programado: NaoProgramado;
 };
 
+export type FuncaoEquipe = { nome: string; horas: string; horas_periodos: string[]; pessoas_periodos: number[]; pico: number; media: string };
+export type Equipe = {
+  periodo: string; periodos: { inicio: string; fim: string; rotulo: string }[]; funcoes: FuncaoEquipe[];
+  total: { horas: string; pico: number; media: string; horas_periodos?: string[]; pessoas_periodos?: number[] };
+  tarefas: { id: string; numero: string; nome: string; inicio: string; termino: string; dias: number; equipe_cadastrada: number;
+    equipe: { funcao: string; horas: string; pessoas: number }[] }[];
+  sem_tarefa: { horas: string; itens: number }; sem_mao_de_obra: { numero: string; descricao: string }[]; horas_dia: string | null;
+};
+
 export const planoApi = {
   obter: (obra: string, base?: string | null) => pedir<Plano>(`/api/obras/${obra}/planejamento${base ? `?base=${base}` : ""}`),
   gerar: (obra: string, dados: Record<string, unknown>) => pedir<Plano>(`/api/obras/${obra}/planejamento/gerar`, json("POST", dados)),
@@ -295,6 +304,7 @@ export const planoApi = {
   excluirDependencia: (id: string) => pedir<Plano>(`/api/dependencias/${id}`, { method: "DELETE" }),
   salvarBase: (obra: string, nome: string) => pedir<Plano>(`/api/obras/${obra}/planejamento/linhas-base`, json("POST", { nome })),
   excluirBase: (id: string) => pedir<Plano>(`/api/linhas-base/${id}`, { method: "DELETE" }),
+  equipe: (obra: string, periodo: string) => pedir<Equipe>(`/api/obras/${obra}/equipe?periodo=${periodo}`),
   fisico: (obra: string, periodo: string) => pedir<FisicoFinanceiro>(`/api/obras/${obra}/fisico-financeiro?periodo=${periodo}`),
   excel: (obra: string, periodo: string) => `/api/obras/${obra}/excel/cronograma?periodo=${periodo}`,
   pdf: (obra: string, periodo: string) => `/api/obras/${obra}/pdf/cronograma?periodo=${periodo}`,

@@ -519,3 +519,11 @@ kbd { font: 600 11px var(--mono); padding: 1px 5px; border: 1px solid var(--linh
 .grade-planilha td { white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
 .grade-planilha td.marcada { background: #f3f8f6; }
 .grade-planilha th .papel { font-weight: 400; font-size: 11px; color: var(--destaque, #0b6e5a); }
+
+/* Equipe: histograma de pessoas por período */
+.histograma { display: flex; align-items: flex-end; gap: 6px; height: 170px; padding: 8px 4px 0; overflow-x: auto; }
+.hist-coluna { flex: 1 0 34px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; }
+.hist-coluna i { display: block; width: 70%; min-height: 2px; background: var(--acento-suave); border: 1px solid #b8ddd4; border-radius: 3px 3px 0 0; }
+.hist-coluna i.pico { background: var(--acento); border-color: var(--acento); }
+.hist-coluna small { font-size: 11px; color: var(--mudo); white-space: nowrap; }
+.equipe-tag { margin: 1px 4px 1px 0; display: inline-block; }

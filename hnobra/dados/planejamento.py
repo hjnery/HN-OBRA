@@ -22,7 +22,7 @@ from decimal import Decimal
 from hnobra.dados import bases, configuracao, obras, precos
 from hnobra.dados.banco import agora
 from hnobra.dados.obras import Invalido, NaoEncontrado, _atualizar, _excluir, _inserir, _linha, _linhas, _texto
-from hnobra.nucleo import cpm, fisico
+from hnobra.nucleo import cpm, equipe as regra_equipe, fisico
 from hnobra.nucleo.calendario import CHUVA_MESES_PADRAO, JORNADA_PADRAO, Calendario, LinhaDoTempo, feriados
 from hnobra.nucleo.dinheiro import Modo, arredondar
 
@@ -530,17 +530,8 @@ def _mao_de_obra(arvore: precos.Arvore, coeficientes: dict[int, Decimal]) -> tup
     return nome, coef
 
 
-def _horas_do_item(con: sqlite3.Connection, con_bases: sqlite3.Connection, arvores: precos._Arvores, l: dict,
-                   quantidade: Decimal) -> tuple[Decimal, str]:
-    """Horas de trabalho do item (Σ c_MO × Q, ou quantidade ÷ produção da equipe no SICRO) e de onde vieram."""
-    o = l["origem"]
-    arvore = arvores.de(o["uf"], o["regime"], o["mes"])
-    if o["tipo"] == "COMPOSICAO" and o["base"] == "SICRO" and arvore.ref:
-        estrutura = bases.sicro_estrutura(con_bases, arvore.ref[1], o["codigo"])
-        if estrutura and estrutura.producao > 0:
-            horas = quantidade / estrutura.producao
-            return horas, (f"produção da equipe {_num_curto(estrutura.producao)} {l['unidade']}/h: "
-                           f"{_num_curto(quantidade)} ÷ {_num_curto(estrutura.producao)} = {_num(horas)} h")
+def _coeficientes(con: sqlite3.Connection, arvore: precos.Arvore, o: dict) -> dict[int, Decimal]:
+    """Insumos da composição (oficial ou HN) abertos até o fim, com o coeficiente por unidade do serviço."""
     coeficientes: dict[int, Decimal] = {}
 
     def acumular(parcela: dict[int, Decimal], vezes: Decimal) -> None:
@@ -555,7 +546,21 @@ def _horas_do_item(con: sqlite3.Connection, con_bases: sqlite3.Connection, arvor
                 acumular({i["codigo"]: Decimal(1)}, Decimal(i["coeficiente"]))
             elif i["tipo"] == "COMPOSICAO":
                 acumular(arvore.explosao(i["codigo"]), Decimal(i["coeficiente"]))
-    achado = _mao_de_obra(arvore, coeficientes)
+    return coeficientes
+
+
+def _horas_do_item(con: sqlite3.Connection, con_bases: sqlite3.Connection, arvores: precos._Arvores, l: dict,
+                   quantidade: Decimal) -> tuple[Decimal, str]:
+    """Horas de trabalho do item (Σ c_MO × Q, ou quantidade ÷ produção da equipe no SICRO) e de onde vieram."""
+    o = l["origem"]
+    arvore = arvores.de(o["uf"], o["regime"], o["mes"])
+    if o["tipo"] == "COMPOSICAO" and o["base"] == "SICRO" and arvore.ref:
+        estrutura = bases.sicro_estrutura(con_bases, arvore.ref[1], o["codigo"])
+        if estrutura and estrutura.producao > 0:
+            horas = quantidade / estrutura.producao
+            return horas, (f"produção da equipe {_num_curto(estrutura.producao)} {l['unidade']}/h: "
+                           f"{_num_curto(quantidade)} ÷ {_num_curto(estrutura.producao)} = {_num(horas)} h")
+    achado = _mao_de_obra(arvore, _coeficientes(con, arvore, o))
     if not achado:
         return Decimal(0), ""
     nome, coef = achado
@@ -1144,3 +1149,147 @@ def fisico_financeiro(con: sqlite3.Connection, obra_id: str, periodo: str = "men
             "saldo_acumulado": [_texto(Decimal(a) - Decimal(b)) for a, b in zip(venda["acumulado"], meta["acumulado"])],
             "nao_programado": {"venda": _texto(v.sem_tarefa["venda"]), "meta": _texto(v.sem_tarefa["meta"]),
                                "itens": v.sem_tarefa["itens"]} if p.tarefas else {"venda": "0.00", "meta": "0.00", "itens": 0}}
+
+
+# ---------------------------------------------------------------- composição da equipe
+
+def _horas_por_funcao(con: sqlite3.Connection, con_bases: sqlite3.Connection, arvores: precos._Arvores, l: dict,
+                      quantidade: Decimal) -> dict[str, Decimal]:
+    """Homem-hora de cada função no item: Σ c_MO × Q de toda a mão de obra (no SICRO, pessoas ÷ produção × Q)."""
+    o = l.get("origem") or {}
+    if o.get("tipo") not in ("COMPOSICAO", "HN") or not o.get("uf"):
+        return {}
+    arvore = arvores.de(o["uf"], o["regime"], o["mes"])
+    saida: dict[str, Decimal] = {}
+
+    def somar(descricao: str, horas: Decimal) -> None:
+        if regra_equipe.e_gente(descricao) and horas > 0:
+            nome = regra_equipe.funcao(descricao)
+            saida[nome] = saida.get(nome, Decimal(0)) + horas
+
+    if o["tipo"] == "COMPOSICAO" and o.get("base") == "SICRO" and arvore.ref:
+        estrutura = bases.sicro_estrutura(con_bases, arvore.ref[1], o["codigo"])
+        if estrutura and estrutura.producao > 0:
+            for x in estrutura.linhas:
+                dado = arvore.insumo(x.codigo) if x.secao == "B" and x.tipo == "INSUMO" else None
+                if dado:
+                    somar(dado["descricao"], quantidade * x.quantidade / estrutura.producao)
+            return saida
+    for insumo, coef in _coeficientes(con, arvore, o).items():
+        dado = arvore.insumo(insumo)
+        if dado and dado["classe"] == "mao_obra" and str(dado["unidade"]).strip().upper() == "H":
+            somar(dado["descricao"], coef * quantidade)
+    return saida
+
+
+def _uma_casa(valor: Decimal) -> str:
+    return _texto(arredondar(valor, 1, Modo.ARREDONDAR))
+
+
+def _fechar(valores: list[Decimal]) -> list[str]:
+    """Arredonda cada parte a 0,1 h pelo acumulado, para a soma das partes ser o total arredondado."""
+    saida, corrido, anterior = [], Decimal(0), Decimal(0)
+    for v in valores:
+        corrido += v
+        acumulado = arredondar(corrido, 1, Modo.ARREDONDAR)
+        saida.append(_texto(acumulado - anterior))
+        anterior = acumulado
+    return saida
+
+
+def equipe(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str, periodo: str = "mensal") -> dict:
+    """Homem-hora por função (das composições do meta) espalhado pelas datas do cronograma, com as pessoas
+    necessárias por dia (horas do dia ÷ jornada do dia), por período e por tarefa."""
+    if periodo not in fisico.PERIODOS:
+        raise Invalido(f"período: use um de {', '.join(fisico.PERIODOS)}")
+    p = _Plano(con, obra_id)
+    v = p.valores
+    vazio = {"obra_id": obra_id, "periodo": periodo, "periodos": [], "funcoes": [], "tarefas": [],
+             "total": {"horas": "0.0", "pico": 0, "media": "0.0"}, "sem_tarefa": {"horas": "0.0", "itens": 0},
+             "sem_mao_de_obra": [], "horas_dia": None}
+    if not v.meta or not p.cpm:
+        return vazio
+    meta = v.meta
+    fator = obras._fatores(meta)
+    arvores = precos._Arvores(con_bases, meta["base"], precos.trocas_do_orcamento(con, meta["id"]))
+    por_item = {l["id"]: _horas_por_funcao(con, con_bases, arvores, l, Decimal(l["quantidade"]) * fator[l["id"]])
+                for l in meta["linhas"] if l["tipo"] == "item"}
+    sem_mao = [{"numero": i["numero"], "descricao": i["descricao"]} for i_id, i in v.itens.items()
+               if not por_item.get(i_id) and i["meta"] > 0]
+    cal = p.linha.calendario
+    dia_a_dia: dict[date, dict[str, Decimal]] = {}
+    tarefas, ligadas = [], set()
+    for t in p.folhas:
+        partes = v.partes.get(t["id"], {})
+        horas_t: dict[str, Decimal] = {}
+        for item_id in partes:
+            ligadas.add(item_id)
+            fracao = next((Decimal(x["fracao"]) for x in p.vinculos
+                           if x["tarefa_id"] == t["id"] and x["item_eap_id"] == item_id), Decimal(0))
+            for nome, h in por_item.get(item_id, {}).items():
+                horas_t[nome] = horas_t.get(nome, Decimal(0)) + h * fracao
+        if not horas_t:
+            continue
+        dias, pesos = p.distribuicao(t)
+        maximo: dict[str, int] = {}
+        for nome, h in horas_t.items():
+            for dia, parte in zip(dias, regra_equipe.espalhar(h, pesos)):
+                dia_a_dia.setdefault(dia, {})
+                dia_a_dia[dia][nome] = dia_a_dia[dia].get(nome, Decimal(0)) + parte
+                maximo[nome] = max(maximo.get(nome, 0), regra_equipe.pessoas(parte, cal.horas(dia)))
+        datas = p.datas(t)
+        tarefas.append({"id": t["id"], "numero": t["numero"], "nome": t["nome"], "inicio": datas["inicio"].isoformat(),
+                        "termino": datas["termino"].isoformat(), "dias": t["duracao"], "equipe_cadastrada": t["equipe"],
+                        "equipe": [{"funcao": n, "horas": _uma_casa(h), "pessoas": maximo[n]}
+                                   for n, h in sorted(horas_t.items(), key=lambda x: -x[1])]})
+    if not dia_a_dia:
+        return vazio | {"sem_mao_de_obra": sem_mao}
+    primeiro, ultimo = min(dia_a_dia), max(dia_a_dia)
+    periodos: list[tuple[date, date, str]] = []
+    dia = primeiro
+    while dia <= ultimo:
+        periodos.append(fisico.periodo(dia, periodo))
+        dia = periodos[-1][1] + timedelta(days=1)
+
+    def disponivel(de: date, ate: date) -> Decimal:
+        """Horas de um profissional entre duas datas (jornada dos dias de trabalho da obra)."""
+        total, d = Decimal(0), max(de, primeiro)
+        while d <= min(ate, ultimo):
+            total += cal.horas(d)
+            d += timedelta(days=1)
+        return total
+
+    nomes = sorted({n for h in dia_a_dia.values() for n in h})
+    funcoes = []
+    for nome in nomes:
+        por_periodo, pico_periodo = [], []
+        for a, b, _ in periodos:
+            dias = [d for d in dia_a_dia if a <= d <= b]
+            por_periodo.append(sum((dia_a_dia[d].get(nome, Decimal(0)) for d in dias), Decimal(0)))
+            pico_periodo.append(max((regra_equipe.pessoas(dia_a_dia[d].get(nome, Decimal(0)), cal.horas(d))
+                                     for d in dias), default=0))
+        total = sum(por_periodo, Decimal(0))
+        funcoes.append({"nome": nome, "horas": _uma_casa(total), "horas_periodos": _fechar(por_periodo),
+                        "pessoas_periodos": pico_periodo, "pico": max(pico_periodo, default=0),
+                        "media": _uma_casa(total / disponivel(primeiro, ultimo)) if disponivel(primeiro, ultimo) else "0.0",
+                        "_total": total})
+    funcoes.sort(key=lambda f: -f["_total"])
+    for f in funcoes:
+        del f["_total"]
+    total_horas = sum((Decimal(f["horas"]) for f in funcoes), Decimal(0))
+    pico_total = max(sum(regra_equipe.pessoas(h, cal.horas(d)) for h in dia_a_dia[d].values()) for d in dia_a_dia)
+    pessoas_periodo = [max((sum(regra_equipe.pessoas(h, cal.horas(d)) for h in dia_a_dia[d].values())
+                            for d in dia_a_dia if a <= d <= b), default=0) for a, b, _ in periodos]
+    horas_periodo = [sum((sum(dia_a_dia[d].values(), Decimal(0)) for d in dia_a_dia if a <= d <= b), Decimal(0))
+                     for a, b, _ in periodos]
+    livres = [i for i in por_item if i not in ligadas and por_item[i]]
+    sem_tarefa = sum((sum(por_item[i].values(), Decimal(0)) for i in livres), Decimal(0))
+    disp = disponivel(primeiro, ultimo)
+    return vazio | {
+        "periodos": [{"inicio": a.isoformat(), "fim": b.isoformat(), "rotulo": r} for a, b, r in periodos],
+        "funcoes": funcoes, "tarefas": tarefas, "sem_mao_de_obra": sem_mao,
+        "total": {"horas": _texto(total_horas), "pico": pico_total, "media": _uma_casa(total_horas / disp) if disp else "0.0",
+                  "horas_periodos": _fechar(horas_periodo), "pessoas_periodos": pessoas_periodo},
+        "sem_tarefa": {"horas": _uma_casa(sem_tarefa), "itens": len(livres)},
+        "horas_dia": _texto(cal.horas_dia_cheio),
+    }
