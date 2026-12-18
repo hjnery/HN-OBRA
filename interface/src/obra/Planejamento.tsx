@@ -538,6 +538,13 @@ function PainelCalendario({ plano, obra, fechar, aplicar }: { plano: Plano; obra
           onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} /></label></div>
       <p className="mudo pequeno">Só as tarefas marcadas como “serviço a céu aberto” demoram mais na chuva. Com 70%, uma tarefa de 7 dias leva 10.</p>
 
+      <h3 className="secao">Produtividade da equipe HN</h3>
+      <div className="form"><label>Quanto a equipe rende em relação à base (%)
+        <input type="number" min={50} max={300} step={5} defaultValue={Math.round(Number(c.produtividade ?? "1") * 100)} key={c.produtividade}
+          onBlur={(e) => { const f = String(Number(e.target.value) / 100); if (Number(f) && Number(f) !== Number(c.produtividade ?? "1")) salvar({ produtividade: f }); }}
+          onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} /></label></div>
+      <p className="mudo pequeno">100% = a produtividade do SINAPI. Com 125%, as horas de mão de obra viram horas ÷ 1,25 nas durações calculadas e na aba Equipe. O custo do orçamento não muda.</p>
+
       <h3 className="secao">Feriados e dias parados</h3>
       <table className="tabela compacta"><tbody>{c.feriados.map((f) => (
         <tr key={f.data} className={f.trabalha ? "riscado" : ""}>

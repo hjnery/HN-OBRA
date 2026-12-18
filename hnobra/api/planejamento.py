@@ -102,6 +102,16 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         with bancos() as (con, _):
             return planejamento.fisico_financeiro(con, obra_id, periodo)
 
+    @r.get("/obras/{obra_id}/planejamento/analise")
+    def analise(obra_id: str):
+        with bancos() as (con, con_bases):
+            return planejamento.analise(con, con_bases, obra_id)
+
+    @r.post("/obras/{obra_id}/planejamento/nivelar")
+    def nivelar(obra_id: str, dados: dict):
+        with bancos() as (con, con_bases):
+            return planejamento.nivelar(con, con_bases, obra_id, dados)
+
     @r.get("/obras/{obra_id}/equipe")
     def equipe(obra_id: str, periodo: str = "mensal"):
         with bancos() as (con, con_bases):

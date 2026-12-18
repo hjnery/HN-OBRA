@@ -5,6 +5,7 @@ import Estado from "./Estado";
 import Bdi from "./obra/Bdi";
 import Dados from "./obra/Dados";
 import Equipe from "./obra/Equipe";
+import CaminhoCritico from "./obra/CaminhoCritico";
 import FisicoFinanceiro from "./obra/FisicoFinanceiro";
 import Mercado from "./obra/Mercado";
 import OrcamentoGrade from "./obra/Orcamento";
@@ -24,8 +25,10 @@ export const ABAS: { id: string; rotulo: string; fase?: string; grupo: string; c
   { id: "bdi", rotulo: "BDI e encargos", grupo: "Orçamento" },
   { id: "revisoes", rotulo: "Revisões", grupo: "Orçamento" },
   { id: "planejamento", rotulo: "Planejamento", curto: "Cronograma", grupo: "Planejamento" },
+  { id: "critico", rotulo: "Caminho crítico", grupo: "Planejamento" },
   { id: "fisico", rotulo: "Físico-financeiro", grupo: "Planejamento" },
   { id: "equipe", rotulo: "Equipe", grupo: "Planejamento" },
+  { id: "analise", rotulo: "Análise do cronograma", curto: "Análise", grupo: "Planejamento" },
   { id: "suprimentos", rotulo: "Suprimentos", grupo: "Suprimentos" },
   { id: "relatorios", rotulo: "Relatórios", grupo: "Relatórios" },
   { id: "dados", rotulo: "Dados da obra", grupo: "Dados da obra" },
@@ -143,6 +146,7 @@ export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir:
         {aba === "mercado" && <Mercado obra={obra} venda={orc} meta={meta} setVenda={setOrc} setMeta={setMeta} />}
         {aba === "bdi" && <Bdi orc={orc} setOrc={setOrc} obra={obra} />}
         {aba === "planejamento" && <Planejamento obra={obra} temMeta={!!meta} irParaMeta={() => ir(`obra/${id}/meta`)} />}
+        {(aba === "critico" || aba === "analise") && <CaminhoCritico obra={obra} vista={aba} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "equipe" && <Equipe obra={obra} temMeta={!!meta} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "fisico" && <FisicoFinanceiro obra={obra} temMeta={!!meta} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "suprimentos" && <Suprimentos obra={obra} temMeta={!!meta} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}

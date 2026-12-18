@@ -510,7 +510,22 @@
     {
       "tela": "obra-equipe",
       "titulo": "Quantas pessoas de cada função",
-      "texto": "A aba Equipe soma as horas de pedreiro, servente, carpinteiro… de cada composição do orçamento meta e espalha pelos dias de cada tarefa do cronograma. “Pico” é o maior número de profissionais da função no mesmo dia; é o que você precisa mobilizar. Para nivelar a equipe, mude a equipe ou as dependências das tarefas no Planejamento."
+      "texto": "A aba Equipe soma as horas de pedreiro, servente, carpinteiro… de cada composição do orçamento meta e espalha pelos dias de cada tarefa do cronograma. “Equipe no pico” é a soma das horas do dia mais cheio ÷ jornada. Para enxugar: informe a produtividade real da equipe HN (100% = SINAPI) e use Simular nivelamento com o limite de pessoas que cabe na obra; o programa mostra se o prazo muda antes de gravar."
+    },
+    {
+      "tela": "obra-critico",
+      "titulo": "O que não pode atrasar",
+      "texto": "A cadeia crítica é a sequência de tarefas sem folga: um dia perdido nela é um dia a mais na obra. Para encurtar o prazo, mexa nela (mais equipe, ligação início-início, quebra por local). A folga total diz quantos dias úteis uma tarefa pode escorregar sem mexer no término; a folga livre, sem mexer em nenhuma sucessora."
+    },
+    {
+      "tela": "obra-critico",
+      "titulo": "Lendo o diagrama de rede",
+      "texto": "Cada coluna só começa depois das tarefas das colunas anteriores ligadas a ela. Quadrado vermelho = crítica, triângulo amarelo = quase crítica (até 5 dias de folga), círculo verde = com folga. Passe o mouse num quadro para ver datas e folgas."
+    },
+    {
+      "tela": "obra-analise",
+      "titulo": "Checagem do cronograma",
+      "texto": "A análise confere o que costuma dar problema em cronograma: tarefa sem ligação, defasagem negativa, duração digitada longe da mão de obra, tarefa longa demais, quase tudo crítico, item do orçamento fora do cronograma, pico de equipe, mês concentrado de desembolso, falta de marcos e linha de base desatualizada. Em obra pública, os marcos casam com os eventos de medição; em obra privada, com as parcelas do cliente."
     }
   ]
 }

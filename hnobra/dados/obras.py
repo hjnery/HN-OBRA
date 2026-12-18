@@ -156,6 +156,8 @@ _COLUNAS_NOVAS = (("item_eap", "venda_id", "TEXT"), ("item_orcamento", "composic
                   ("item_orcamento", "preco_hn", "TEXT"),
                   # desconto linear sobre todos os preços (proposta de licitação, negociação): % em texto
                   ("orcamento", "desconto", "TEXT NOT NULL DEFAULT '0'"),
+                  # quanto a equipe da HN rende em relação à base (1,25 = 25% a mais): divide as horas no planejamento
+                  ("calendario", "produtividade", "TEXT NOT NULL DEFAULT '1'"),
                   # anexo da obra: "projeto" (PDF lido pela IA) ou "arquivo" (planilha, memorial, qualquer outro);
                   # `planilha`: JSON com a aba, a linha de início e o mapa de colunas escolhidos para ler a planilha
                   ("anexo", "tipo", "TEXT NOT NULL DEFAULT 'projeto'"), ("anexo", "planilha", "TEXT"))

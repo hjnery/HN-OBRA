@@ -265,7 +265,7 @@ export type LinhaBase = { id: string; nome: string; data: string; inicio: string
 export type NaoProgramado = { venda: string; meta: string; itens: number };
 export type Plano = {
   obra_id: string; tem_meta: boolean; inicio: string | null;
-  calendario: { jornada: string[]; chuva_meses: number[]; chuva_fator: string; feriados: Feriado[] };
+  calendario: { jornada: string[]; chuva_meses: number[]; chuva_fator: string; produtividade?: string; feriados: Feriado[] };
   tarefas: Tarefa[]; dependencias: Dependencia[];
   prazo: { inicio: string; termino: string; dias_uteis: number; dias_corridos: number } | null;
   criticas: number; totais: { venda: string; meta: string }; nao_programado: NaoProgramado; itens_livres: ItemLigado[];
@@ -287,6 +287,22 @@ export type Equipe = {
   tarefas: { id: string; numero: string; nome: string; inicio: string; termino: string; dias: number; equipe_cadastrada: number;
     equipe: { funcao: string; horas: string; pessoas: number }[] }[];
   sem_tarefa: { horas: string; itens: number }; sem_mao_de_obra: { numero: string; descricao: string }[]; horas_dia: string | null;
+  produtividade?: string;
+};
+export type Nivelamento = {
+  limite: string; pico_antes: string; pico_depois: string; termino_antes: string; termino_depois: string; dias_acima: number; aplicado: boolean;
+  movidas: { id: string; numero: string; nome: string; inicio_antes: string; nao_antes: string; inicio_depois: string }[];
+};
+export type TarefaCritica = {
+  id: string; numero: string; nome: string; tipo: string; duracao: number; inicio: string; termino: string; inicio_tarde: string; termino_tarde: string;
+  folga_total: number; folga_livre: number; critica: boolean; predecessoras: string; custo_meta: string; externa: boolean;
+  estado: "critica" | "quase" | "folga"; ligacao?: string;
+};
+export type Checagem = { codigo: string; titulo: string; estado: "ok" | "atencao" | "problema"; detalhe: string; o_que_fazer: string; tarefas: string[] };
+export type AnalisePlano = {
+  resumo: { inicio: string; termino: string; dias_uteis: number; dias_corridos: number; tarefas: number; criticas: number; quase: number;
+    pct_criticas: string; pct_custo_critico: string; folga_media: string } | null;
+  cadeia: TarefaCritica[]; tarefas: TarefaCritica[]; checagens: Checagem[];
 };
 
 export const planoApi = {
@@ -305,6 +321,8 @@ export const planoApi = {
   salvarBase: (obra: string, nome: string) => pedir<Plano>(`/api/obras/${obra}/planejamento/linhas-base`, json("POST", { nome })),
   excluirBase: (id: string) => pedir<Plano>(`/api/linhas-base/${id}`, { method: "DELETE" }),
   equipe: (obra: string, periodo: string) => pedir<Equipe>(`/api/obras/${obra}/equipe?periodo=${periodo}`),
+  nivelar: (obra: string, limite: string, aplicar = false) => pedir<Nivelamento>(`/api/obras/${obra}/planejamento/nivelar`, json("POST", { limite, aplicar })),
+  analise: (obra: string) => pedir<AnalisePlano>(`/api/obras/${obra}/planejamento/analise`),
   fisico: (obra: string, periodo: string) => pedir<FisicoFinanceiro>(`/api/obras/${obra}/fisico-financeiro?periodo=${periodo}`),
   excel: (obra: string, periodo: string) => `/api/obras/${obra}/excel/cronograma?periodo=${periodo}`,
   pdf: (obra: string, periodo: string) => `/api/obras/${obra}/pdf/cronograma?periodo=${periodo}`,
