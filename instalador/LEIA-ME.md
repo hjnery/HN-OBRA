@@ -9,5 +9,7 @@ Os dados ficam em `%LOCALAPPDATA%\HN OBRA`, fora da pasta do programa: atualizar
 Para levar os dados a outro computador: em Configurações, informe a mesma pasta de backup do Google Drive e
 restaure a cópia mais recente.
 
-Situação: o empacotamento foi conferido no Linux (o programa empacotado sobe, serve a interface, as dicas e
-gera PDF). **No Windows ainda não foi testado**; a janela usa o WebView2, que já vem no Windows 10 e 11.
+Situação: conferido no Windows em 18/12/2026 (Python 3.14, Node 26): `pytest` passa, a janela abre, o `gerar.bat`
+gera o programa e o `HN OBRA.exe` importa a amostra do SINAPI (PI) e gera o PDF do orçamento. A janela usa o WebView2,
+que já vem no Windows 10 e 11. O `gerar.bat` chama `python -m pip` e `python -m PyInstaller`, então não precisa da
+pasta `Scripts` do Python no PATH; o Node precisa estar no PATH.
