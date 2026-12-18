@@ -471,6 +471,36 @@
       "tela": "obra-projeto",
       "titulo": "Pedir ao Claude, sem custo à parte",
       "texto": "“Pedir ao Claude” deixa o pedido guardado. No app do Claude, numa sessão ligada a este computador, escreva “atende o HN OBRA”: o Claude lê os projetos e devolve o resultado para esta tela. O programa precisa estar aberto."
+    },
+    {
+      "tela": "obra-bdi",
+      "titulo": "Desconto linear para a proposta",
+      "texto": "Em “Desconto linear”, informe a porcentagem para baixar todos os preços unitários de uma vez, como numa proposta de licitação. O custo não muda: cai a parte do BDI. Depois confira o lucro na aba Resumo; tirar o desconto volta aos preços de antes."
+    },
+    {
+      "tela": "obra-meta",
+      "titulo": "Preço HN no meta",
+      "texto": "No orçamento meta, abra o item e use “Informar preço HN” para pôr o custo que você considera certo, dizendo de onde vem. O custo da base fica guardado e dá para voltar a ele. Na venda de licitação o preço é sempre o da base oficial."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "Cotação na internet pelo Claude",
+      "texto": "“Pedir cotação ao Claude” manda os materiais das faixas A e B para o Claude pesquisar. Os preços chegam como pesquisa web, com loja, link e data. Abra o insumo e use “Adotar como preço HN” para levar a mediana ao meta."
+    },
+    {
+      "tela": "obra-resumo",
+      "titulo": "Venda × meta",
+      "texto": "A tabela de baixo põe lado a lado o que se vende (com BDI) e o que a HN pretende gastar (meta, sem BDI), em material e mão de obra. A diferença é o que paga as despesas indiretas, os tributos e o lucro."
+    },
+    {
+      "tela": "obra-suprimentos",
+      "titulo": "Compra local",
+      "texto": "Pedido pequeno (menos de 5% do total do material) vira compra local na véspera: não faz sentido cotar com antecedência uma lata de tinta para a placa da obra."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "Gravar em vez de digitar",
+      "texto": "O botão “Gravar” abre o ditado do Windows no campo: fale e o texto aparece, já pontuado. Precisa de internet. Também funciona com Windows + H em qualquer campo."
     }
   ]
 }
