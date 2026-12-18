@@ -3,7 +3,7 @@ import { ArrowRight, Download, FileJson, FileSpreadsheet, Sparkles, Upload, X } 
 import { brl, diaBR, FONTES, mesBR, obrasApi, qtd, sistemaApi, type LinhaPacote, type Obra, type PreviaPacote, type SituacaoPacote } from "./api";
 import Estado from "./Estado";
 
-const SITUACAO: Record<SituacaoPacote, { rotulo: string; estado: "ok" | "atencao" | "erro" | "neutro" }> = {
+export const SITUACAO: Record<SituacaoPacote, { rotulo: string; estado: "ok" | "atencao" | "erro" | "neutro" }> = {
   entra: { rotulo: "entra", estado: "ok" }, muda: { rotulo: "muda", estado: "atencao" }, ja_existe: { rotulo: "já existe", estado: "neutro" },
   manual: { rotulo: "escolher", estado: "atencao" }, erro: { rotulo: "erro", estado: "erro" } };
 const TIPO: Record<string, string> = { itens_orcamento: "Itens de orçamento", precos_mercado: "Preços de mercado", modelo_sequencia: "Modelo de sequência" };
@@ -142,7 +142,7 @@ export default function Assistente({ irPara }: { irPara: (destino: string) => vo
   );
 }
 
-function LinhaPrevia({ l, tipo, aplicado, escolha, escolher, conferir }: { l: LinhaPacote; tipo: string; aplicado: boolean; escolha: string; escolher: (c: string) => void; conferir: () => void }) {
+export function LinhaPrevia({ l, tipo, aplicado, escolha, escolher, conferir }: { l: LinhaPacote; tipo: string; aplicado: boolean; escolha: string; escolher: (c: string) => void; conferir: () => void }) {
   const s = SITUACAO[l.situacao];
   const notas = (l.detalhe || l.notas.length > 0) && <div className={`pequeno ${l.situacao === "erro" || l.situacao === "manual" ? "texto-erro" : "mudo"}`}>{[l.detalhe, ...l.notas].filter(Boolean).join(" · ")}</div>;
   const situacao = <td><Estado tipo={s.estado}>{s.rotulo}</Estado></td>;
@@ -150,7 +150,7 @@ function LinhaPrevia({ l, tipo, aplicado, escolha, escolher, conferir }: { l: Li
     return (
       <tr className={l.situacao === "ja_existe" ? "apagado" : ""}>
         <td className="mono mudo">{l.n}</td>{situacao}<td>{l.etapa}{l.local && <div className="mudo pequeno">{l.local}</div>}</td>
-        <td><b>{l.descricao}</b>{l.observacoes && <div className="mudo pequeno">{l.observacoes}</div>}{notas}</td>
+        <td><b>{l.descricao}</b>{l.memoria && <div className="pequeno">{l.memoria}</div>}{l.observacoes && <div className="mudo pequeno">{l.observacoes}</div>}{notas}</td>
         <td className="num mono">{qtd(l.quantidade)} {l.unidade}</td>
         <td>{l.composicao ? <><span className="mono">{l.codigo}</span> <span className="pequeno">{l.composicao.slice(0, 80)}{l.composicao.length > 80 ? "…" : ""}</span></>
           : !aplicado && <input className="celula-edit mono curta" placeholder="código" value={escolha} onChange={(e) => escolher(e.target.value)}

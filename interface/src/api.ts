@@ -350,7 +350,7 @@ export type ModeloSequencia = { id: string; tipologia: string; nome: string; ati
   dependencias: { de: string; para: string; tipo: string; defasagem: number }[]; alterado_em: string };
 export type SituacaoPacote = "entra" | "muda" | "ja_existe" | "manual" | "erro";
 export type LinhaPacote = { n: number; situacao: SituacaoPacote; detalhe: string; descricao: string; notas: string[]; etapa?: string; unidade?: string;
-  quantidade?: string; confianca?: string; local?: string; observacoes?: string; codigo?: string | null; composicao?: string; unidade_base?: string;
+  quantidade?: string; confianca?: string; local?: string; observacoes?: string; memoria?: string; codigo?: string | null; composicao?: string; unidade_base?: string;
   preco?: string; fonte?: string; data?: string; cidade?: string; link?: string; fornecedor?: string; insumo_base?: string;
   atividades?: string[]; dependencias?: string[] };
 export type PreviaPacote = { tipo: "itens_orcamento" | "precos_mercado" | "modelo_sequencia"; gerado_em: string; aplicado: boolean;
@@ -397,3 +397,54 @@ export const sistemaApi = {
 export const ROTULO_PRAZO: Record<PrazoEstado, { rotulo: string; estado: EstadoCor | "neutro" }> = {
   atrasado: { rotulo: "atrasado", estado: "erro" }, "7dias": { rotulo: "em 7 dias", estado: "atencao" },
   "14dias": { rotulo: "em 14 dias", estado: "ok" }, adiante: { rotulo: "adiante", estado: "neutro" } };
+
+// ---------------------------------------------------------------- projeto, contexto, resumo e leitura com IA
+export type Pergunta = { id: string; pergunta: string; motivo: string; resposta: string };
+export type Contexto = { obra_id: string; alterado_em: string | null; servico: string; fornecimento: string; padrao: string; contratante: string;
+  prazo_desejado: string; inicio_previsto: string; descricao: string; restricoes: string; exclusoes: string; entendimento: string; perguntas: Pergunta[] };
+export type Anexo = { id: string; obra_id: string; nome: string; tamanho: number; paginas: number; criado_em: string };
+export type NumerosResumo = { custo_direto: string; preco_venda: string; valor_bdi: string; custo_meta: string; meta_estimado: boolean;
+  tributos: string; despesas_indiretas: string; lucro: string; lucro_pct: string | null };
+export type Resumo = NumerosResumo & { obra_id: string; venda_id: string; meta_id: string | null; base: string; uf: string; mes: string; regime: string;
+  custo_material: string; custo_mao_obra: string; custo_equipamento: string; preco_material: string; preco_mao_obra: string;
+  bdi_pct: string; lucro_bdi_pct: string; area: string | null; custo_m2: string | null; preco_m2: string | null;
+  prazo: { inicio: string; termino: string; dias_uteis: number; dias_corridos: number } | null };
+export type SimulacaoLucro = { alvo: "margem" | "bdi"; valor: string; lucro_bdi: string; bdi: string; antes: NumerosResumo; depois: NumerosResumo; aplicado: boolean };
+export type Analise = { entendimento: string; documentos: { disciplina: string; situacao: string; observacao: string }[]; faltando: string[];
+  incompatibilidades: string[]; premissas: string[]; perguntas: { pergunta: string; motivo: string }[] };
+export type Leitura = { id: string; obra_id: string; etapa: "analisar" | "orcar"; situacao: "rodando" | "concluida" | "erro" | "cancelada" | "interrompida";
+  modelo: string; erro: string | null; progresso: string | null; tokens_entrada: number; tokens_saida: number; tokens_cache: number; custo_usd: string;
+  criado_em: string; alterado_em: string;
+  resultado: null | { aviso?: string; paginas?: { arquivo: string; pagina: number; recortes: number }[]; analise?: Analise;
+    pacote?: { conteudo: unknown[] }; premissas?: string[]; pendencias?: string[] } };
+export type SituacaoChave = { configurada: boolean; origem: "arquivo" | "ambiente" | "perfil" | "nenhuma"; final: string; modelo?: string };
+
+export const OPCOES_CONTEXTO: Record<string, Record<string, string>> = {
+  servico: { construcao_nova: "Construção nova", reforma: "Reforma", ampliacao: "Ampliação", reforma_e_ampliacao: "Reforma e ampliação",
+    pavimentacao: "Pavimentação / calçamento", manutencao: "Manutenção", outro: "Outro" },
+  fornecimento: { material_e_mao_de_obra: "Material e mão de obra", so_mao_de_obra: "Só mão de obra", mao_de_obra_e_parte_do_material: "Mão de obra e parte do material" },
+  padrao: { popular: "Popular", normal: "Normal", alto: "Alto" },
+  contratante: { privado: "Privado", publico: "Público" },
+};
+
+
+export const projetoApi = {
+  contexto: (obra: string) => pedir<Contexto>(`/api/obras/${obra}/contexto`),
+  salvarContexto: (obra: string, dados: Record<string, unknown>) => pedir<Contexto>(`/api/obras/${obra}/contexto`, json("PUT", dados)),
+  anexos: (obra: string) => pedir<Anexo[]>(`/api/obras/${obra}/anexos`),
+  anexar: (obra: string, arquivo: File) => { const f = new FormData(); f.append("arquivo", arquivo); return pedir<Anexo>(`/api/obras/${obra}/anexos`, { method: "POST", body: f }); },
+  arquivo: (anexo: string) => `/api/anexos/${anexo}/arquivo`,
+  excluirAnexo: (anexo: string) => pedir<unknown>(`/api/anexos/${anexo}`, { method: "DELETE" }),
+  resumo: (obra: string) => pedir<Resumo>(`/api/obras/${obra}/resumo`),
+  lucro: (obra: string, alvo: "margem" | "bdi", valor: string, aplicar = false) =>
+    pedir<SimulacaoLucro>(`/api/obras/${obra}/resumo/lucro`, json("POST", { alvo, valor, aplicar })),
+  leituras: (obra: string) => pedir<Leitura[]>(`/api/obras/${obra}/leituras`),
+  ler: (obra: string, etapa: "analisar" | "orcar") => pedir<Leitura>(`/api/obras/${obra}/ia/${etapa}`, { method: "POST" }),
+  cancelar: (leitura: string) => pedir<Leitura>(`/api/leituras/${leitura}/cancelar`, { method: "POST" }),
+  previa: (leitura: string, escolhas: Record<string, string> = {}) => pedir<PreviaPacote>(`/api/leituras/${leitura}/previa`, json("POST", { orcamento: "venda", escolhas })),
+  aplicar: (leitura: string, escolhas: Record<string, string> = {}) => pedir<PreviaPacote>(`/api/leituras/${leitura}/aplicar`, json("POST", { orcamento: "venda", escolhas })),
+  chave: () => pedir<SituacaoChave>("/api/ia/chave"),
+  gravarChave: (chave: string) => pedir<SituacaoChave>("/api/ia/chave", json("PUT", { chave })),
+  apagarChave: () => pedir<SituacaoChave>("/api/ia/chave", { method: "DELETE" }),
+  testarChave: () => pedir<{ ok: boolean; mensagem: string }>("/api/ia/chave/testar", { method: "POST" }),
+};

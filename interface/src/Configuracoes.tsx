@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { CalendarDays, FolderSync, Gauge, GitBranch, HardDriveDownload, Percent, RotateCcw, Trash2, Truck } from "lucide-react";
-import { sistemaApi, supApi, TIPOLOGIAS, type CalendarioPadrao, type FaixasBdi, type Familia, type Limites, type ModeloSequencia, type SituacaoBackup } from "./api";
+import { Bot, CalendarDays, FolderSync, Gauge, GitBranch, HardDriveDownload, Percent, RotateCcw, Trash2, Truck } from "lucide-react";
+import { projetoApi, sistemaApi, supApi, TIPOLOGIAS, type CalendarioPadrao, type FaixasBdi, type Familia, type Limites, type ModeloSequencia, type SituacaoBackup, type SituacaoChave } from "./api";
 import Estado from "./Estado";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
@@ -21,6 +21,7 @@ export default function Configuracoes() {
       {erro && <div className="faixa erro fixa">■ {erro}</div>}
       {aviso && <div className="faixa ok">● {aviso}</div>}
       <Backup tentar={tentar} />
+      <LeituraIA tentar={tentar} />
       <Familias tentar={tentar} />
       <LimitesAlerta tentar={tentar} />
       <FaixasDeBdi tentar={tentar} />
@@ -29,6 +30,35 @@ export default function Configuracoes() {
     </div>
   );
 }
+const ORIGEM: Record<SituacaoChave["origem"], string> = { arquivo: "chave gravada neste computador", ambiente: "variável ANTHROPIC_API_KEY do Windows",
+  perfil: "login “ant auth login” deste computador", nenhuma: "nenhuma chave" };
+
+function LeituraIA({ tentar }: { tentar: Tentar }) {
+  const [s, setS] = useState<SituacaoChave | null>(null);
+  const [nova, setNova] = useState("");
+  const [teste, setTeste] = useState<{ ok: boolean; mensagem: string } | null>(null);
+  const [testando, setTestando] = useState(false);
+  useEffect(() => { projetoApi.chave().then(setS).catch(() => undefined); }, []);
+  if (!s) return null;
+  const testar = async () => { setTestando(true); setTeste(await projetoApi.testarChave().catch((e) => ({ ok: false, mensagem: (e as Error).message }))); setTestando(false); };
+  return (
+    <section className="cartao">
+      <div className="cartao-titulo"><Bot size={16} /> Leitura dos projetos com IA
+        <span className="direita">{s.configurada ? <Estado tipo="ok">{ORIGEM[s.origem]}{s.final && ` (…${s.final})`}</Estado> : <Estado tipo="erro">sem chave</Estado>}</span></div>
+      <p className="mudo">A aba “Projeto e contexto” de cada obra manda as pranchas para o Claude ({s.modelo}) pela API da Anthropic. A API é cobrada à parte da assinatura do Claude,
+        por uso: crie a conta e a chave em <span className="mono">console.anthropic.com</span> (Settings › API keys). A chave fica só neste computador, fora dos bancos e do backup.</p>
+      <form className="form sup-nova" onSubmit={(e) => { e.preventDefault(); tentar(() => projetoApi.gravarChave(nova), (x) => { setS(x); setNova(""); setTeste(null); }, "Chave gravada."); }}>
+        <label className="cresce">Chave da API<input type="password" value={nova} onChange={(e) => setNova(e.target.value)} placeholder="sk-ant-…" autoComplete="off" spellCheck={false} /></label>
+        <button className="btn primario" disabled={!nova.trim()}>Gravar chave</button>
+        <button type="button" className="btn" disabled={!s.configurada || testando} onClick={testar}>{testando ? "Testando…" : "Testar"}</button>
+        {s.origem === "arquivo" && <button type="button" className="btn" onClick={() => tentar(projetoApi.apagarChave, (x) => { setS(x); setTeste(null); }, "Chave apagada deste computador.")}>Apagar</button>}
+      </form>
+      {teste && <div className={`faixa ${teste.ok ? "ok" : "erro"}`}>{teste.ok ? "● " : "■ "}{teste.mensagem}</div>}
+      <p className="mudo pequeno">Estimativa para 10 pranchas A1: análise em torno de US$ 0,50 a 1,50; gerar os itens, que consulta a base muitas vezes, de US$ 1 a 5. O valor exato de cada leitura aparece no histórico da obra.</p>
+    </section>
+  );
+}
+
 type Tentar = <T,>(op: () => Promise<T>, depois: (r: T) => void, ok?: string) => Promise<boolean>;
 
 function Backup({ tentar }: { tentar: Tentar }) {

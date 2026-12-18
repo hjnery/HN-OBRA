@@ -56,7 +56,7 @@ def _itens(con, con_bases, pacote: dict, obra_id: str | None, tipo: str, escolha
     for n, item in enumerate(pacote["conteudo"], 1):
         linha = {"n": n, "etapa": " › ".join(filter(None, (item["etapa"], item["subetapa"]))), "descricao": item["descricao"],
                  "unidade": item["unidade"], "quantidade": item["quantidade"], "confianca": item["confianca"],
-                 "local": item["local"], "observacoes": item["observacoes"], "notas": []}
+                 "local": item["local"], "observacoes": item["observacoes"], "memoria": item["memoria"], "notas": []}
         sugestao = item["composicao_sugerida"]
         codigo = escolhas.get(str(n)) or (sugestao["codigo"] if sugestao else None)
         escolhido = str(n) in escolhas

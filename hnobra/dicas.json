@@ -431,6 +431,41 @@
       "tela": "obra-orcamento",
       "titulo": "Ligante betuminoso no SICRO",
       "texto": "O DNIT não publica preço de CAP, emulsão e asfalto diluído. A faixa amarela mostra as toneladas; \"Lançar aquisição\" cria o item com o preço e a fonte que você informar, com BDI diferenciado. Se a quantidade do serviço mudar, ajuste a da aquisição."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "Conte a obra antes de orçar",
+      "texto": "Na descrição, diga o que a HN faz e o que não faz, quem fornece o material e o que já existe no local. Isso muda o orçamento mais do que qualquer composição. Use Windows + H para ditar."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "Analise, responda e só depois gere os itens",
+      "texto": "A análise faz as perguntas que o projeto não responde. Responda, analise de novo se mudou algo importante e só então gere os itens: pergunta sem resposta vira premissa da IA."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "A IA propõe, você aprova",
+      "texto": "Os itens da IA passam pela mesma prévia do pacote do assistente. Confira a memória de cálculo dos itens de confiança baixa (estimados sem projeto) antes de lançar."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "Um PDF por disciplina",
+      "texto": "Pranchas grandes são lidas em recortes ampliados para dar para ler as cotas. Anexe só o que interessa ao orçamento: muitas pranchas encarecem a leitura e podem ficar sem os recortes."
+    },
+    {
+      "tela": "obra-resumo",
+      "titulo": "Lucro do BDI não é lucro da obra",
+      "texto": "O lucro do BDI é só a taxa que forma o preço. O lucro previsto é o que sobra do preço depois do custo real (meta), das despesas indiretas e dos tributos. Compare os dois antes de fechar o preço."
+    },
+    {
+      "tela": "obra-resumo",
+      "titulo": "Preço pelo lucro desejado",
+      "texto": "Escolha o lucro real que a HN quer (por exemplo 15% do preço) e simule: o programa acha a taxa de lucro do BDI que leva a esse resultado. Aplique só depois de criar o meta, senão o custo real é só uma estimativa."
+    },
+    {
+      "tela": "config",
+      "titulo": "Chave da API só neste computador",
+      "texto": "A chave da Anthropic fica num arquivo da pasta de dados e não vai para o backup. Em outro computador, informe a chave de novo. A API é cobrada à parte da assinatura do Claude."
     }
   ]
 }

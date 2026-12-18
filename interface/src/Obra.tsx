@@ -8,11 +8,14 @@ import FisicoFinanceiro from "./obra/FisicoFinanceiro";
 import Mercado from "./obra/Mercado";
 import OrcamentoGrade from "./obra/Orcamento";
 import Planejamento from "./obra/Planejamento";
+import Projeto from "./obra/Projeto";
+import ResumoObra from "./obra/Resumo";
 import Relatorios from "./obra/Relatorios";
 import Revisoes from "./obra/Revisoes";
 import Suprimentos from "./obra/Suprimentos";
 
 export const ABAS: { id: string; rotulo: string; fase?: string }[] = [
+  { id: "projeto", rotulo: "Projeto e contexto" }, { id: "resumo", rotulo: "Resumo" },
   { id: "orcamento", rotulo: "Orçamento de venda" }, { id: "meta", rotulo: "Orçamento meta" }, { id: "mercado", rotulo: "Mercado" },
   { id: "bdi", rotulo: "BDI e encargos" }, { id: "planejamento", rotulo: "Planejamento" }, { id: "fisico", rotulo: "Físico-financeiro" },
   { id: "suprimentos", rotulo: "Suprimentos" },
@@ -86,6 +89,8 @@ export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir:
         ))}
       </nav>
       <div className="obra-corpo">
+        {aba === "projeto" && <Projeto obra={obra} recarregar={carregar} irPara={ir} />}
+        {aba === "resumo" && <ResumoObra key={`${orc.totais.preco_total}-${meta?.totais.custo_total ?? ""}`} obra={obra} recarregar={carregar} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "dados" && <Dados obra={obra} setObra={setObra} recarregar={carregar} sair={() => ir("obras")} />}
         {aba === "orcamento" && <OrcamentoGrade orc={orc} setOrc={setOrc} obra={obra} />}
         {aba === "meta" && (meta
