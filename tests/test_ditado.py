@@ -16,6 +16,7 @@ def test_fora_do_windows_explica_que_nao_ha_ditado():
         ditado.abrir(lambda: None, plataforma="linux", espera=0)
 
 
-def test_rota_do_ditado_fora_do_windows_responde_409(cliente):
+def test_rota_do_ditado_fora_do_windows_responde_409(cliente, monkeypatch):
+    monkeypatch.setattr(ditado.sys, "platform", "linux")  # no Windows a rota apertaria Windows + H de verdade
     r = cliente.post("/api/ditado")
     assert r.status_code == 409 and "Windows" in r.json()["detail"]
