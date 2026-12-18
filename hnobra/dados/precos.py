@@ -670,13 +670,36 @@ def personalizar(con: sqlite3.Connection, con_bases: sqlite3.Connection, no_id: 
     return {"composicao_hn_id": hn["id"], "orcamento": orcamento}
 
 
+def separar_mao_de_obra(arvore: Arvore, codigo: int) -> tuple[list[dict], list[dict]]:
+    """Itens de primeiro nível da composição oficial: (os que não são mão de obra, os de mão de obra).
+    Mão de obra = insumo da classe mão de obra ou auxiliar que é mais da metade mão de obra (ex.: "pedreiro com
+    encargos complementares"). Auxiliares quase todo material (ex.: preparo da argamassa) ficam como estão."""
+    from hnobra.nucleo.base_hn import e_mao_de_obra
+
+    itens, mao_obra = [], []
+    for x in arvore.itens_de(codigo):
+        if x.tipo == "INSUMO":
+            dado = arvore.insumo(x.codigo)
+            mao = bool(dado) and dado["classe"] == "mao_obra"
+            descricao, unidade = (dado["descricao"], dado["unidade"]) if dado else (str(x.codigo), "")
+        else:
+            c = arvore.publicado("COMPOSICAO", x.codigo)
+            mao = c is not None and e_mao_de_obra(c.material, c.mao_obra, c.equipamento)
+            achado = bases.servico(arvore.con, arvore.base, arvore.uf, arvore.regime, arvore.mes, "COMPOSICAO", x.codigo)
+            descricao, unidade = (achado["descricao"], achado["unidade"]) if achado else (str(x.codigo), "")
+        linha = {"tipo": x.tipo, "codigo": x.codigo, "coeficiente": obras._texto(x.coeficiente)}
+        if mao:
+            mao_obra.append(linha | {"descricao": descricao, "unidade": unidade})
+        else:
+            itens.append(linha)
+    return itens, mao_obra
+
+
 def empreitada(con: sqlite3.Connection, con_bases: sqlite3.Connection, no_id: str, dados: dict) -> dict:
     """Mão de obra por empreitada: copia a composição oficial do item para uma composição HN, tira dela a mão de obra
     (insumos de mão de obra e auxiliares que são mais da metade mão de obra, como "pedreiro com encargos") e põe no
     lugar um item com o preço do empreiteiro por unidade do serviço. Material e equipamento continuam os da base.
     O item passa a usar a composição nova; o outro orçamento da obra não muda."""
-    from hnobra.nucleo.base_hn import e_mao_de_obra
-
     preco = obras._decimal(dados.get("preco"), "preço da empreitada")
     if preco <= 0:
         raise obras.Invalido("informe o preço do empreiteiro por unidade do serviço")
@@ -695,22 +718,8 @@ def empreitada(con: sqlite3.Connection, con_bases: sqlite3.Connection, no_id: st
         raise obras.Invalido("modo licitação: informe a justificativa da composição própria")
     oficial = bases.servico(con_bases, i["base"], i["uf"], i["regime"], i["mes"], "COMPOSICAO", i["codigo"])
     arvore = Arvore(con_bases, i["base"], i["uf"], i["regime"], i["mes"])
-    itens, retirados = [], []
-    for x in arvore.itens_de(i["codigo"]):
-        if x.tipo == "INSUMO":
-            dado = arvore.insumo(x.codigo)
-            mao = bool(dado) and dado["classe"] == "mao_obra"
-            descricao = dado["descricao"] if dado else str(x.codigo)
-        else:
-            c = arvore.publicado("COMPOSICAO", x.codigo)
-            mao = c is not None and e_mao_de_obra(c.material, c.mao_obra, c.equipamento)
-            achado = bases.servico(con_bases, i["base"], i["uf"], i["regime"], i["mes"], "COMPOSICAO", x.codigo)
-            descricao = achado["descricao"] if achado else str(x.codigo)
-        if mao:
-            retirados.append({"tipo": x.tipo, "codigo": x.codigo, "descricao": descricao,
-                              "coeficiente": obras._texto(x.coeficiente)})
-        else:
-            itens.append({"tipo": x.tipo, "codigo": x.codigo, "coeficiente": obras._texto(x.coeficiente)})
+    itens, retirados = separar_mao_de_obra(arvore, i["codigo"])
+    retirados = [{k: r[k] for k in ("tipo", "codigo", "descricao", "coeficiente")} for r in retirados]
     if not retirados:
         raise obras.Invalido("a composição não tem mão de obra para trocar por empreitada")
     itens.append({"tipo": "LIVRE", "descricao": f"Mão de obra por empreitada ({fonte})"[:200], "unidade": oficial["unidade"],
@@ -727,6 +736,96 @@ def empreitada(con: sqlite3.Connection, con_bases: sqlite3.Connection, no_id: st
     restante = max(Decimal(novo["custo_mao_obra"]) - preco, Decimal(0))
     return {"composicao_hn_id": hn["id"], "retirados": retirados, "mao_obra_restante": obras._texto(restante),
             "orcamento": orcamento}
+
+
+def _composicao_produtiva(con: sqlite3.Connection, con_bases: sqlite3.Connection, arvore: Arvore, orc: dict,
+                          codigo: int, prod: dict) -> str:
+    """Composição HN = a oficial com a mão de obra dividida pela produtividade HN. Reusa a que já existe para a mesma
+    composição, referência e produtividade (não enche a lista de composições HN de cópias)."""
+    from hnobra.dados import base_hn
+    from hnobra.nucleo.base_hn import coeficiente_produtivo
+
+    pct = Decimal(prod["produtividade"])
+    origem = {"base": arvore.base, "uf": arvore.uf, "mes": arvore.mes, "regime": arvore.regime, "codigo": codigo,
+              "produtividade": obras._texto(pct.normalize())}
+    for h in con.execute("SELECT id, origem FROM composicao_hn WHERE excluido_em IS NULL AND origem LIKE '%produtividade%'"):
+        if json.loads(h[1] or "{}") == origem:
+            return h[0]
+    itens, mao = separar_mao_de_obra(arvore, codigo)
+    itens += [{"tipo": m["tipo"], "codigo": m["codigo"],
+               "coeficiente": obras._texto(coeficiente_produtivo(Decimal(m["coeficiente"]), pct))} for m in mao]
+    oficial = bases.servico(con_bases, arvore.base, arvore.uf, arvore.regime, arvore.mes, "COMPOSICAO", codigo)
+    rotulo = base_hn.ORIGENS_PRODUTIVIDADE.get(prod["origem"], prod["origem"])
+    hn = criar_composicao_hn(con, con_bases, {
+        "descricao": f"{oficial['descricao']} - PRODUTIVIDADE HN {obras._texto(pct.normalize())}%",
+        "unidade": oficial["unidade"], "itens": itens,
+        "motivo": f"produtividade da equipe HN {obras._texto(pct.normalize())}% da base ({rotulo}, {prod['data']})"},
+        orc["id"], origem)
+    return hn["id"]
+
+
+def _horas(mao: list[dict], chave: str) -> Decimal:
+    return sum((Decimal(m[chave]) for m in mao if str(m["unidade"]).strip().upper() == "H"), Decimal(0))
+
+
+def aplicar_produtividade(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: str, aplicar: bool,
+                          nos: list[str] | None = None) -> dict:
+    """Produtividade da Base HN nos itens do orçamento: cada composição oficial com produtividade aprovada vira uma
+    composição HN com a mão de obra dividida por ela. Custo e horas (cronograma e equipe) mudam juntos.
+    Sem `aplicar`, só a prévia. Venda em licitação não muda (a referência é a composição oficial)."""
+    from hnobra.dados import base_hn
+    from hnobra.nucleo.base_hn import coeficiente_produtivo
+
+    orc = obras._orcamento(con, orc_id)
+    if orc["tipo"] == "venda" and _modo_da_obra(con, orc) == "licitacao":
+        raise obras.Invalido("modo licitação: a venda usa a composição oficial como referência (art. 23, § 2º, da Lei "
+                             "14.133/2021). Aplique a produtividade HN no orçamento meta")
+    vigentes = base_hn.produtividades_vigentes(con, orc["base"]) if orc["base"] != "SICRO" else {}
+    montado = obras.montar(con, orc_id)
+    arvores = _Arvores(con_bases, orc["base"], trocas_do_orcamento(con, orc_id))
+    modo = Modo(orc["arredondamento"])
+    itens = []
+    for l in montado["linhas"]:
+        o = l.get("origem") or {}
+        if l["tipo"] != "item" or o.get("tipo") != "COMPOSICAO" or o.get("codigo") not in vigentes or l["origem"].get("preco_hn"):
+            continue
+        if nos is not None and l["id"] not in nos:
+            continue
+        prod = vigentes[o["codigo"]]
+        pct = Decimal(prod["produtividade"])
+        arvore = arvores.de(o["uf"], o["regime"], o["mes"])
+        resto, mao = separar_mao_de_obra(arvore, o["codigo"])
+        for m in mao:
+            m["coeficiente_hn"] = obras._texto(coeficiente_produtivo(Decimal(m["coeficiente"]), pct))
+        novos = _para_arvore([{"tipo": x["tipo"], "codigo": x["codigo"], "coeficiente": x["coeficiente"], "preco": None,
+                               "classe": None} for x in resto] +
+                             [{"tipo": m["tipo"], "codigo": m["codigo"], "coeficiente": m["coeficiente_hn"], "preco": None,
+                               "classe": None} for m in mao])
+        custo, brutos = arvore.custo(novos)
+        if not custo:
+            continue
+        c = repartir(custo, brutos)
+        q = Decimal(l["quantidade"])
+        itens.append({"no_id": l["id"], "descricao": l["descricao"], "codigo": o["codigo"], "unidade": l["unidade"],
+                      "quantidade": l["quantidade"], "produtividade": prod["produtividade"],
+                      "origem": base_hn.ORIGENS_PRODUTIVIDADE.get(prod["origem"], prod["origem"]), "data": prod["data"],
+                      "custo_unitario_antes": l["custo_unitario"], "custo_unitario_depois": obras._texto(c.total),
+                      "custo_antes": l["custo_total"], "custo_depois": obras._texto(arredondar(q * c.total, 2, modo)),
+                      "horas_antes": obras._texto(arredondar(q * _horas(mao, "coeficiente"), 1, Modo.ARREDONDAR)),
+                      "horas_depois": obras._texto(arredondar(q * _horas(mao, "coeficiente_hn"), 1, Modo.ARREDONDAR)),
+                      "mao_obra": mao, "_arvore": arvore, "_prod": prod})
+    totais = {"custo_antes": obras._texto(sum((Decimal(i["custo_antes"]) for i in itens), Decimal(0))),
+              "custo_depois": obras._texto(sum((Decimal(i["custo_depois"]) for i in itens), Decimal(0))),
+              "horas_antes": obras._texto(sum((Decimal(i["horas_antes"]) for i in itens), Decimal(0))),
+              "horas_depois": obras._texto(sum((Decimal(i["horas_depois"]) for i in itens), Decimal(0)))}
+    orcamento = None
+    if aplicar and itens:
+        for i in itens:
+            hn_id = _composicao_produtiva(con, con_bases, i["_arvore"], orc, i["codigo"], i["_prod"])
+            orcamento = trocar_servico(con, con_bases, i["no_id"], {"tipo": "HN", "composicao_hn_id": hn_id})
+    for i in itens:
+        del i["_arvore"], i["_prod"]
+    return {"itens": itens, "totais": totais, "orcamento": orcamento or (obras.montar(con, orc_id) if aplicar else None)}
 
 
 # ---------------------------------------------------------------- analítico, insumos e conferência

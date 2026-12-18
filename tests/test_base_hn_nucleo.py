@@ -59,3 +59,23 @@ def test_mao_de_obra_numa_composicao_auxiliar():
     assert regra.e_mao_de_obra(Decimal("3.10"), Decimal("28.40"), Decimal("0.20"))
     assert not regra.e_mao_de_obra(Decimal("50"), Decimal("10"), Decimal("0"))
     assert not regra.e_mao_de_obra(Decimal("0"), Decimal("0"), Decimal("0"))
+
+
+# ---------------------------------------------------------------- produtividade HN (fase 3)
+
+def test_produtividade_divide_o_coeficiente_da_mao_de_obra():
+    from hnobra.nucleo.base_hn import coeficiente_produtivo
+    # equipe HN rende 125% da base: 1,0 h/m² vira 0,8 h/m²
+    assert coeficiente_produtivo(Decimal("1"), Decimal("125")) == Decimal("0.8")
+    # rende 80%: mais horas
+    assert coeficiente_produtivo(Decimal("0.5"), Decimal("80")) == Decimal("0.625")
+    # 100% não muda
+    assert coeficiente_produtivo(Decimal("0.3333"), Decimal("100")) == Decimal("0.3333")
+
+
+def test_produtividade_fora_da_faixa_e_recusada():
+    import pytest
+    from hnobra.nucleo.base_hn import coeficiente_produtivo
+    for ruim in ("0", "49", "301", "-10"):
+        with pytest.raises(ValueError):
+            coeficiente_produtivo(Decimal("1"), Decimal(ruim))

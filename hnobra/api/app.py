@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -17,7 +17,7 @@ from hnobra.api import sistema as rotas_sistema
 from hnobra.api import suprimentos as rotas_suprimentos
 from hnobra.dados import bases, configuracao, obras
 from hnobra.dados.banco import BANCOS, abrir
-from hnobra.importadores import download, sicro
+from hnobra.importadores import download, planilha, sicro
 from hnobra.importadores.sinapi import UFS, LayoutDesconhecido, ler_pacote
 
 _SEM_INTERFACE = """<!doctype html><meta charset="utf-8"><title>HN OBRA</title>
@@ -114,6 +114,35 @@ def criar_app(pasta_dados: Path | None = None, pasta_interface: Path | None = No
         with open(destino, "wb") as f:
             shutil.copyfileobj(arquivo.file, f)
         return _importar(destino, lista)
+
+    @app.get("/api/bases/modelo-planilha")
+    def modelo_planilha():
+        """Modelo HN para importar outra base (ORSE, SEINFRA, SETOP…) por planilha."""
+        return Response(planilha.modelo(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": 'attachment; filename="modelo-base-HN.xlsx"'})
+
+    @app.post("/api/bases/importar-planilha")
+    def importar_planilha(arquivo: UploadFile = File(...)):
+        """Outra base pela planilha no modelo HN. Layout diferente = erro claro; nada gravado pela metade."""
+        conteudo = arquivo.file.read()
+        try:
+            pacote = planilha.ler(conteudo)
+        except planilha.LayoutDesconhecido as erro:
+            raise HTTPException(422, f"Planilha fora do modelo HN: {erro}") from erro
+        pasta_pacotes.mkdir(parents=True, exist_ok=True)
+        destino = pasta_pacotes / f"{pacote.base}_{pacote.mes}_{pacote.uf}_{Path(arquivo.filename or 'base.xlsx').name}"
+        destino.write_bytes(conteudo)
+        rotas_sistema.copia_de_seguranca(pasta_dados, "antes-de-importar-base")
+        con = banco_bases()
+        try:
+            r = bases.gravar_planilha(con, pacote, destino)
+        except bases.ImportacaoRecusada as erro:
+            raise HTTPException(409, str(erro)) from erro
+        finally:
+            con.close()
+        return {"base": r.base, "mes": r.mes, "ufs": list(r.ufs), "insumos": len(pacote.insumos),
+                "composicoes": len(pacote.composicoes), "conferidas": pacote.conferidas,
+                "sem_preco": sum(v is None for v in pacote.custos.values())}
 
     @app.post("/api/bases/importar-uf")
     def importar_uf(pedido: PedidoUF):

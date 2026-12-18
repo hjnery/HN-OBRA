@@ -41,14 +41,14 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
 - `hnobra/nucleo/` regras de cálculo puras (sem banco, sem interface): dinheiro, composição, orçamento, BDI, EAP, ABC, revisão, mercado, margem, conferência,
   `sicro.py` (regra de custo do SICRO), `codigos.py` (código como cada base escreve), `cpm.py` (caminho crítico), `sequencia.py` (ligações pela lógica da obra ao gerar o cronograma), `calendario.py` (jornada, feriados,
   chuva), `fisico.py` (duração pela mão de obra, distribuição no centavo, períodos), `equipe.py` (função, pessoas por dia), `suprimentos.py` (pedidos pela janela de
-  consumo, lote, famílias de material), `pacote.py` (validação do pacote de troca), `colar.py` (leitura do texto colado do Excel), `planilha.py` (planilha de terceiros: etapas, itens e mapa de colunas), `resumo.py` (lucro previsto e lucro desejado) e `base_hn.py` (custo da mão de obra da HN, preço vigente da Base HN)
-- `hnobra/importadores/` um módulo por base (`sinapi.py`, `sicro.py`); amostras de teste em `tests/amostras/`
+  consumo, lote, famílias de material), `pacote.py` (validação do pacote de troca), `colar.py` (leitura do texto colado do Excel), `planilha.py` (planilha de terceiros: etapas, itens e mapa de colunas), `resumo.py` (lucro previsto e lucro desejado) e `base_hn.py` (custo da mão de obra da HN, preço vigente e produtividade da Base HN)
+- `hnobra/importadores/` um módulo por base (`sinapi.py`, `sicro.py`) e `planilha.py` (outras bases pelo modelo HN); amostras de teste em `tests/amostras/`
 - `hnobra/dados/` banco SQLite, esquema e migrações (`bases.py` preços oficiais, `obras.py` obras e orçamentos,
   `precos.py` composições HN, troca em lote e conferência, `mercado.py` preços de mercado, fornecedores e CUB,
   `planejamento.py` cronograma, calendário, linha de base e físico-financeiro, `suprimentos.py` plano de compras e
   contratações, `avisos.py` pendências e resumo semanal, `backup.py` cópias e restauração, `troca.py` pacote do
   assistente, `configuracao.py` ajustes gerais, limites de alerta e faixas de BDI, `contexto.py` contexto da obra, projetos em PDF e outros arquivos, `planilhas.py` planilha anexada: ler, comparar e levar ao orçamento,
-  `resumo.py` aba Resumo, `base_hn.py` Base HN: preços que a HN paga por UF, mão de obra e empreitada)
+  `resumo.py` aba Resumo, `base_hn.py` Base HN: preços que a HN paga por UF, mão de obra, empreitada e produtividade)
 - `hnobra/ia/` leitura dos projetos com IA (Claude pela API da Anthropic): `chave.py` (chave fora do backup), `paginas.py`
   (PDF em imagens e texto), `leitura.py` (análise e itens, em segundo plano), `pedidos.py` (“Pedir ao Claude”: fila atendida pelo Claude do app,
   sem API) e `instrucoes.py`; a etapa `cotar` (preços na internet) só existe pelo Pedir ao Claude; testes com cliente falso

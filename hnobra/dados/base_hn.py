@@ -14,7 +14,7 @@ import sqlite3
 from datetime import date
 from decimal import Decimal
 
-from hnobra.dados import configuracao, obras
+from hnobra.dados import bases, configuracao, obras
 from hnobra.nucleo import base_hn as regra
 from hnobra.nucleo import codigos
 
@@ -250,3 +250,104 @@ def de_mercado(con: sqlite3.Connection, con_bases: sqlite3.Connection, dados: di
                                    "origem": "mercado", "data": comp.mais_recente.isoformat(),
                                    "validade": dados.get("validade"),
                                    "fonte": {"fontes": usadas, "observacao": f"mediana de {len(usadas)} preço(s)"}}, hoje)
+
+
+# ---------------------------------------------------------------- produtividade da equipe HN (por serviço)
+
+ORIGENS_PRODUTIVIDADE = {"medicao": "medição em obra", "experiencia": "experiência da equipe",
+                         "empreiteiro": "empreiteiro", "outro": "outro"}
+_CAMPOS_P = "id, base, codigo, descricao, unidade, produtividade, origem, data, fonte, situacao, criado_em"
+
+
+def _todas_produtividades(con: sqlite3.Connection, base: str | None = None) -> list[dict]:
+    filtro, params = ("AND base=?", (base,)) if base else ("", ())
+    return obras._linhas(con, f"SELECT {_CAMPOS_P} FROM produtividade_hn WHERE excluido_em IS NULL {filtro} "
+                              "ORDER BY descricao, data DESC, criado_em DESC", *params)
+
+
+def _ids_produtividade_vigente(linhas: list[dict]) -> set[str]:
+    """Vale a aprovada mais recente de cada serviço (mesma data: a registrada por último)."""
+    grupos: dict[tuple, list[dict]] = {}
+    for l in linhas:
+        grupos.setdefault((l["base"], l["codigo"]), []).append(l)
+    ids = set()
+    for grupo in grupos.values():
+        aprovadas = [l for l in grupo if l["situacao"] == "aprovado"]
+        if aprovadas:
+            ids.add(max(aprovadas, key=lambda l: (l["data"], l["criado_em"]))["id"])
+    return ids
+
+
+def _mao_obra_hn(con_bases: sqlite3.Connection, base: str, codigo: int, produtividade: Decimal) -> list[dict]:
+    from hnobra.dados import precos
+
+    arvore = precos._referencia_padrao(con_bases, base)
+    _, mao = precos.separar_mao_de_obra(arvore, codigo)
+    return [m | {"coeficiente_hn": obras._texto(regra.coeficiente_produtivo(Decimal(m["coeficiente"]), produtividade))}
+            for m in mao]
+
+
+def produtividades(con: sqlite3.Connection, con_bases: sqlite3.Connection, termo: str = "",
+                   base: str | None = None) -> list[dict]:
+    linhas = _todas_produtividades(con, base)
+    ids = _ids_produtividade_vigente(linhas)
+    palavras = [p for p in termo.lower().split() if p]
+    return [l | {"fonte": json.loads(l["fonte"]), "codigo_texto": codigos.texto(l["base"], l["codigo"]),
+                 "rotulo_origem": ORIGENS_PRODUTIVIDADE.get(l["origem"], l["origem"]), "vigente": l["id"] in ids,
+                 "mao_obra": _mao_obra_hn(con_bases, l["base"], l["codigo"], Decimal(l["produtividade"]))}
+            for l in linhas if all(p in f"{l['codigo']} {l['descricao']}".lower() for p in palavras)]
+
+
+def produtividades_vigentes(con: sqlite3.Connection, base: str) -> dict[int, dict]:
+    """Código da composição -> produtividade HN que vale (aprovada mais recente)."""
+    linhas = _todas_produtividades(con, base)
+    ids = _ids_produtividade_vigente(linhas)
+    return {l["codigo"]: l for l in linhas if l["id"] in ids}
+
+
+def salvar_produtividade(con: sqlite3.Connection, con_bases: sqlite3.Connection, dados: dict,
+                         hoje: date | None = None) -> dict:
+    """Produtividade da equipe HN num serviço da base, em % (100 = igual à base). Exige a fonte."""
+    from hnobra.dados import precos
+
+    hoje = hoje or date.today()
+    base = str(dados.get("base") or "SINAPI").upper()
+    if base == "SICRO":
+        raise obras.Invalido("no SICRO a produtividade é a da equipe da composição: não se ajusta por aqui")
+    codigo = int(obras._decimal(dados.get("codigo"), "código da composição"))
+    produtividade = obras._decimal(dados.get("produtividade"), "produtividade")
+    try:
+        regra.coeficiente_produtivo(Decimal(1), produtividade)
+    except ValueError as e:
+        raise obras.Invalido(str(e)) from None
+    origem = obras._escolha(str(dados.get("origem") or ""), tuple(ORIGENS_PRODUTIVIDADE), "origem da produtividade")
+    situacao = obras._escolha(str(dados.get("situacao") or "aprovado"), SITUACOES, "situação")
+    data = _data(dados.get("data") or hoje.isoformat(), "data")
+    fonte_dada = dados.get("fonte") or {}
+    fonte = {c: str(fonte_dada.get(c) or "").strip() for c in ("obra", "documento", "observacao")}
+    if not any(fonte.values()):
+        raise obras.Invalido("diga de onde vem a produtividade: obra medida, documento ou uma observação")
+    arvore = precos._referencia_padrao(con_bases, base)
+    servico = bases.servico(con_bases, arvore.base, arvore.uf, arvore.regime, arvore.mes, "COMPOSICAO", codigo)
+    if servico is None:
+        raise obras.NaoEncontrado(f"composição {codigos.texto(base, codigo)} não existe no {base} importado")
+    if not precos.separar_mao_de_obra(arvore, codigo)[1]:
+        raise obras.Invalido("essa composição não tem mão de obra: a produtividade não muda nada nela")
+    with con:
+        id = obras._inserir(con, "produtividade_hn", base=base, codigo=codigo, descricao=servico["descricao"],
+                            unidade=servico["unidade"], produtividade=obras._texto(produtividade.normalize()),
+                            origem=origem, data=data, fonte=json.dumps(fonte, ensure_ascii=False), situacao=situacao)
+    return next(l for l in produtividades(con, con_bases, base=base) if l["id"] == id)
+
+
+def aprovar_produtividade(con: sqlite3.Connection, con_bases: sqlite3.Connection, id: str) -> dict:
+    linha = obras._linha(con, "SELECT id, base FROM produtividade_hn WHERE id=? AND excluido_em IS NULL", id)
+    with con:
+        obras._atualizar(con, "produtividade_hn", id, situacao="aprovado")
+    return next(l for l in produtividades(con, con_bases, base=linha["base"]) if l["id"] == id)
+
+
+def excluir_produtividade(con: sqlite3.Connection, id: str) -> None:
+    obras._linha(con, "SELECT id FROM produtividade_hn WHERE id=? AND excluido_em IS NULL", id)
+    with con:
+        obras._excluir(con, "produtividade_hn", "id=?", id)

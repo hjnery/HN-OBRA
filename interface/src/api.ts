@@ -41,6 +41,13 @@ export const api = {
     f.append("ufs", ufs);
     return pedir<ResultadoImportacao>("/api/bases/importar", { method: "POST", body: f });
   },
+  importarPlanilha: (arquivo: File) => {
+    const f = new FormData();
+    f.append("arquivo", arquivo);
+    return pedir<{ base: string; mes: string; ufs: string[]; insumos: number; composicoes: number; conferidas: number; sem_preco: number }>(
+      "/api/bases/importar-planilha", { method: "POST", body: f });
+  },
+  modeloPlanilha: "/api/bases/modelo-planilha",
   importarUF: (mes: string, uf: string) =>
     pedir<ResultadoImportacao>("/api/bases/importar-uf", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mes, uf }),
@@ -205,7 +212,27 @@ export const baseHnApi = {
     `/api/base-hn/funcoes?${new URLSearchParams({ uf, termo })}`),
   salvarPadroes: (dados: Partial<PadroesHN>) => pedir<PadroesHN>("/api/base-hn/padroes", json("PUT", dados)),
   deMercado: (insumo: number, uf: string) => pedir<PrecoHN>("/api/base-hn/de-mercado", json("POST", { insumo, uf })),
+  produtividades: (termo = "") => pedir<{ produtividades: ProdutividadeHN[] }>(`/api/base-hn/produtividades?${new URLSearchParams({ termo })}`)
+    .then((r) => r.produtividades),
+  salvarProdutividade: (dados: Record<string, unknown>) => pedir<ProdutividadeHN>("/api/base-hn/produtividades", json("POST", dados)),
+  aprovarProdutividade: (id: string) => pedir<ProdutividadeHN>(`/api/base-hn/produtividades/${id}/aprovar`, json("POST", {})),
+  excluirProdutividade: (id: string) => pedir<unknown>(`/api/base-hn/produtividades/${id}`, { method: "DELETE" }),
+  aplicarProdutividade: (orc: string, aplicar: boolean, nos?: string[]) =>
+    pedir<PreviaProdutividade>(`/api/orcamentos/${orc}/produtividade`, json("POST", { aplicar, ...(nos ? { nos } : {}) })),
 };
+
+export type OrigemProdutividade = "medicao" | "experiencia" | "empreiteiro" | "outro";
+export const ORIGENS_PRODUTIVIDADE: Record<OrigemProdutividade, string> = {
+  medicao: "Medição em obra", experiencia: "Experiência da equipe", empreiteiro: "Empreiteiro", outro: "Outro" };
+export type MaoObraProdutiva = { tipo: string; codigo: number; descricao: string; unidade: string; coeficiente: string; coeficiente_hn: string };
+export type ProdutividadeHN = { id: string; base: string; codigo: number; codigo_texto: string; descricao: string; unidade: string;
+  produtividade: string; origem: OrigemProdutividade; rotulo_origem: string; data: string; situacao: "aprovado" | "proposto";
+  fonte: { obra?: string; documento?: string; observacao?: string }; vigente: boolean; mao_obra: MaoObraProdutiva[] };
+export type ItemProdutividade = { no_id: string; descricao: string; codigo: number; unidade: string; quantidade: string; produtividade: string;
+  origem: string; data: string; custo_unitario_antes: string; custo_unitario_depois: string; custo_antes: string; custo_depois: string;
+  horas_antes: string; horas_depois: string; mao_obra: MaoObraProdutiva[] };
+export type PreviaProdutividade = { itens: ItemProdutividade[]; totais: { custo_antes: string; custo_depois: string; horas_antes: string; horas_depois: string };
+  orcamento: Orcamento | null };
 
 export const mercadoApi = {
   precos: (filtro: { insumo?: number; termo?: string; base?: string } = {}) =>
@@ -493,7 +520,11 @@ export type Resumo = NumerosResumo & { obra_id: string; venda_id: string; meta_i
   venda: { material: string; mao_obra: string; total: string };
   meta: { material: string; mao_obra: string; equipamento: string; total: string; estimado: boolean };
   bdi_pct: string; lucro_bdi_pct: string; area: string | null; custo_m2: string | null; preco_m2: string | null;
-  prazo: { inicio: string; termino: string; dias_uteis: number; dias_corridos: number } | null };
+  prazo: { inicio: string; termino: string; dias_uteis: number; dias_corridos: number } | null;
+  cub: (CubResumo & { opcoes: CubResumo[] }) | null };
+export type CubResumo = { mes: string; projeto: string; valor: string; dif_preco_pct: string | null; dif_custo_pct: string | null };
+export type PreviaVendaMeta = { custo_antes: string; preco_antes: string; custo_depois: string; preco_depois: string; itens_mudam: number;
+  itens_ligados: number; so_no_meta: string[]; so_na_venda: string[]; orcamento: Orcamento | null };
 export type SimulacaoLucro = { alvo: "margem" | "bdi"; valor: string; lucro_bdi: string; bdi: string; antes: NumerosResumo; depois: NumerosResumo; aplicado: boolean };
 export type Analise = { entendimento: string; documentos: { disciplina: string; situacao: string; observacao: string }[]; faltando: string[];
   incompatibilidades: string[]; premissas: string[]; perguntas: { pergunta: string; motivo: string }[] };
@@ -528,6 +559,8 @@ export const projetoApi = {
   levarPlanilha: (anexo: string) => pedir<Leitura>(`/api/anexos/${anexo}/levar`, { method: "POST" }),
   excluirAnexo: (anexo: string) => pedir<unknown>(`/api/anexos/${anexo}`, { method: "DELETE" }),
   resumo: (obra: string) => pedir<Resumo>(`/api/obras/${obra}/resumo`),
+  vendaPeloMeta: (obra: string, aplicar: boolean, motivo = "") =>
+    pedir<PreviaVendaMeta>(`/api/obras/${obra}/venda-pelo-meta`, json("POST", { aplicar, motivo })),
   lucro: (obra: string, alvo: "margem" | "bdi", valor: string, aplicar = false) =>
     pedir<SimulacaoLucro>(`/api/obras/${obra}/resumo/lucro`, json("POST", { alvo, valor, aplicar })),
   leituras: (obra: string) => pedir<Leitura[]>(`/api/obras/${obra}/leituras`),

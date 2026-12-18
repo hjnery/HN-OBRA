@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Calculator, Check, HardHat, Search, Tags, Trash2 } from "lucide-react";
-import { api, baseHnApi, brl, cod, diaBR, hojeISO, mesBR, ORIGENS_HN, UFS, type Achado, type CalculoMaoObra, type FuncaoHN,
-  type OrigemHN, type PadroesHN, type PrecoHN, type Referencia } from "./api";
+import { Calculator, Check, Gauge, HardHat, Search, Tags, Trash2 } from "lucide-react";
+import { api, baseHnApi, brl, cod, diaBR, hojeISO, mesBR, ORIGENS_HN, ORIGENS_PRODUTIVIDADE, UFS, type Achado, type CalculoMaoObra, type FuncaoHN,
+  type OrigemHN, type OrigemProdutividade, type PadroesHN, type PrecoHN, type ProdutividadeHN, type Referencia } from "./api";
 
-type Aba = "precos" | "mao_obra";
+type Aba = "precos" | "mao_obra" | "produtividade";
 const num = (v: string) => v.replace(/\./g, "").replace(",", ".");
 const br = (v: string | null | undefined) => (v == null ? "" : String(v).replace(".", ","));
 
@@ -20,8 +20,9 @@ export default function BaseHN() {
       <nav className="abas soltas">
         <button className={aba === "precos" ? "ativo" : ""} onClick={() => setAba("precos")}><Tags size={14} /> Materiais e preços</button>
         <button className={aba === "mao_obra" ? "ativo" : ""} onClick={() => setAba("mao_obra")}><HardHat size={14} /> Mão de obra</button>
+        <button className={aba === "produtividade" ? "ativo" : ""} onClick={() => setAba("produtividade")}><Gauge size={14} /> Produtividade</button>
       </nav>
-      {aba === "precos" ? <Precos uf={uf} /> : <MaoObra uf={uf} />}
+      {aba === "precos" ? <Precos uf={uf} /> : aba === "mao_obra" ? <MaoObra uf={uf} /> : <Produtividade uf={uf} />}
     </div>
   );
 }
@@ -277,5 +278,133 @@ function Padroes({ padroes, salvo }: { padroes: PadroesHN; salvo: (p: PadroesHN)
       </div>
       {msg && <div className="mudo">{msg}</div>}
     </details>
+  );
+}
+
+
+const pct = (v: string) => `${br(v)}%`;
+const coef = (v: string) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 4 });
+
+/** Produtividade da equipe HN por serviço, em % da base (vale para todas as UFs: é da equipe, não do preço). */
+function Produtividade({ uf }: { uf: string }) {
+  const [lista, setLista] = useState<ProdutividadeHN[]>([]);
+  const [termo, setTermo] = useState("");
+  const [historico, setHistorico] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const carregar = useCallback(() => baseHnApi.produtividades(termo).then(setLista).catch((e) => setErro(e.message)), [termo]);
+  useEffect(() => { const t = setTimeout(carregar, 150); return () => clearTimeout(t); }, [carregar]);
+  const visiveis = lista.filter((p) => historico || p.vigente || p.situacao === "proposto");
+  const acao = (f: () => Promise<unknown>) => f().then(carregar).catch((e) => setErro(e.message));
+  return (
+    <div className="grade-mercado">
+      <section className="cartao">
+        <div className="cartao-titulo"><Gauge size={15} /> Nova produtividade HN</div>
+        <FormProdutividade uf={uf} salvo={carregar} />
+      </section>
+      <section className="cartao">
+        <div className="cartao-titulo">Produtividade da equipe HN <span className="mudo normal">({lista.filter((p) => p.vigente).length} valendo)</span>
+          <div className="barra-busca curta direita"><Search size={15} /><input placeholder="Serviço ou código" value={termo} onChange={(e) => setTermo(e.target.value)} /></div></div>
+        <label className="marcar pequeno"><input type="checkbox" checked={historico} onChange={(e) => setHistorico(e.target.checked)} /> Mostrar as antigas (histórico)</label>
+        {erro && <div className="faixa erro">{erro}</div>}
+        <div className="tabela-rolagem">
+          <table className="tabela compacta">
+            <thead><tr><th>Serviço</th><th className="num">HN</th><th>Mão de obra (h por unidade)</th><th></th></tr></thead>
+            <tbody>
+              {visiveis.map((p) => (
+                <tr key={p.id} className={p.vigente || p.situacao === "proposto" ? "" : "apagado"}>
+                  <td><div className="mono mudo">{p.base} {p.codigo_texto}</div><div>{p.descricao}</div>
+                    <div className="mudo pequeno">{p.rotulo_origem} · {diaBR(p.data)}{[p.fonte.obra, p.fonte.documento, p.fonte.observacao].filter(Boolean).map((t) => ` · ${t}`).join("")}</div>
+                    {p.situacao === "proposto" ? <span className="estado atencao">para aprovar</span> : p.vigente ? <span className="estado ok">valendo</span> : <span className="estado neutro">histórico</span>}</td>
+                  <td className="num mono forte">{pct(p.produtividade)}</td>
+                  <td className="pequeno">{p.mao_obra.map((m) => (
+                    <div key={m.codigo}><span className="mudo">{m.descricao.slice(0, 34)}</span> <span className="mono">{coef(m.coeficiente)} → <b>{coef(m.coeficiente_hn)}</b> {m.unidade}</span></div>))}</td>
+                  <td className="sem-quebra direita-acoes">
+                    {p.situacao === "proposto" && <button className="btn pequeno primario" title="Aprovar: passa a valer nos orçamentos" aria-label="Aprovar" onClick={() => acao(() => baseHnApi.aprovarProdutividade(p.id))}><Check size={13} /></button>}
+                    <button className="btn pequeno fantasma" title="Excluir" aria-label="Excluir" onClick={() => { if (confirm("Excluir esta produtividade da Base HN?")) acao(() => baseHnApi.excluirProdutividade(p.id)); }}><Trash2 size={13} /></button>
+                  </td>
+                </tr>
+              ))}
+              {visiveis.length === 0 && <tr><td colSpan={4} className="mudo centro">Nenhuma produtividade cadastrada. Comece pelos serviços que mais pesam em mão de obra: alvenaria, reboco, contrapiso, pintura.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function FormProdutividade({ uf, salvo }: { uf: string; salvo: () => void }) {
+  const [refs, setRefs] = useState<Referencia[]>([]);
+  const [q, setQ] = useState("");
+  const [achados, setAchados] = useState<Achado[]>([]);
+  const [alvo, setAlvo] = useState<Achado | null>(null);
+  const [f, setF] = useState({ origem: "medicao" as OrigemProdutividade, produtividade: "100", data: hojeISO(), obra: "", documento: "", observacao: "" });
+  const [erro, setErro] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  useEffect(() => { api.referencias().then(setRefs).catch(() => {}); }, []);
+  const ref = useMemo(() => {
+    const sinapi = refs.filter((r) => r.base === "SINAPI").sort((a, b) => b.mes.localeCompare(a.mes) || (a.regime === "SD" ? -1 : 1));
+    return sinapi.find((r) => r.uf === uf) ?? sinapi[0] ?? null;
+  }, [refs, uf]);
+  useEffect(() => {
+    if (!ref || q.trim().length < 2) { setAchados([]); return; }
+    const t = setTimeout(() => api.busca(q, "composicao", ref.uf, ref.regime, ref.mes, ref.base).then(setAchados).catch(() => setAchados([])), 200);
+    return () => clearTimeout(t);
+  }, [q, ref]);
+  const valor = Number(num(f.produtividade));
+  const horas = valor > 0 ? 100 / valor : null;
+  async function salvar() {
+    if (!alvo) { setErro("escolha o serviço"); return; }
+    setErro(null); setOk(null);
+    try {
+      await baseHnApi.salvarProdutividade({ base: alvo.base, codigo: alvo.codigo, produtividade: num(f.produtividade), origem: f.origem, data: f.data,
+        fonte: { obra: f.obra, documento: f.documento, observacao: f.observacao } });
+      setOk(`Produtividade de ${alvo.descricao.slice(0, 40)} gravada.`);
+      setAlvo(null); setF({ ...f, documento: "", observacao: "" });
+      salvo();
+    } catch (e) { setErro((e as Error).message); }
+  }
+  if (!ref) return <p className="mudo">Importe o SINAPI em Bases de preços para cadastrar produtividades.</p>;
+  return (
+    <div className="form form-preco">
+      {alvo ? (
+        <div className="alvo-preco">
+          <div><span className="mono mudo">{alvo.base} {cod(alvo.base, alvo.codigo)}</span> <b>{alvo.descricao}</b></div>
+          <div className="mudo pequeno mono">unidade {alvo.unidade}<button className="link" onClick={() => setAlvo(null)}>trocar serviço</button></div>
+        </div>
+      ) : (
+        <>
+          <label>Serviço (composição do SINAPI)
+            <div className="barra-busca"><Search size={16} /><input autoFocus placeholder="Código ou palavras (ex.: alvenaria vedacao bloco)" value={q} onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && achados[0]) { setAlvo(achados[0]); setQ(""); } }} /></div></label>
+          {achados.length > 0 && (
+            <div className="tabela-rolagem baixa"><table className="tabela compacta clicavel"><tbody>
+              {achados.slice(0, 30).map((a) => (
+                <tr key={a.codigo} onClick={() => { setAlvo(a); setQ(""); }}>
+                  <td className="mono">{cod(a.base, a.codigo)}</td><td>{a.descricao}</td><td className="mono">{a.unidade}</td></tr>
+              ))}
+            </tbody></table></div>
+          )}
+        </>
+      )}
+      <div className="form-linha" style={{ flexWrap: "wrap" }}>
+        <label>Produtividade (% da base)<input className="curto num mono" inputMode="decimal" value={f.produtividade} onChange={(e) => setF({ ...f, produtividade: e.target.value })} /></label>
+        <label>Data<input type="date" value={f.data} max={hojeISO()} onChange={(e) => setF({ ...f, data: e.target.value })} /></label>
+      </div>
+      {horas != null && <p className="mudo pequeno">{valor === 100 ? "100% = a equipe rende igual à base." : `Com ${pct(num(f.produtividade))}, a mão de obra fica em ${(horas * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% das horas da base: custo, duração no cronograma e equipe mudam juntos.`}</p>}
+      <label>Origem
+        <div className="segmentado" style={{ flexWrap: "wrap", width: "auto" }}>{(Object.keys(ORIGENS_PRODUTIVIDADE) as OrigemProdutividade[]).map((o) => (
+          <button key={o} type="button" className={f.origem === o ? "ativo" : ""} onClick={() => setF({ ...f, origem: o })}>{ORIGENS_PRODUTIVIDADE[o]}</button>))}</div>
+      </label>
+      <div className="form-linha">
+        <label className="cresce">Obra medida<input value={f.obra} placeholder="Ex.: Canil NOC" onChange={(e) => setF({ ...f, obra: e.target.value })} /></label>
+        <label className="cresce">Documento<input value={f.documento} placeholder="diário de obra, planilha" onChange={(e) => setF({ ...f, documento: e.target.value })} /></label>
+      </div>
+      <label>Observação<input value={f.observacao} placeholder="Ex.: 12 m² por dia por pedreiro, com 1 servente para 2 pedreiros" onChange={(e) => setF({ ...f, observacao: e.target.value })} /></label>
+      <p className="mudo pequeno">Nenhum orçamento muda sozinho: na obra, aba Mercado, use “Aplicar produtividade HN”, com prévia.</p>
+      {erro && <div className="faixa erro">{erro}</div>}
+      {ok && <div className="faixa ok">{ok}</div>}
+      <div className="acoes"><button className="btn primario" onClick={salvar}>Gravar na Base HN</button></div>
+    </div>
   );
 }

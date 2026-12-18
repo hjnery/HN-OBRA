@@ -87,7 +87,25 @@ def resumo(con: sqlite3.Connection, obra_id: str) -> dict:
             "preco_mao_obra": venda["totais"]["preco_total_mao_obra"],
             "bdi_pct": venda["bdi"]["geral"]["bdi"], "lucro_bdi_pct": venda["bdi"]["geral"]["lucro"],
             "area": obra.get("area") or None, "custo_m2": por_m2(r.custo_meta), "preco_m2": por_m2(r.preco_venda),
-            "prazo": _prazo(con, obra_id)} | _numeros(r)
+            "prazo": _prazo(con, obra_id), "cub": _cub(con, venda["uf"], por_m2(r.preco_venda), por_m2(r.custo_meta))} | _numeros(r)
+
+
+def _cub(con: sqlite3.Connection, uf: str, preco_m2: str | None, custo_m2: str | None) -> dict | None:
+    """Conferência com o CUB do mês mais recente cadastrado na UF (Mercado › CUB): preço e custo por m² da obra contra
+    cada projeto-padrão. Na obra particular é a régua do mercado; o CUB não inclui fundação, BDI e outros itens da NBR
+    12721, então a diferença é para ler, não para igualar."""
+    if not preco_m2:
+        return None
+    linhas = con.execute("""SELECT mes, projeto, valor FROM cub WHERE uf=? AND excluido_em IS NULL
+                            AND mes=(SELECT MAX(mes) FROM cub WHERE uf=? AND excluido_em IS NULL) ORDER BY projeto""",
+                         (uf, uf)).fetchall()
+
+    def dif(valor_m2: str | None, cub: Decimal) -> str | None:
+        return None if not valor_m2 else _texto(arredondar((Decimal(valor_m2) - cub) * 100 / cub, 2, Modo.ARREDONDAR))
+
+    opcoes = [{"mes": m, "projeto": p, "valor": v, "dif_preco_pct": dif(preco_m2, Decimal(v)),
+               "dif_custo_pct": dif(custo_m2, Decimal(v))} for m, p, v in linhas if Decimal(v) > 0]
+    return opcoes[0] | {"opcoes": opcoes} if opcoes else None
 
 
 def lucro_desejado(con: sqlite3.Connection, obra_id: str, dados: dict) -> dict:

@@ -11,6 +11,7 @@ Estrutura:
   substituicao_preco                preço de insumo trocado num orçamento, com a fonte (troca em lote)
   fornecedor / preco_mercado / cub  base própria de preços de mercado (ver `hnobra.dados.mercado`)
   preco_hn                          Base HN: preço que a HN paga, por insumo e UF (ver `hnobra.dados.base_hn`)
+  produtividade_hn                  Base HN: produtividade da equipe HN por serviço, em % da base
   calendario / feriado / tarefa / tarefa_item / dependencia / linha_base   cronograma (ver `hnobra.dados.planejamento`)
 
 O orçamento meta é outro `orcamento` da mesma obra (tipo "meta"), sem BDI; cada linha aponta a linha de venda
@@ -80,6 +81,10 @@ CREATE TABLE IF NOT EXISTS preco_hn ({_P}, base TEXT NOT NULL, insumo INTEGER NO
     unidade TEXT NOT NULL, uf TEXT NOT NULL, preco TEXT NOT NULL, origem TEXT NOT NULL, data TEXT NOT NULL, validade TEXT,
     fonte TEXT NOT NULL, situacao TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_preco_hn ON preco_hn (base, insumo, uf);
+CREATE TABLE IF NOT EXISTS produtividade_hn ({_P}, base TEXT NOT NULL, codigo INTEGER NOT NULL, descricao TEXT NOT NULL,
+    unidade TEXT NOT NULL, produtividade TEXT NOT NULL, origem TEXT NOT NULL, data TEXT NOT NULL, fonte TEXT NOT NULL,
+    situacao TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_produtividade_hn ON produtividade_hn (base, codigo);
 CREATE TABLE IF NOT EXISTS calendario ({_P}, obra_id TEXT NOT NULL UNIQUE REFERENCES obra(id), inicio TEXT NOT NULL,
     jornada TEXT NOT NULL, chuva_meses TEXT NOT NULL, chuva_fator TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS feriado ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), data TEXT NOT NULL, nome TEXT NOT NULL,
@@ -1272,6 +1277,59 @@ def criar_meta(con: sqlite3.Connection, obra_id: str) -> dict:
             _inserir(con, "substituicao_preco", orcamento_id=meta_id, **t)
         _historico(con, meta_id, "orcamento", meta_id, "Orçamento meta", "criado", None, "cópia do orçamento de venda")
     return obter_obra(con, obra_id)
+
+
+_SERVICO_DO_ITEM = ("origem_tipo", "base", "uf", "mes", "regime", "codigo", "unidade", "composicao_hn_id", "preco_trocado",
+                    "preco_hn", "custo_material", "custo_mao_obra", "custo_equipamento")
+
+
+def venda_pelo_meta(con: sqlite3.Connection, obra_id: str, aplicar: bool, motivo: str = "") -> dict:
+    """Obra particular: a venda passa a ter o custo do meta (preços e serviços da HN) + o BDI da venda.
+
+    Cada item da venda ligado a um item do meta recebe o serviço e o custo unitário dele; as trocas de preço do meta
+    (com a fonte) passam para a venda. Quantidade, EAP e BDI da venda não mudam. Item só de um lado fica como está e
+    aparece na prévia. Sem `aplicar`, só a prévia. Em licitação não: a venda segue a base oficial (art. 23, § 2º)."""
+    obra = obter_obra(con, obra_id)
+    if obra["modo"] == "licitacao":
+        raise Invalido("modo licitação: o preço de referência da venda segue a base oficial (art. 23, § 2º, da Lei "
+                       "14.133/2021); a venda não sai do custo do meta")
+    ids = {o["tipo"]: o["id"] for o in obra["orcamentos"]}
+    if "meta" not in ids:
+        raise Invalido("crie o orçamento meta primeiro (aba Meta): a venda sai do custo dele")
+    venda, meta = _orcamento(con, ids["venda"]), ids["meta"]
+    nos_venda, nos_meta = _nos_do_banco(con, venda["id"]), _nos_do_banco(con, meta)
+    por_venda = {n["venda_id"]: n for n in nos_meta if n["tipo"] == "item" and n["venda_id"]}
+    itens_venda = [n for n in nos_venda if n["tipo"] == "item"]
+    pares = [(v, por_venda[v["id"]]) for v in itens_venda if v["id"] in por_venda]
+    mudam = [(v, m) for v, m in pares if any(str(v[c] or "") != str(m[c] or "") for c in _SERVICO_DO_ITEM)]
+    ligados = {v["id"] for v in itens_venda}
+    so_no_meta = [n["descricao"] for n in nos_meta if n["tipo"] == "item" and n["venda_id"] not in ligados]
+    so_na_venda = [v["descricao"] for v in itens_venda if v["id"] not in por_venda]
+    custos = {v["id"]: Custos(Decimal(m["custo_material"]), Decimal(m["custo_mao_obra"]), Decimal(m["custo_equipamento"]))
+              for v, m in pares}
+    bdi = {t: calcular_bdi(c) for t, c in _componentes(con, venda["id"]).items()}
+    modo, desconto = Modo(venda["arredondamento"]), desconto_de(venda)
+    antes = calcular(_entrada(nos_venda), bdi, modo, desconto)
+    depois = calcular(_entrada(nos_venda, custos), bdi, modo, desconto)
+    saida = {"custo_antes": _texto(antes.custo_total), "preco_antes": _texto(antes.preco_total),
+             "custo_depois": _texto(depois.custo_total), "preco_depois": _texto(depois.preco_total),
+             "itens_mudam": len(mudam), "itens_ligados": len(pares), "so_no_meta": so_no_meta, "so_na_venda": so_na_venda,
+             "orcamento": None}
+    if not aplicar:
+        return saida
+    motivo = motivo.strip() or "venda pelo custo do meta (obra particular)"
+    with con:
+        for v, m in mudam:
+            con.execute(f"UPDATE item_orcamento SET {', '.join(f'{c}=?' for c in _SERVICO_DO_ITEM)}, alterado_em=? "
+                        "WHERE id=? AND excluido_em IS NULL",
+                        (*[m[c] for c in _SERVICO_DO_ITEM], agora(), v["item_id"]))
+        _excluir(con, "substituicao_preco", "orcamento_id=?", venda["id"])
+        for t in _linhas(con, "SELECT insumo, preco, fonte, motivo FROM substituicao_preco WHERE orcamento_id=? "
+                              "AND excluido_em IS NULL", meta):
+            _inserir(con, "substituicao_preco", orcamento_id=venda["id"], **t)
+        _historico(con, venda["id"], "orcamento", venda["id"], "Orçamento de venda", "custo",
+                   saida["custo_antes"], saida["custo_depois"], motivo)
+    return saida | {"orcamento": montar(con, venda["id"])}
 
 
 def margem(con: sqlite3.Connection, obra_id: str) -> dict:

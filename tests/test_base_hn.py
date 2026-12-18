@@ -178,3 +178,95 @@ def test_epi_e_alimentacao_nao_sao_funcoes(cliente):
     assert 37370 not in codigos and 43489 not in codigos
     r = cliente.post("/api/base-hn/mao-obra", json={"insumo": 37370, "uf": "PI", "forma": "hora", "valor": "3", "encargos": "0"})
     assert r.status_code == 422
+
+
+# ---------------------------------------------------------------- produtividade HN (fase 3)
+
+def _produtividade(cliente, **extra):
+    dados = {"codigo": 103328, "produtividade": "125", "origem": "medicao", "data": "2026-12-01",
+             "fonte": {"observacao": "medido na obra Casa X: 12 m²/dia por pedreiro"}} | extra
+    return cliente.post("/api/base-hn/produtividades", json=dados)
+
+
+def _comp_hn(cliente, id):
+    return ok(cliente.get(f"/api/composicoes-hn/{id}"))
+
+
+def test_produtividade_guarda_a_fonte_e_mostra_as_horas_da_base(cliente):
+    p = ok(_produtividade(cliente))
+    assert (p["codigo"], p["base"], p["produtividade"], p["situacao"]) == (103328, "SINAPI", "125", "aprovado")
+    assert "ALVENARIA" in p["descricao"].upper() and p["unidade"] == "M2"
+    linha = next(l for l in ok(cliente.get("/api/base-hn/produtividades"))["produtividades"] if l["id"] == p["id"])
+    assert linha["vigente"]
+    # mão de obra da composição: horas da base e com a produtividade HN
+    assert {m["codigo"] for m in linha["mao_obra"]} == {88309, 88316}
+    for m in linha["mao_obra"]:
+        assert D(m["coeficiente_hn"]) == (D(m["coeficiente"]) / D("1.25")).quantize(D("0.0000001")).normalize()
+
+
+def test_produtividade_invalida_da_erro_claro(cliente):
+    assert _produtividade(cliente, produtividade="40").status_code == 422
+    assert _produtividade(cliente, fonte={}).status_code == 422
+    assert _produtividade(cliente, origem="chute").status_code == 422
+    assert _produtividade(cliente, codigo=999999).status_code == 404
+
+
+def test_aplicar_produtividade_no_meta_com_previa(casa):
+    cliente, obra, venda = casa
+    meta = _meta(cliente, obra)
+    ok(_produtividade(cliente))
+    antes = _item(cliente, meta, 103328)
+    previa = ok(cliente.post(f"/api/orcamentos/{meta}/produtividade", json={"aplicar": False}))
+    linha = next(l for l in previa["itens"] if l["no_id"] == antes["id"])
+    assert linha["produtividade"] == "125"
+    assert D(linha["custo_depois"]) < D(linha["custo_antes"]) == D(antes["custo_total"])
+    assert D(linha["horas_depois"]) < D(linha["horas_antes"])
+    assert _item(cliente, meta, 103328)["origem"]["tipo"] == "COMPOSICAO"  # a prévia não grava
+    r = ok(cliente.post(f"/api/orcamentos/{meta}/produtividade", json={"aplicar": True}))
+    novo = next(l for l in r["orcamento"]["linhas"] if l["id"] == antes["id"])
+    assert novo["origem"]["tipo"] == "HN"
+    assert D(novo["custo_total"]) == D(linha["custo_depois"])
+    assert D(novo["custo_material"]) == D(antes["custo_material"])  # material não muda
+    comp = _comp_hn(cliente, novo["origem"]["composicao_hn_id"])
+    coef = {i["codigo"]: D(i["coeficiente"]) for i in comp["itens"]}
+    base = {m["codigo"]: D(m["coeficiente"]) for m in ok(cliente.get("/api/base-hn/produtividades"))["produtividades"][0]["mao_obra"]}
+    for codigo, c in base.items():
+        assert coef[codigo] == (c / D("1.25")).quantize(D("0.0000001")).normalize()
+    # a venda não muda
+    assert _item(cliente, venda, 103328)["origem"]["tipo"] == "COMPOSICAO"
+
+
+def test_produtividade_reusa_a_mesma_composicao_hn(casa):
+    cliente, obra, venda = casa
+    meta = _meta(cliente, obra)
+    ok(_produtividade(cliente))
+    no_meta, no_venda = _item(cliente, meta, 103328)["id"], _item(cliente, venda, 103328)["id"]
+    m = ok(cliente.post(f"/api/orcamentos/{meta}/produtividade", json={"aplicar": True}))["orcamento"]
+    v = ok(cliente.post(f"/api/orcamentos/{venda}/produtividade", json={"aplicar": True}))["orcamento"]
+    hn_meta = next(l for l in m["linhas"] if l["id"] == no_meta)["origem"]["composicao_hn_id"]
+    assert hn_meta == next(l for l in v["linhas"] if l["id"] == no_venda)["origem"]["composicao_hn_id"]
+    assert sum("PRODUTIVIDADE HN" in c["descricao"] for c in ok(cliente.get("/api/composicoes-hn"))) == 1
+
+
+def test_produtividade_proposta_so_vale_depois_de_aprovada(casa):
+    cliente, obra, _ = casa
+    meta = _meta(cliente, obra)
+    p = ok(_produtividade(cliente, situacao="proposto"))
+    assert ok(cliente.post(f"/api/orcamentos/{meta}/produtividade", json={"aplicar": False}))["itens"] == []
+    ok(cliente.post(f"/api/base-hn/produtividades/{p['id']}/aprovar"))
+    assert len(ok(cliente.post(f"/api/orcamentos/{meta}/produtividade", json={"aplicar": False}))["itens"]) == 1
+
+
+def test_licitacao_nao_aplica_produtividade_na_venda(cliente):
+    obra = ok(cliente.post("/api/obras", json={"nome": "Escola", "municipio": "Teresina", "uf": "PI", "tipologia": "outra",
+                                               "modo": "licitacao", "base": "SINAPI", "mes": "2026-11", "regime": "SD"}))
+    venda = obra["orcamentos"][0]["id"]
+    ok(cliente.put(f"/api/orcamentos/{venda}/bdi", json={"geral": BDI_REFERENCIA}))
+    etapa = ok(cliente.post(f"/api/orcamentos/{venda}/nos", json={"tipo": "grupo", "descricao": "Paredes"}))["novo_id"]
+    ok(cliente.post(f"/api/orcamentos/{venda}/nos", json={"tipo": "item", "pai_id": etapa, "quantidade": "10",
+                                                           "origem": {"tipo": "COMPOSICAO", "codigo": 103328}}))
+    ok(_produtividade(cliente))
+    r = cliente.post(f"/api/orcamentos/{venda}/produtividade", json={"aplicar": False})
+    assert r.status_code == 422 and "licitação" in r.json()["detail"]
+    meta = _meta(cliente, obra)
+    assert len(ok(cliente.post(f"/api/orcamentos/{meta}/produtividade", json={"aplicar": True}))["orcamento"]["linhas"]) > 0

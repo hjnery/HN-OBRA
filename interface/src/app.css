@@ -37,6 +37,7 @@ h1 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -.01em; }
 h2 { margin: 4px 0; font-size: 16px; font-weight: 600; line-height: 1.35; }
 .sub { margin: 4px 0 0; color: var(--texto-2); }
 .acoes { display: flex; gap: 8px; }
+.pagina-topo.quebra { flex-wrap: wrap; } .pagina-topo.quebra > div:first-child { flex: 1 1 420px; } .acoes-topo { flex-shrink: 0; align-items: flex-start; } .acoes-topo > .btn { white-space: nowrap; }
 .btn { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--linha-2); background: var(--painel); cursor: pointer; font-weight: 500; }
 .btn:hover:not(:disabled) { border-color: var(--acento); }
 .btn.primario { background: var(--acento); border-color: var(--acento); color: #fff; }

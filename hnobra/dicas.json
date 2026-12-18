@@ -581,6 +581,36 @@
       "tela": "obra-orcamento",
       "titulo": "Mão de obra por empreitada",
       "texto": "No detalhe do item, “Empreitada” tira a mão de obra da composição (pedreiro, servente…) e põe o preço do empreiteiro por m², m³ ou unidade. Material e equipamento continuam os da base. É o jeito usual de orçar obra particular."
+    },
+    {
+      "tela": "base-hn",
+      "titulo": "Produtividade da equipe HN",
+      "texto": "Na aba Produtividade, informe quanto a equipe HN rende num serviço em % da base: 125% = faz em 80% das horas. Vale para todos os estados. Na obra, aba Mercado, “Produtividade HN” mostra a prévia: custo, duração no cronograma e equipe mudam juntos."
+    },
+    {
+      "tela": "base-hn",
+      "titulo": "Produtividade só com fonte",
+      "texto": "Anote de onde veio o número: a obra medida, o diário de obra ou a experiência da equipe. Comece pelos serviços com mais mão de obra (alvenaria, reboco, contrapiso, pintura). Se a produtividade geral do calendário não for 100%, ela se soma à do serviço."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "Produtividade HN nos serviços",
+      "texto": "“Produtividade HN” troca cada serviço com produtividade aprovada na Base HN por uma composição HN igual à oficial, com a mão de obra dividida pela produtividade. Na venda em licitação fica bloqueado: use no meta."
+    },
+    {
+      "tela": "obra-resumo",
+      "titulo": "Venda pelo custo real",
+      "texto": "Na obra particular, “Venda pelo custo real” leva para a venda os serviços e preços do meta (Base HN, produtividade, empreitada) e mantém o BDI da venda. Mostra a prévia antes; quantidades e etapas não mudam."
+    },
+    {
+      "tela": "obra-resumo",
+      "titulo": "Conferência com o CUB",
+      "texto": "Com a área da obra e o CUB do Sinduscon cadastrado em Mercado › CUB, o Resumo mostra o preço e o custo por m² contra o projeto-padrão escolhido. O CUB não inclui fundação, projetos e BDI: é régua de mercado, não meta."
+    },
+    {
+      "tela": "bases",
+      "titulo": "Outras bases pela planilha",
+      "texto": "ORSE, SEINFRA, SETOP, SBC, TCPO ou outra base entram por “Outra base (planilha)”. Baixe o modelo, cole insumos, composições e itens nas abas e importe. Título de coluna diferente, código repetido ou item que não existe dá erro claro e nada é gravado."
     }
   ]
 }

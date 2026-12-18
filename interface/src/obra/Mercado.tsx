@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRightLeft, ChevronDown, ChevronRight, Plus, Scale, Search, Trash2, Undo2, Wallet, X } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, ChevronRight, Gauge, Plus, Scale, Search, Trash2, Undo2, Wallet, X } from "lucide-react";
 import { baseHnApi, brl, cod, diaBR, FONTES, mercadoApi, mesBR, obrasApi, pct, projetoApi, qtd, type ComparativoMercado, type InsumoMercado, type Obra, type Orcamento,
-  type PedidoTroca, type PrecoMercado, type ResultadoTroca } from "../api";
+  type PedidoTroca, type PrecoMercado, type PreviaProdutividade, type ResultadoTroca } from "../api";
 import Estado from "../Estado";
 import FormPreco, { type InsumoFixo } from "../FormPreco";
 import { useEsc } from "./Orcamento";
@@ -27,6 +27,7 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
   const [previa, setPrevia] = useState<{ pedido: PedidoTroca[]; r: ResultadoTroca; titulo: string } | null>(null);
   const [motivo, setMotivo] = useState("");
   const [cotacao, setCotacao] = useState<string | null>(null);
+  const [prod, setProd] = useState<PreviaProdutividade | null>(null);
 
   async function pedirCotacao() {
     try {
@@ -72,6 +73,16 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
       if (r.orcamento) (orc.tipo === "meta" ? setMeta : setVenda)(r.orcamento);
       setPrevia(null); setSel(new Set()); carregar();
     } catch (e) { setErro((e as Error).message); setPrevia(null); }
+  }
+  async function simularProdutividade() {
+    try { setProd(await baseHnApi.aplicarProdutividade(orc.id, false)); setPrevia(null); setErro(null); } catch (e) { setErro((e as Error).message); }
+  }
+  async function aplicarProdutividade() {
+    try {
+      const r = await baseHnApi.aplicarProdutividade(orc.id, true);
+      if (r.orcamento) (orc.tipo === "meta" ? setMeta : setVenda)(r.orcamento);
+      setProd(null); carregar();
+    } catch (e) { setErro((e as Error).message); setProd(null); }
   }
   const alternar = (c: number) => { const n = new Set(sel); n.has(c) ? n.delete(c) : n.add(c); setSel(n); };
   const t = dados?.totais;
@@ -131,6 +142,9 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
                     onClick={() => simular(selHN.map((insumo) => ({ insumo, fonte: "base_hn" })), `Usar a Base HN em ${selHN.length} insumo${selHN.length > 1 ? "s" : ""}`)}
                     title={sel.size ? "Usa o preço da Base HN nos selecionados que têm preço HN; mostra a prévia antes" : "Usa o preço da Base HN em todos os insumos que têm preço HN; mostra a prévia antes"}>
                     <Wallet size={14} /> {sel.size ? "Usar Base HN nos selecionados" : "Usar a Base HN em tudo"}{selHN.length > 0 && ` (${selHN.length})`}</button>
+                  <button className="btn pequeno" disabled={licitacaoVenda} onClick={simularProdutividade}
+                    title={licitacaoVenda ? "Licitação: a venda usa a composição oficial; aplique no orçamento meta" : "Usa a produtividade da equipe HN (Base HN › Produtividade) nos serviços; mostra a prévia antes"}>
+                    <Gauge size={14} /> Produtividade HN</button>
                   <button className="btn pequeno" disabled={selMercado.length === 0}
                     onClick={() => simular(selMercado.map((insumo) => ({ insumo, fonte: "mercado" })), `Usar preço de mercado em ${selMercado.length} insumo${selMercado.length > 1 ? "s" : ""}`)}
                     title={licitacaoVenda ? "Bloqueado no orçamento de venda em licitação" : "Mostra a prévia do impacto antes de aplicar"}>
@@ -187,6 +201,32 @@ export default function Mercado({ obra, venda, meta, setVenda, setMeta }: {
             <button className="fechar" onClick={() => setForm(null)}><X size={18} /></button></div>
           <FormPreco insumo={form} base={orc.base} cidade={obra.municipio ?? undefined} salvo={carregar} cancelar={() => setForm(null)} />
           <FecharComEsc fechar={() => setForm(null)} />
+        </aside>
+      )}
+      {prod && (
+        <aside className="painel-lateral">
+          <div className="painel-cab"><div><div className="mono mudo">Prévia · orçamento {orc.tipo === "meta" ? "meta" : "de venda"}</div><h2>Produtividade da equipe HN</h2></div>
+            <button className="fechar" onClick={() => setProd(null)}><X size={18} /></button></div>
+          {prod.itens.length === 0 ? <p className="mudo">Nenhum serviço deste orçamento tem produtividade aprovada na Base HN. Cadastre em Base HN › Produtividade.</p> : <>
+            <div className="previa-totais">
+              <div><span>Custo hoje</span><b className="mono">{brl(prod.totais.custo_antes)}</b></div>
+              <div><span>Custo depois</span><b className="mono">{brl(prod.totais.custo_depois)}</b></div>
+              <div><span>Mão de obra</span><b className="mono">{qtd(prod.totais.horas_antes)} → {qtd(prod.totais.horas_depois)} h</b></div>
+            </div>
+            <table className="tabela compacta">
+              <thead><tr><th>Serviço</th><th className="num">HN</th><th className="num">Horas</th><th className="num">Total</th></tr></thead>
+              <tbody>{prod.itens.map((i) => (
+                <tr key={i.no_id}><td><span className="mono mudo">{cod(orc.base, i.codigo)}</span><div className="duas-linhas">{i.descricao}</div>
+                  <div className="mudo pequeno">{i.origem} · {diaBR(i.data)}</div></td>
+                  <td className="num mono">{i.produtividade.replace(".", ",")}%</td>
+                  <td className="num mono sem-quebra">{qtd(i.horas_antes)} → <b>{qtd(i.horas_depois)}</b></td>
+                  <td className="num mono sem-quebra">{brl(i.custo_antes)} → <b>{brl(i.custo_depois)}</b></td></tr>
+              ))}</tbody>
+            </table>
+            <p className="mudo pequeno">Cada serviço passa a usar uma composição HN igual à oficial, com a mão de obra dividida pela produtividade da equipe. A duração no cronograma e o quadro da equipe mudam junto. Se a produtividade geral do calendário (Planejamento) estiver diferente de 100%, ela se soma a esta.</p>
+            <div className="acoes"><button className="btn primario" onClick={aplicarProdutividade}>Aplicar no orçamento {orc.tipo === "meta" ? "meta" : "de venda"}</button><button className="btn" onClick={() => setProd(null)}>Cancelar</button></div>
+          </>}
+          <FecharComEsc fechar={() => setProd(null)} />
         </aside>
       )}
       {previa && (

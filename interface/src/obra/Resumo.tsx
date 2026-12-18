@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Calculator, PieChart } from "lucide-react";
-import { brl, diaBR, mesBR, pct, projetoApi, REGIMES, type NumerosResumo, type Obra, type Resumo, type SimulacaoLucro } from "../api";
+import { ArrowRightLeft, Calculator, PieChart, Ruler } from "lucide-react";
+import { brl, diaBR, mesBR, pct, projetoApi, REGIMES, type NumerosResumo, type Obra, type PreviaVendaMeta, type Resumo, type SimulacaoLucro } from "../api";
 
 /** Números macro da obra, sem conta à mão, e o ajuste do preço de venda pelo lucro desejado. */
 export default function ResumoObra({ obra, recarregar, irPara }: { obra: Obra; recarregar: () => void; irPara: (aba: string) => void }) {
@@ -58,6 +58,8 @@ export default function ResumoObra({ obra, recarregar, irPara }: { obra: Obra; r
         <p className="mudo pequeno">Lucro previsto = preço de venda − custo real − despesas indiretas − tributos. As despesas indiretas e os tributos seguem as taxas do BDI.
           É o lucro que sobra se a obra custar o que está no meta; o “lucro do BDI” é só a taxa usada para formar o preço.</p>
       </section>
+      {obra.modo !== "licitacao" && <VendaPeloMeta obra={obra} r={r} aplicado={() => { carregar(); recarregar(); }} />}
+      <ConferenciaCub r={r} irPara={irPara} />
       <LucroDesejado obra={obra} r={r} aplicado={() => { carregar(); recarregar(); }} />
     </div>
   );
@@ -133,6 +135,72 @@ function LucroDesejado({ obra, r, aplicado }: { obra: Obra; r: Resumo; aplicado:
             : <div className="acoes"><button className="btn primario" disabled={ocupado} onClick={() => simular(true)}>Aplicar ao orçamento de venda</button>
               <span className="mudo pequeno">A previsão arredonda o total; ao aplicar, cada item é recalculado e o centavo final pode variar.</span></div>}
         </>)}
+    </section>
+  );
+}
+
+
+/** Obra particular: a venda sai do custo real da HN (meta, com Base HN, produtividade e empreitada) + BDI. */
+function VendaPeloMeta({ obra, r, aplicado }: { obra: Obra; r: Resumo; aplicado: () => void }) {
+  const [p, setP] = useState<PreviaVendaMeta | null>(null);
+  const [motivo, setMotivo] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  if (!r.meta_id) return null;
+  const igual = Number(r.custo_direto) === Number(r.custo_meta);
+  async function simular() {
+    try { setP(await projetoApi.vendaPeloMeta(obra.id, false)); setErro(null); } catch (e) { setErro((e as Error).message); }
+  }
+  async function aplicar() {
+    try { await projetoApi.vendaPeloMeta(obra.id, true, motivo); setP(null); aplicado(); } catch (e) { setErro((e as Error).message); }
+  }
+  const dif = p ? Number(p.preco_depois) - Number(p.preco_antes) : 0;
+  return (
+    <section className="cartao">
+      <div className="cartao-titulo"><ArrowRightLeft size={16} /> Venda pelo custo real (obra particular)</div>
+      <p className="mudo">Hoje a venda custa R$ {brl(r.custo_direto)} sem BDI e o meta, R$ {brl(r.custo_meta)}.
+        {igual ? " Os dois já estão iguais." : " Na obra particular, a venda pode sair do custo real da HN (preços da Base HN, produtividade e empreitada do meta) mais o BDI da venda."}</p>
+      {!p ? <div className="acoes"><button className="btn" disabled={igual} onClick={simular}>Ver a prévia</button></div> : (
+        <div className="form">
+          <div className="previa-totais">
+            <div><span>Custo da venda</span><b className="mono">{brl(p.custo_antes)} → {brl(p.custo_depois)}</b></div>
+            <div><span>Preço de venda</span><b className="mono">{brl(p.preco_antes)} → {brl(p.preco_depois)}</b></div>
+            <div><span>Diferença</span><b className={`mono ${dif <= 0 ? "positivo" : "negativo"}`}>{dif > 0 ? "+" : ""}{brl(dif.toFixed(2))}</b></div>
+          </div>
+          <p className="mudo pequeno">{p.itens_mudam} de {p.itens_ligados} itens passam a ter o serviço e o custo unitário do meta; as trocas de preço do meta (com a fonte) vão junto.
+            Quantidades, etapas e BDI da venda não mudam. O orçamento fica com revisão pendente.</p>
+          {p.so_no_meta.length > 0 && <div className="faixa atencao">Só no meta (não entram na venda): {p.so_no_meta.slice(0, 5).join("; ")}{p.so_no_meta.length > 5 ? "…" : ""}</div>}
+          {p.so_na_venda.length > 0 && <div className="faixa atencao">Só na venda (ficam como estão): {p.so_na_venda.slice(0, 5).join("; ")}{p.so_na_venda.length > 5 ? "…" : ""}</div>}
+          <label>Motivo (vai para o histórico)<input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: proposta ao cliente pelo custo HN" /></label>
+          <div className="acoes"><button className="btn primario" onClick={aplicar}>Aplicar na venda</button><button className="btn" onClick={() => setP(null)}>Cancelar</button></div>
+        </div>
+      )}
+      {erro && <div className="faixa erro">{erro}</div>}
+    </section>
+  );
+}
+
+/** Preço e custo por m² contra o CUB da UF: a régua do mercado na obra particular. */
+function ConferenciaCub({ r, irPara }: { r: Resumo; irPara: (aba: string) => void }) {
+  const [projeto, setProjeto] = useState<string | null>(null);
+  if (!r.area) return null;
+  const c = r.cub ? (r.cub.opcoes.find((o) => o.projeto === projeto) ?? r.cub) : null;
+  const leitura = (v: string | null) => (v == null ? "" : `${Number(v) > 0 ? "+" : ""}${pct(v)} do CUB`);
+  return (
+    <section className="cartao">
+      <div className="cartao-titulo"><Ruler size={16} /> Conferência com o CUB</div>
+      {!c || !r.cub ? <p className="mudo">Cadastre o CUB do Sinduscon de {r.uf} em Mercado › CUB para comparar o preço por m² desta obra.
+        <button className="link" onClick={() => irPara("mercado")}>Ir para Mercado</button></p> : <>
+        <div className="form-linha">
+          <label>Projeto-padrão <select style={{ marginLeft: 6 }} value={c.projeto} onChange={(e) => setProjeto(e.target.value)}>
+            {r.cub.opcoes.map((o) => <option key={o.projeto}>{o.projeto}</option>)}</select></label>
+          <span className="mudo pequeno">CUB {r.uf} {mesBR(c.mes)}: R$ {brl(c.valor)}/m²</span>
+        </div>
+        <div className="kpis">
+          <Kpi rotulo="Preço de venda por m²" valor={r.preco_m2 ?? undefined} nota={leitura(c.dif_preco_pct)} />
+          <Kpi rotulo="Custo real por m²" valor={r.custo_m2 ?? undefined} nota={leitura(c.dif_custo_pct)} />
+        </div>
+        <p className="mudo pequeno">O CUB (NBR 12721) não inclui fundação, instalações especiais, projetos, BDI e outros itens. Use como régua de mercado: diferença grande pede conferir quantidades e preços, não igualar ao CUB.</p>
+      </>}
     </section>
   );
 }

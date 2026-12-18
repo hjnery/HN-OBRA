@@ -64,3 +64,16 @@ def e_mao_de_obra(material: Decimal, mao_obra: Decimal, equipamento: Decimal) ->
     (ex.: "pedreiro com encargos complementares", que leva também EPI e ferramentas)."""
     total = material + mao_obra + equipamento
     return total > 0 and mao_obra * 2 > total
+
+
+PRODUTIVIDADE_MIN = Decimal(50)
+PRODUTIVIDADE_MAX = Decimal(300)
+
+
+def coeficiente_produtivo(coeficiente: Decimal, produtividade: Decimal) -> Decimal:
+    """Coeficiente de mão de obra (h por unidade do serviço) com a produtividade da equipe HN, em % da base:
+    125 = a equipe faz o serviço em 80% das horas da base. Coeficiente com até 7 casas, como a base publica."""
+    if not PRODUTIVIDADE_MIN <= produtividade <= PRODUTIVIDADE_MAX:
+        raise ValueError(f"produtividade de {PRODUTIVIDADE_MIN} a {PRODUTIVIDADE_MAX}% da base "
+                         "(100 = igual à base; 125 = rende um quarto a mais)")
+    return (coeficiente * 100 / produtividade).quantize(Decimal("0.0000001")).normalize()

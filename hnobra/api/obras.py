@@ -114,6 +114,11 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         with bancos() as (con, _):
             return obras.margem(con, obra_id)
 
+    @r.post("/obras/{obra_id}/venda-pelo-meta")
+    def venda_pelo_meta(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return obras.venda_pelo_meta(con, obra_id, bool(dados.get("aplicar")), str(dados.get("motivo") or ""))
+
     # ---- resumo da obra e lucro desejado
     @r.get("/obras/{obra_id}/resumo")
     def resumo_da_obra(obra_id: str):
@@ -372,6 +377,32 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
     def base_hn_de_mercado(dados: dict):
         with bancos() as (con, con_bases):
             return base_hn.de_mercado(con, con_bases, dados)
+
+    @r.get("/base-hn/produtividades")
+    def base_hn_produtividades(termo: str = "", base: str | None = None):
+        with bancos() as (con, con_bases):
+            return {"produtividades": base_hn.produtividades(con, con_bases, termo, base.upper() if base else None)}
+
+    @r.post("/base-hn/produtividades")
+    def base_hn_salvar_produtividade(dados: dict):
+        with bancos() as (con, con_bases):
+            return base_hn.salvar_produtividade(con, con_bases, dados)
+
+    @r.post("/base-hn/produtividades/{id}/aprovar")
+    def base_hn_aprovar_produtividade(id: str):
+        with bancos() as (con, con_bases):
+            return base_hn.aprovar_produtividade(con, con_bases, id)
+
+    @r.delete("/base-hn/produtividades/{id}")
+    def base_hn_excluir_produtividade(id: str):
+        with bancos() as (con, _):
+            base_hn.excluir_produtividade(con, id)
+            return {"ok": True}
+
+    @r.post("/orcamentos/{orc_id}/produtividade")
+    def aplicar_produtividade(orc_id: str, dados: dict):
+        with bancos() as (con, con_bases):
+            return precos.aplicar_produtividade(con, con_bases, orc_id, bool(dados.get("aplicar")), dados.get("nos"))
 
     # ---- base própria de mercado
     @r.get("/mercado/precos")
