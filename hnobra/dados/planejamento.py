@@ -1205,7 +1205,7 @@ def equipe(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str,
     p = _Plano(con, obra_id)
     v = p.valores
     vazio = {"obra_id": obra_id, "periodo": periodo, "periodos": [], "funcoes": [], "tarefas": [],
-             "total": {"horas": "0.0", "pico": 0, "media": "0.0"}, "sem_tarefa": {"horas": "0.0", "itens": 0},
+             "total": {"horas": "0.0", "pico": 0, "media": "0.0", "equivalente": "0.0"}, "sem_tarefa": {"horas": "0.0", "itens": 0},
              "sem_mao_de_obra": [], "horas_dia": None}
     if not v.meta or not p.cpm:
         return vazio
@@ -1280,6 +1280,8 @@ def equipe(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str,
     pico_total = max(sum(regra_equipe.pessoas(h, cal.horas(d)) for h in dia_a_dia[d].values()) for d in dia_a_dia)
     pessoas_periodo = [max((sum(regra_equipe.pessoas(h, cal.horas(d)) for h in dia_a_dia[d].values())
                             for d in dia_a_dia if a <= d <= b), default=0) for a, b, _ in periodos]
+    equivalente_periodo = [max((sum(dia_a_dia[d].values(), Decimal(0)) / cal.horas(d) for d in dia_a_dia
+                                if a <= d <= b and cal.horas(d) > 0), default=Decimal(0)) for a, b, _ in periodos]
     horas_periodo = [sum((sum(dia_a_dia[d].values(), Decimal(0)) for d in dia_a_dia if a <= d <= b), Decimal(0))
                      for a, b, _ in periodos]
     livres = [i for i in por_item if i not in ligadas and por_item[i]]
@@ -1289,7 +1291,9 @@ def equipe(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str,
         "periodos": [{"inicio": a.isoformat(), "fim": b.isoformat(), "rotulo": r} for a, b, r in periodos],
         "funcoes": funcoes, "tarefas": tarefas, "sem_mao_de_obra": sem_mao,
         "total": {"horas": _texto(total_horas), "pico": pico_total, "media": _uma_casa(total_horas / disp) if disp else "0.0",
-                  "horas_periodos": _fechar(horas_periodo), "pessoas_periodos": pessoas_periodo},
+                  "horas_periodos": _fechar(horas_periodo), "pessoas_periodos": pessoas_periodo,
+                  "equivalente_periodos": [_uma_casa(x) for x in equivalente_periodo],
+                  "equivalente": _uma_casa(max(equivalente_periodo, default=Decimal(0)))},
         "sem_tarefa": {"horas": _uma_casa(sem_tarefa), "itens": len(livres)},
         "horas_dia": _texto(cal.horas_dia_cheio),
     }

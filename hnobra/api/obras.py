@@ -104,6 +104,11 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         with bancos() as (con, _):
             return obras.criar_meta(con, obra_id)
 
+    @r.post("/obras/{obra_id}/parear")
+    def parear(obra_id: str):
+        with bancos() as (con, _):
+            return {"ligados": obras.parear(con, obra_id)}
+
     @r.get("/obras/{obra_id}/margem")
     def margem(obra_id: str):
         with bancos() as (con, _):

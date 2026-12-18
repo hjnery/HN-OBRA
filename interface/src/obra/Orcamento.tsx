@@ -253,7 +253,11 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem, irQuantidade
 
       {painel?.tipo === "adicionar" && (
         <Adicionar orc={orc} onde={selecionada ? `${selecionada.tipo === "grupo" ? "dentro de" : "abaixo de"} ${selecionada.numero} ${selecionada.descricao.length > 48 ? `${selecionada.descricao.slice(0, 48)}…` : selecionada.descricao}` : "na última etapa"}
-          adicionar={adicionar} quantidade={(id, q) => executar(obrasApi.editar(id, { quantidade: q }))} fechar={() => { setPainel(null); grade.current?.focus(); }}
+          adicionar={adicionar} quantidade={(id, q) => {
+            // no meta, o item que ficou ligado ao par da venda já veio com a quantidade da venda
+            if (meta && porId.get(id)?.venda_id) setErro("Este item já existe na venda: a quantidade veio de lá. Para mudar, use a aba Quantidades.");
+            else executar(obrasApi.editar(id, { quantidade: q }));
+          }} fechar={() => { setPainel(null); grade.current?.focus(); }}
           novaHN={() => setPainel({ tipo: "hn", id: null })} />
       )}
       {painel?.tipo === "colar" && (

@@ -29,8 +29,9 @@ export default function Equipe({ obra, temMeta, versao, irPara }: { obra: Obra; 
   }
   const n = e.periodos.length;
   const pessoasTotal = e.total.pessoas_periodos ?? [];
-  const maior = Math.max(...pessoasTotal, 1);
-  const iPico = pessoasTotal.indexOf(Math.max(...pessoasTotal));
+  const equivalente = (e.total.equivalente_periodos ?? []).map(Number);
+  const maior = Math.max(...equivalente, 1);
+  const iPico = equivalente.indexOf(Math.max(...equivalente));
   const maiorFuncao = e.funcoes[0];
 
   return (
@@ -48,17 +49,17 @@ export default function Equipe({ obra, temMeta, versao, irPara }: { obra: Obra; 
 
       <div className="cartoes-kpi">
         <div className="kpi"><span>Homem-hora da obra</span><b className="mono">{h(e.total.horas)} h</b><small>{e.funcoes.length} funç{e.funcoes.length > 1 ? "ões" : "ão"} · dia cheio de {h(e.horas_dia ?? "8")} h</small></div>
-        <div className="kpi"><span>Pico de pessoas</span><b className="mono">{e.total.pico}</b><small>{iPico >= 0 ? `em ${e.periodos[iPico].rotulo}` : ""}</small></div>
+        <div className="kpi" title="Horas de todas as funções no dia de maior movimento ÷ jornada. Somando cada função já arredondada para cima (meia pessoa = 1), o pico seria maior."><span>Equipe no pico</span><b className="mono">{h(e.total.equivalente)}</b><small>{iPico >= 0 ? `em ${e.periodos[iPico].rotulo} · ${e.total.pico} somando cada função arredondada` : ""}</small></div>
         <div className="kpi"><span>Média no prazo</span><b className="mono">{h(e.total.media)}</b><small>pessoas por dia de trabalho, se o trabalho fosse uniforme</small></div>
         <div className="kpi"><span>Função com mais horas</span><b>{maiorFuncao?.nome ?? "—"}</b><small>{maiorFuncao ? `${h(maiorFuncao.horas)} h · pico ${maiorFuncao.pico}` : ""}</small></div>
       </div>
 
       <section className="cartao">
-        <div className="cartao-titulo"><HardHat size={16} /> Pessoas na obra por período <span className="normal mudo pequeno">pico de cada período, todas as funções</span></div>
+        <div className="cartao-titulo"><HardHat size={16} /> Pessoas na obra por período <span className="normal mudo pequeno">equipe equivalente no dia de maior movimento do período (horas ÷ jornada)</span></div>
         <div className="histograma" role="img" aria-label="Pessoas por período">
-          {pessoasTotal.map((p, i) => (
-            <div key={i} className="hist-coluna" title={`${e.periodos[i].rotulo}: até ${p} pessoa(s) no mesmo dia`}>
-              <span className="mono pequeno">{p}</span>
+          {equivalente.map((p, i) => (
+            <div key={i} className="hist-coluna" title={`${e.periodos[i].rotulo}: equipe equivalente ${h(String(p))} no dia de maior movimento; ${pessoasTotal[i]} somando cada função arredondada`}>
+              <span className="mono pequeno">{h(String(p))}</span>
               <i style={{ height: `${Math.round((p / maior) * 100)}%` }} className={i === iPico ? "pico" : ""} />
               <small>{e.periodos[i].rotulo}</small>
             </div>))}
