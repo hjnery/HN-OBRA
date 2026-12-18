@@ -21,6 +21,7 @@ Valores decimais são gravados como texto. A numeração da EAP nunca é gravada
 
 import json
 import sqlite3
+import unicodedata
 from dataclasses import asdict
 from decimal import Decimal, InvalidOperation
 
@@ -607,6 +608,7 @@ def inserir_no(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: s
                      bdi_tipo=_escolha(dados.get("bdi_tipo", "geral"), BDI_TIPOS, "BDI do item"))
         _gravar_estrutura(con, nos, depois)
         _historico(con, orc_id, tipo, id, descricao, "incluido", None, descricao)
+    parear(con, orc["obra_id"])
     return montar(con, orc_id) | {"novo_id": id}
 
 
@@ -1087,6 +1089,65 @@ def curva_abc(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: st
 
 
 # ---------------------------------------------------------------- orçamento meta e margem
+
+def _mesmo_servico(v: dict, m: dict) -> bool:
+    if v["tipo"] != m["tipo"]:
+        return False
+    if v["tipo"] == "grupo":
+        return _chave(v["descricao"]) == _chave(m["descricao"])
+    return (v["origem_tipo"], str(v["codigo"]), v["composicao_hn_id"]) == (m["origem_tipo"], str(m["codigo"]), m["composicao_hn_id"])
+
+
+def _chave(texto: str) -> str:
+    sem = unicodedata.normalize("NFD", str(texto or "")).encode("ascii", "ignore").decode()
+    return " ".join(sem.lower().split())
+
+
+def parear(con: sqlite3.Connection, obra_id: str) -> int:
+    """Liga ao par da venda cada linha do meta que ficou sem vínculo (lançada nos dois depois de o meta existir).
+
+    O par é a linha da venda ainda livre, debaixo da etapa par, com o mesmo serviço (item: mesma origem e código;
+    etapa: mesmo nome). Cada linha da venda tem no máximo um par; o que já está ligado não muda. Devolve quantas
+    linhas ligou.
+    """
+    ids = {o["tipo"]: o["id"] for o in obter_obra(con, obra_id)["orcamentos"]}
+    if "venda" not in ids or "meta" not in ids:
+        return 0
+    venda, meta = _nos_do_banco(con, ids["venda"]), _nos_do_banco(con, ids["meta"])
+    vivos = {n["id"] for n in venda}
+    usados = {n["venda_id"] for n in meta if n["venda_id"] in vivos}
+    filhos_venda: dict[str | None, list[dict]] = {}
+    filhos_meta: dict[str | None, list[dict]] = {}
+    for n in sorted(venda, key=lambda n: n["ordem"]):
+        filhos_venda.setdefault(n["pai_id"], []).append(n)
+    for n in sorted(meta, key=lambda n: n["ordem"]):
+        filhos_meta.setdefault(n["pai_id"], []).append(n)
+    novos: list[tuple[str, str]] = []
+
+    def descer(meta_pai: str | None, venda_pai: str | None) -> None:
+        for n in filhos_meta.get(meta_pai, []):
+            par = n["venda_id"] if n["venda_id"] in vivos else None
+            if par is None and (meta_pai is None or venda_pai is not None):
+                livres = [v for v in filhos_venda.get(venda_pai, []) if v["id"] not in usados and _mesmo_servico(v, n)]
+                livres.sort(key=lambda v: _chave(v["descricao"]) != _chave(n["descricao"]))  # mesmo nome primeiro
+                if livres:
+                    par = livres[0]["id"]
+                    usados.add(par)
+                    novos.append((n["id"], par))
+            if n["tipo"] == "grupo":
+                descer(n["id"], par)
+
+    descer(None, None)
+    if novos:
+        momento = agora()
+        with con:
+            for meta_no, venda_no in novos:
+                con.execute("UPDATE item_eap SET venda_id=?, alterado_em=? WHERE id=?", (venda_no, momento, meta_no))
+                con.execute("""UPDATE item_orcamento SET item_venda_id=(SELECT id FROM item_orcamento WHERE item_eap_id=?
+                               AND excluido_em IS NULL), alterado_em=? WHERE item_eap_id=? AND excluido_em IS NULL""",
+                            (venda_no, momento, meta_no))
+    return len(novos)
+
 
 def criar_meta(con: sqlite3.Connection, obra_id: str) -> dict:
     """Cria o orçamento meta (custo real da HN) como cópia do de venda: mesma EAP, mesmos custos, sem BDI.
