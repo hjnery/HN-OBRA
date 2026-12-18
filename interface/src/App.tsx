@@ -62,7 +62,7 @@ export default function App() {
       </nav>
       <main className="area">
         {tela === "bases" ? <Bases />
-          : tela === "obras" ? <Obras abrir={(id, aba = "orcamento") => ir(`obra/${id}/${aba}`)} />
+          : tela === "obras" ? <Obras abrir={(id, aba = "resumo") => ir(`obra/${id}/${aba}`)} />
           : tela === "mercado" ? <Mercado />
           : tela === "composicoes" ? <ComposicoesHN />
           : tela === "assistente" ? <Assistente irPara={ir} />

@@ -62,7 +62,7 @@ export default function Inicio({ irPara }: { irPara: (destino: string) => void }
         <section className="cartao">
           <div className="cartao-titulo"><HardHat size={16} /> Obras recentes</div>
           {obras.length === 0 ? <button className="pendencia" onClick={() => irPara("obras")}>Criar a primeira obra <ArrowRight size={14} /></button> : obras.slice(0, 5).map((o) => (
-            <button className="pendencia" key={o.id} onClick={() => irPara(`obra/${o.id}/orcamento`)}>
+            <button className="pendencia" key={o.id} onClick={() => irPara(`obra/${o.id}/resumo`)}>
               <span className="cresce">{o.nome}</span><span className="mono">R$ {brl(o.preco_total ?? null)}</span><ArrowRight size={14} />
             </button>
           ))}

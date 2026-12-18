@@ -164,7 +164,7 @@ a.btn { text-decoration: none; color: inherit; } a.btn.primario { color: #fff; }
 .barra-ferramentas .direita { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .orc > .faixa { margin: 8px 24px 0; }
 .grade { flex: 1; min-height: 0; overflow: auto; background: var(--painel); outline: 0; }
-.planilha { table-layout: fixed; min-width: 900px; }
+.planilha { table-layout: fixed; min-width: 1120px; }
 .planilha th { z-index: 2; padding: 7px 8px; } .planilha td { padding: 4px 8px; height: 32px; vertical-align: middle; border-right: 1px solid var(--linha); overflow: hidden; }
 .planilha .c-pega { width: 18px; padding: 0 2px; color: var(--linha-2); cursor: grab; border-right: 0; } .planilha tr:hover .c-pega { color: var(--mudo); }
 .planilha .c-item { width: 58px; } .planilha .c-cod { width: 74px; } .planilha .c-un { width: 44px; } .planilha .c-qtd { width: 98px; }

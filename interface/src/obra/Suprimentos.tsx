@@ -96,7 +96,7 @@ export default function Suprimentos({ obra, temMeta, versao, irPara }: { obra: O
                     <tr key={n}>
                       <td className="mono c-data">{diaBR(a.data)}</td>
                       <td>{a.tipo === "pedido"
-                        ? <button className="link forte" onClick={() => setAberto(chave(a))} title="Ver o material"><span className={`faixa-abc f${a.faixa}`}>{a.faixa}</span> {a.descricao}</button>
+                        ? <button className="link forte" onClick={() => setAberto(chave(a))} title="Ver o material"><span className={`faixa-abc f${a.faixa}`}>{a.faixa}</span> <span className="duas-linhas" title={a.descricao}>{a.descricao}</span></button>
                         : <><Handshake size={13} /> <b>Contratar:</b> {a.descricao} <span className="mudo pequeno" title={a.tarefa ?? ""}>— para {(a.tarefa ?? "").length > 60 ? `${(a.tarefa ?? "").slice(0, 60)}…` : a.tarefa}</span></>}</td>
                       <td className="num mono">{a.tipo === "pedido" ? `${qtd(a.quantidade)} ${a.unidade}` : ""}{a.local && <div className="mudo pequeno" title="Quantidade pequena antes do consumo principal: compra no balcão, um dia antes">compra local</div>}</td>
                       <td className="mono c-data">{diaBR(a.na_obra)}</td>
