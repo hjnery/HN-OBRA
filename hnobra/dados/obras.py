@@ -110,6 +110,12 @@ CREATE TABLE IF NOT EXISTS aviso ({_P}, tipo TEXT NOT NULL, obra_id TEXT, chave 
 CREATE TABLE IF NOT EXISTS configuracao ({_P}, chave TEXT NOT NULL UNIQUE, valor TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS modelo_sequencia ({_P}, tipologia TEXT NOT NULL, nome TEXT NOT NULL, atividades TEXT NOT NULL,
     dependencias TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS contexto_obra ({_P}, obra_id TEXT NOT NULL UNIQUE REFERENCES obra(id), dados TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS anexo ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), nome TEXT NOT NULL, arquivo TEXT NOT NULL,
+    tamanho INTEGER NOT NULL, paginas INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS leitura_ia ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), etapa TEXT NOT NULL,
+    situacao TEXT NOT NULL, modelo TEXT NOT NULL, resultado TEXT, erro TEXT, tokens_entrada INTEGER, tokens_saida INTEGER,
+    tokens_cache INTEGER, custo_usd TEXT, progresso TEXT);
 """
 
 TIPOLOGIAS = ("residencial", "comercial", "galpao", "reforma", "pavimentacao", "outra")

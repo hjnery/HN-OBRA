@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from hnobra.api import sistema
-from hnobra.dados import avisos, bases, mercado, obras, precos
+from hnobra.dados import avisos, bases, mercado, obras, precos, resumo
 from hnobra.dados.banco import abrir
 from hnobra.nucleo.eap import ErroEAP
 from hnobra.relatorios import excel, pdf
@@ -108,6 +108,17 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
     def margem(obra_id: str):
         with bancos() as (con, _):
             return obras.margem(con, obra_id)
+
+    # ---- resumo da obra e lucro desejado
+    @r.get("/obras/{obra_id}/resumo")
+    def resumo_da_obra(obra_id: str):
+        with bancos() as (con, _):
+            return resumo.resumo(con, obra_id)
+
+    @r.post("/obras/{obra_id}/resumo/lucro")
+    def lucro_desejado(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return resumo.lucro_desejado(con, obra_id, dados)
 
     # ---- orçamento
     @r.get("/orcamentos/{orc_id}")

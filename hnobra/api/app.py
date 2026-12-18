@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from hnobra import config
 from hnobra.api import obras as rotas_obras
 from hnobra.api import planejamento as rotas_planejamento
+from hnobra.api import projeto as rotas_projeto
 from hnobra.api import sistema as rotas_sistema
 from hnobra.api import suprimentos as rotas_suprimentos
 from hnobra.dados import bases, configuracao, obras
@@ -201,6 +202,7 @@ def criar_app(pasta_dados: Path | None = None, pasta_interface: Path | None = No
 
     rotas_obras.registrar(app, pasta_dados)
     rotas_planejamento.registrar(app, pasta_dados)
+    rotas_projeto.registrar(app, pasta_dados)
     rotas_suprimentos.registrar(app, pasta_dados)
     rotas_sistema.registrar(app, pasta_dados)
 

@@ -87,3 +87,27 @@ def test_erros_claros(tmp_path):
         backup.restaurar(pc, drive, "hnobra-backup-20260102-000000-manual.zip")
     assert _nomes(pc) == ["x"]      # nada foi trocado
     assert backup.listar(tmp_path / "nao-existe") == []
+
+
+def test_copia_leva_os_projetos_anexados_e_restaura_em_outro_computador(tmp_path):
+    pc1, pc2, drive = tmp_path / "pc1", tmp_path / "pc2", tmp_path / "drive"
+    drive.mkdir()
+    _obra(pc1, "Canil").close()
+    (pc1 / "projetos" / "obra1").mkdir(parents=True)
+    (pc1 / "projetos" / "obra1" / "a1.pdf").write_bytes(b"%PDF-1.4 planta")
+    copia = backup.fazer(pc1, drive, "manual", datetime(2026, 12, 18, 9, 0, 0))
+    with zipfile.ZipFile(drive / copia["arquivo"]) as z:
+        assert "projetos/obra1/a1.pdf" in z.namelist()
+    backup.restaurar(pc2, drive, copia["arquivo"], datetime(2026, 12, 18, 10, 0, 0))
+    assert (pc2 / "projetos" / "obra1" / "a1.pdf").read_bytes() == b"%PDF-1.4 planta"
+
+
+def test_restaurar_ignora_caminho_fora_da_pasta_de_dados(tmp_path):
+    pc1, pc2, drive = tmp_path / "pc1", tmp_path / "pc2", tmp_path / "drive"
+    drive.mkdir()
+    _obra(pc1, "Canil").close()
+    copia = backup.fazer(pc1, drive, "manual", datetime(2026, 12, 18, 9, 0, 0))
+    with zipfile.ZipFile(drive / copia["arquivo"], "a") as z:
+        z.writestr("projetos/../../fora.pdf", b"x")
+    backup.restaurar(pc2, drive, copia["arquivo"], datetime(2026, 12, 18, 10, 0, 0))
+    assert not (tmp_path / "fora.pdf").exists()

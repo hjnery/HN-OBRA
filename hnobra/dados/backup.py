@@ -1,9 +1,10 @@
 """Backup dos bancos na pasta escolhida pelo usuário (Google Drive) e restauração pelo próprio programa.
 
-Cada cópia é um ZIP com `obras.sqlite` e `bases.sqlite`, tirados pela API de backup do SQLite (seguro com o
+Cada cópia é um ZIP com `obras.sqlite`, `bases.sqlite` e a pasta `projetos/` (PDFs anexados), tirados pela API de backup do SQLite (seguro com o
 programa aberto). Guardam-se as últimas 30 cópias. Antes de restaurar, o estado atual é copiado.
 """
 
+import shutil
 import sqlite3
 import tempfile
 import zipfile
@@ -16,6 +17,16 @@ MANTER = 30
 PREFIXO = "hnobra-backup-"
 MOTIVOS = {"diario": "cópia diária", "manual": "cópia manual", "antes-de-importar-base": "antes de importar base",
            "antes-de-emitir-revisao": "antes de emitir revisão", "antes-de-restaurar": "antes de restaurar"}
+
+
+PROJETOS = "projetos"   # PDFs de projeto anexados às obras
+
+
+def _anexo_seguro(nome: str) -> bool:
+    """Só arquivos dentro de projetos/, sem caminho absoluto nem “..”."""
+    partes = nome.split("/")
+    return (len(partes) > 1 and partes[0] == PROJETOS and not nome.endswith("/")
+            and all(p not in ("", ".", "..") and ":" not in p and "\\" not in p for p in partes))
 
 
 class ErroBackup(ValueError):
@@ -61,6 +72,11 @@ def fazer(pasta_dados: Path, destino, motivo: str = "manual", momento: datetime 
                 if origem.exists():
                     _copiar(origem, Path(tmp) / f"{nome}.sqlite")
                     z.write(Path(tmp) / f"{nome}.sqlite", f"{nome}.sqlite")
+            projetos = Path(pasta_dados) / PROJETOS
+            if projetos.is_dir():
+                for anexo in sorted(projetos.rglob("*")):
+                    if anexo.is_file():
+                        z.write(anexo, anexo.relative_to(pasta_dados).as_posix())
     arquivo.with_suffix(".parcial").replace(arquivo)   # só aparece na lista quando está inteiro
     for velho in listar(pasta)[MANTER:]:
         (pasta / velho["arquivo"]).unlink(missing_ok=True)
@@ -110,6 +126,9 @@ def restaurar(pasta_dados: Path, destino, arquivo: str, momento: datetime | None
                 nomes = [n for n in BANCOS if f"{n}.sqlite" in z.namelist()]
                 for nome in nomes:
                     z.extract(f"{nome}.sqlite", tmp)
+                anexos = [n for n in z.namelist() if _anexo_seguro(n)]
+                for nome in anexos:
+                    z.extract(nome, tmp)
         except zipfile.BadZipFile:
             raise ErroBackup("a cópia está danificada (não é um ZIP válido); escolha outra") from None
         for nome in nomes:
@@ -125,4 +144,8 @@ def restaurar(pasta_dados: Path, destino, arquivo: str, momento: datetime | None
         Path(pasta_dados).mkdir(parents=True, exist_ok=True)
         for nome in nomes:
             _copiar(Path(tmp) / f"{nome}.sqlite", Path(pasta_dados) / f"{nome}.sqlite")
+        for nome in anexos:
+            alvo = Path(pasta_dados) / nome
+            alvo.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(Path(tmp) / nome, alvo)
     return {"restaurado": _descrever(origem), "bancos": nomes, "copia_anterior": antes}
