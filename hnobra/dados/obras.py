@@ -10,6 +10,7 @@ Estrutura:
   composicao_hn / composicao_hn_item  composições próprias HN (criadas ou copiadas de uma oficial)
   substituicao_preco                preço de insumo trocado num orçamento, com a fonte (troca em lote)
   fornecedor / preco_mercado / cub  base própria de preços de mercado (ver `hnobra.dados.mercado`)
+  preco_hn                          Base HN: preço que a HN paga, por insumo e UF (ver `hnobra.dados.base_hn`)
   calendario / feriado / tarefa / tarefa_item / dependencia / linha_base   cronograma (ver `hnobra.dados.planejamento`)
 
 O orçamento meta é outro `orcamento` da mesma obra (tipo "meta"), sem BDI; cada linha aponta a linha de venda
@@ -75,6 +76,10 @@ CREATE TABLE IF NOT EXISTS preco_mercado ({_P}, insumo INTEGER, descricao TEXT N
     preco TEXT NOT NULL, fonte_tipo TEXT NOT NULL, fornecedor_id TEXT REFERENCES fornecedor(id), fornecedor TEXT,
     cidade TEXT, data TEXT NOT NULL, documento TEXT, link TEXT, obra_id TEXT REFERENCES obra(id));
 CREATE TABLE IF NOT EXISTS cub ({_P}, uf TEXT NOT NULL, mes TEXT NOT NULL, projeto TEXT NOT NULL, valor TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS preco_hn ({_P}, base TEXT NOT NULL, insumo INTEGER NOT NULL, descricao TEXT NOT NULL,
+    unidade TEXT NOT NULL, uf TEXT NOT NULL, preco TEXT NOT NULL, origem TEXT NOT NULL, data TEXT NOT NULL, validade TEXT,
+    fonte TEXT NOT NULL, situacao TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_preco_hn ON preco_hn (base, insumo, uf);
 CREATE TABLE IF NOT EXISTS calendario ({_P}, obra_id TEXT NOT NULL UNIQUE REFERENCES obra(id), inicio TEXT NOT NULL,
     jornada TEXT NOT NULL, chuva_meses TEXT NOT NULL, chuva_fator TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS feriado ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), data TEXT NOT NULL, nome TEXT NOT NULL,

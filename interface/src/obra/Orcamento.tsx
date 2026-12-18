@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, ClipboardPaste, Copy, FolderPlus, GripVertical, Keyboard, PanelRight, Pencil, Plus, Search, Trash2, Truck, Undo2, Wrench, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ClipboardPaste, Copy, FolderPlus, GripVertical, HardHat, Keyboard, PanelRight, Pencil, Plus, Search, Trash2, Truck, Undo2, Wrench, X } from "lucide-react";
 import { api, brl, cod, dataBR, hnApi, mesBR, obrasApi, pct, qtd, REGIMES, truncar2, type Achado, type ItemAnalitico, type Linha, type LinhaMargem, type Margem, type NaoIncluso, type Obra, type Orcamento, type PreviaColar, type ResumoHN, type SicroAberta } from "../api";
 import ComposicaoSicro from "../ComposicaoSicro";
 import { pedidoDaBusca } from "../BuscaGeral";
@@ -535,6 +535,18 @@ function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN, quantidades }
       setOrc(r.orcamento); setCopiando(null); editarHN(r.composicao_hn_id);
     } catch (e) { setCopiando({ ...copiando, erro: (e as Error).message }); }
   }
+  const [empreita, setEmpreita] = useState<{ preco: string; fonte: string; motivo: string; justificativa: string; erro?: string } | null>(null);
+  const [empreitaFeita, setEmpreitaFeita] = useState<string | null>(null);
+  async function empreitar() {
+    if (!empreita) return;
+    try {
+      const r = await obrasApi.empreitada(l.id, { preco: empreita.preco.replace(/\./g, "").replace(",", "."), fonte: empreita.fonte,
+        motivo: empreita.motivo, justificativa: empreita.justificativa });
+      setOrc(r.orcamento); setEmpreita(null);
+      setEmpreitaFeita(`Saiu do item: ${r.retirados.map((x) => x.descricao.toLowerCase()).join("; ")}.`
+        + (Number(r.mao_obra_restante) > 0 ? ` Continua R$ ${brl(r.mao_obra_restante)}/${l.unidade} de mão de obra dentro de auxiliares que são quase só material (ex.: preparo de argamassa).` : ""));
+    } catch (e) { setEmpreita({ ...empreita, erro: (e as Error).message }); }
+  }
   const [precoHN, setPrecoHN] = useState<{ custo: string; motivo: string; erro?: string } | null>(null);
   const podePrecoHN = !(obra.modo === "licitacao" && orc.tipo === "venda");
   async function gravarPrecoHN(dados: { custo_unitario?: string; motivo?: string; remover?: boolean }) {
@@ -604,7 +616,30 @@ function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN, quantidades }
         {o.tipo === "HN" && <button className="btn pequeno direita" onClick={() => editarHN(o.composicao_hn_id!)}><Pencil size={13} /> Editar {o.codigo}</button>}
         {o.tipo === "COMPOSICAO" && !ehSicro && !copiando && <button className="btn pequeno direita" title="Copia esta composição para uma composição própria HN, que você pode alterar (coeficientes, perdas, itens)"
           onClick={() => setCopiando({ motivo: "", justificativa: "" })}><Wrench size={13} /> Personalizar</button>}
+        {o.tipo === "COMPOSICAO" && !ehSicro && !copiando && !empreita && <button className="btn pequeno" title="Troca a mão de obra da composição pelo preço do empreiteiro por unidade do serviço; material e equipamento continuam os da base"
+          onClick={() => { setEmpreitaFeita(null); setEmpreita({ preco: "", fonte: "", motivo: "", justificativa: "" }); }}><HardHat size={13} /> Empreitada</button>}
       </h3>
+      {empreitaFeita && <div className="faixa ok">● Mão de obra por empreitada. {empreitaFeita}<button className="fechar" onClick={() => setEmpreitaFeita(null)}><X size={14} /></button></div>}
+      {empreita && (
+        <div className="form caixa">
+          <p className="mudo pequeno">O item passa a usar uma <b>composição própria HN</b>: a de {o.base} {cod(o.base, o.codigo)} sem a mão de obra (pedreiro, servente…),
+            mais um item com o preço do empreiteiro. Material e equipamento continuam os da base. O outro orçamento da obra não muda.</p>
+          <div className="form-linha">
+            <label>Empreiteiro (R$/{l.unidade})<input autoFocus className="curto num mono" inputMode="decimal" placeholder="0,00" value={empreita.preco}
+              onChange={(e) => setEmpreita({ ...empreita, preco: e.target.value })} /></label>
+            <label className="cresce">Fonte (empreiteiro, proposta, data)<input value={empreita.fonte} placeholder="Ex.: José da Silva, proposta de 10/12/2026"
+              onChange={(e) => setEmpreita({ ...empreita, fonte: e.target.value })} /></label>
+          </div>
+          <label>Motivo<input value={empreita.motivo} placeholder="Ex.: alvenaria por empreitada, como nas últimas obras" onChange={(e) => setEmpreita({ ...empreita, motivo: e.target.value })}
+            onKeyDown={(e) => { if (e.key === "Enter" && !exigeJustificativa) empreitar(); }} /></label>
+          {exigeJustificativa && (
+            <label>Justificativa técnica (obrigatória em licitação)
+              <textarea rows={2} value={empreita.justificativa} onChange={(e) => setEmpreita({ ...empreita, justificativa: e.target.value })} /></label>
+          )}
+          {empreita.erro && <div className="faixa erro">{empreita.erro}</div>}
+          <div className="acoes"><button className="btn pequeno primario" onClick={empreitar}>Usar empreitada</button><button className="btn pequeno" onClick={() => setEmpreita(null)}>Cancelar</button></div>
+        </div>
+      )}
       {copiando && (
         <div className="form caixa">
           <p className="mudo pequeno">O item passa a usar uma <b>composição própria HN</b>, cópia de {o.base} {cod(o.base, o.codigo)}. A oficial não muda, e a origem fica registrada.</p>

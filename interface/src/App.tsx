@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { Database, HardHat, Layers, LayoutDashboard, Search, Settings, Sparkles, Store } from "lucide-react";
+import { Database, HardHat, Layers, LayoutDashboard, Search, Settings, Sparkles, Store, Wallet } from "lucide-react";
 import Assistente from "./Assistente";
 import Configuracoes from "./Configuracoes";
+import BaseHN from "./BaseHN";
 import ComposicoesHN from "./ComposicoesHN";
 import Mercado from "./Mercado";
 import Bases from "./Bases";
@@ -16,6 +17,7 @@ const MENU: { id: string; rotulo: string; icone: JSX.Element; fase?: string }[] 
   { id: "bases", rotulo: "Bases de preços", icone: <Database size={18} /> },
   { id: "obras", rotulo: "Obras", icone: <HardHat size={18} /> },
   { id: "mercado", rotulo: "Mercado", icone: <Store size={18} /> },
+  { id: "base-hn", rotulo: "Base HN", icone: <Wallet size={18} /> },
   { id: "composicoes", rotulo: "Composições HN", icone: <Layers size={18} /> },
   { id: "assistente", rotulo: "Assistente", icone: <Sparkles size={18} /> },
   { id: "config", rotulo: "Configurações", icone: <Settings size={18} /> },
@@ -23,7 +25,7 @@ const MENU: { id: string; rotulo: string; icone: JSX.Element; fase?: string }[] 
 
 const rotaAtual = () => decodeURIComponent(location.hash.slice(1)) || "inicio";
 
-/** Rotas: #inicio, #bases, #obras, #mercado, #composicoes, #assistente, #config, #obra/<id>/<aba>. */
+/** Rotas: #inicio, #bases, #obras, #mercado, #base-hn, #composicoes, #assistente, #config, #obra/<id>/<aba>. */
 export default function App() {
   const [rota, setRota] = useState(rotaAtual);
   useEffect(() => {
@@ -64,6 +66,7 @@ export default function App() {
         {tela === "bases" ? <Bases />
           : tela === "obras" ? <Obras abrir={(id, aba = "resumo") => ir(`obra/${id}/${aba}`)} />
           : tela === "mercado" ? <Mercado />
+          : tela === "base-hn" ? <BaseHN />
           : tela === "composicoes" ? <ComposicoesHN />
           : tela === "assistente" ? <Assistente irPara={ir} />
           : tela === "config" ? <Configuracoes />

@@ -551,6 +551,36 @@
       "tela": "obra-quantidades",
       "titulo": "Meta com outra quantidade",
       "texto": "Orçamentos feitos antes desta aba podem ter quantidade diferente no meta (triângulo amarelo na coluna “No meta”). Confira e use “Igualar o meta à venda”. Item que só a HN vai executar entra no meta e tem quantidade própria, embaixo."
+    },
+    {
+      "tela": "base-hn",
+      "titulo": "Base HN: o preço que a HN paga",
+      "texto": "As composições continuam as do SINAPI (coeficientes e perdas); a Base HN troca só o preço dos insumos pelo que a HN paga em cada estado. Comece pelos insumos da faixa A das suas obras: poucos itens somam a maior parte do custo."
+    },
+    {
+      "tela": "base-hn",
+      "titulo": "Mão de obra pela diária ou pelo salário",
+      "texto": "Na aba Mão de obra, escolha a função (pedreiro, servente…) e informe a diária, o salário ou o valor por hora e os encargos da HN. O custo por hora entra no lugar do SINAPI em todas as composições que levam essa função. Diarista ou empreiteiro sem registro: encargos 0."
+    },
+    {
+      "tela": "base-hn",
+      "titulo": "Preço novo não apaga o velho",
+      "texto": "Vale o preço aprovado mais recente de cada insumo; os anteriores ficam no histórico. Preço com validade vencida continua valendo, mas aparece com ▲ para lembrar de cotar de novo. Preço sugerido pelo assistente só vale depois de aprovado."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "Usar a Base HN na obra",
+      "texto": "A coluna Base HN mostra o preço da HN para o estado da obra. “Usar a Base HN em tudo” troca todos de uma vez, com prévia do impacto. Na obra privada use no meta e na venda; em licitação, só no meta (a venda segue a base oficial)."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "Da cotação para a Base HN",
+      "texto": "Abra o insumo e use “Guardar na Base HN”: a mediana das notas e cotações vira o preço da HN para as próximas obras do mesmo estado."
+    },
+    {
+      "tela": "obra-orcamento",
+      "titulo": "Mão de obra por empreitada",
+      "texto": "No detalhe do item, “Empreitada” tira a mão de obra da composição (pedreiro, servente…) e põe o preço do empreiteiro por m², m³ ou unidade. Material e equipamento continuam os da base. É o jeito usual de orçar obra particular."
     }
   ]
 }

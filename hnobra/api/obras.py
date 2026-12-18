@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from hnobra.api import sistema
-from hnobra.dados import avisos, bases, mercado, obras, precos, resumo
+from hnobra.dados import avisos, base_hn, bases, mercado, obras, precos, resumo
 from hnobra.dados.banco import abrir
 from hnobra.nucleo.eap import ErroEAP
 from hnobra.relatorios import apresentacao, excel, pdf
@@ -178,6 +178,11 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         with bancos() as (con, con_bases):
             return precos.personalizar(con, con_bases, no_id, p.motivo, p.justificativa)
 
+    @r.post("/nos/{no_id}/empreitada")
+    def empreitada(no_id: str, dados: dict):
+        with bancos() as (con, con_bases):
+            return precos.empreitada(con, con_bases, no_id, dados)
+
     @r.post("/nos/{no_id}/mover")
     def mover_no(no_id: str, m: Movimento):
         with bancos() as (con, _):
@@ -325,6 +330,48 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         with bancos() as (con, _):
             precos.excluir_composicao_hn(con, hn_id)
             return {"excluida": hn_id}
+
+    # ---- Base HN: preços que a HN paga, para todas as obras
+    @r.get("/base-hn/precos")
+    def base_hn_precos(termo: str = "", base: str | None = None, uf: str | None = None):
+        with bancos() as (con, _):
+            return base_hn.listar(con, termo, base.upper() if base else None, uf.upper() if uf else None)
+
+    @r.post("/base-hn/precos")
+    def base_hn_salvar(dados: dict):
+        with bancos() as (con, con_bases):
+            return base_hn.salvar(con, con_bases, dados)
+
+    @r.post("/base-hn/precos/{id}/aprovar")
+    def base_hn_aprovar(id: str):
+        with bancos() as (con, _):
+            return base_hn.aprovar(con, id)
+
+    @r.delete("/base-hn/precos/{id}")
+    def base_hn_excluir(id: str):
+        with bancos() as (con, _):
+            base_hn.excluir(con, id)
+            return {"excluido": id}
+
+    @r.post("/base-hn/mao-obra")
+    def base_hn_mao_obra(dados: dict):
+        with bancos() as (con, con_bases):
+            return base_hn.mao_obra(con, con_bases, dados)
+
+    @r.get("/base-hn/funcoes")
+    def base_hn_funcoes(uf: str, termo: str = "", base: str = "SINAPI"):
+        with bancos() as (con, con_bases):
+            return base_hn.funcoes(con, con_bases, uf, termo, base.upper())
+
+    @r.put("/base-hn/padroes")
+    def base_hn_padroes(dados: dict):
+        with bancos() as (con, _):
+            return base_hn.salvar_padroes(con, dados)
+
+    @r.post("/base-hn/de-mercado")
+    def base_hn_de_mercado(dados: dict):
+        with bancos() as (con, con_bases):
+            return base_hn.de_mercado(con, con_bases, dados)
 
     # ---- base própria de mercado
     @r.get("/mercado/precos")
