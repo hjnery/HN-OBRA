@@ -342,17 +342,22 @@ def _estilo(l: dict) -> str | None:
 
 # ---------------------------------------------------------------- relatórios
 
-def sintetico(orcamento: dict, obra: dict) -> bytes:
+def sintetico(orcamento: dict, obra: dict, opcoes: dict | None = None) -> bytes:
+    """`opcoes`: o que mostrar (ver `apresentacao`): detalhe dos itens, código e custo direto/BDI."""
+    from hnobra.relatorios import apresentacao
+
+    op = apresentacao.opcoes(opcoes)
     meta = orcamento["tipo"] == "meta"
     t = orcamento["totais"]
-    r = Relatorio("Orçamento meta" if meta else "Orçamento sintético",
-                  "custo previsto pela HN · sem BDI" if meta else "preços com BDI", orcamento, obra)
+    r = Relatorio("Orçamento meta" if meta else "Orçamento sintético" if op["detalhe"] == "completo" else "Orçamento",
+                  "custo previsto pela HN · sem BDI" if meta else "preços com BDI" if op["bdi"] else "preços finais",
+                  orcamento, obra)
     r.ficha()
     if meta:
         r.indicadores([("Custo meta", f"R$ {dinheiro(t['custo_total'])}", None),
                        ("Mão de obra", f"R$ {dinheiro(t['preco_total_mao_obra'])}", None),
                        ("Material e equipamento", f"R$ {dinheiro(t['preco_total_material'])}", None)])
-    else:
+    elif op["bdi"]:
         r.indicadores([("Custo direto", f"R$ {dinheiro(t['custo_total'])}", None), ("BDI", f"R$ {dinheiro(t['valor_bdi'])}", None),
                        ("Preço de venda", f"R$ {dinheiro(t['preco_total'])}", None)])
         bdi = orcamento["bdi"]
@@ -360,20 +365,18 @@ def sintetico(orcamento: dict, obra: dict) -> bytes:
                "Acórdão TCU 2622/2013. Preço unitário = custo unitário × (1 + BDI), em 2 casas; total = quantidade × preço unitário."
                + (f" Desconto linear de {pct(orcamento['desconto'])} aplicado a todos os preços unitários."
                   if Decimal(orcamento.get("desconto") or "0") else ""))
+    else:
+        r.indicadores([("Preço total", f"R$ {dinheiro(t['preco_total'])}", None)])
     r.secao("Planilha orçamentária")
-    colunas = [Coluna("Item", 9, fonte="num"), Coluna("Código", 11, fonte="num"), Coluna("Descrição", 66), Coluna("Un.", 7),
-               Coluna("Quantidade", 15, "R", "num"), Coluna("Custo unit." if meta else "Preço unit.", 17, "R", "num"),
-               Coluna("Total", 21, "R", "num")]
+    numericas = {"numero", "codigo", "quantidade", "unitario", "total"}
+    direita = {"quantidade", "unitario", "total"}
+    cols = apresentacao.colunas(orcamento, op)
+    colunas = [Coluna(c["titulo"], c["largura"], "R" if c["chave"] in direita else "L",
+                      "num" if c["chave"] in numericas else "texto") for c in cols]
     linhas = []
-    for l in orcamento["linhas"]:
-        if l["tipo"] == "grupo":
-            vezes = f" (× {numero(l['multiplicador'])})" if Decimal(l["multiplicador"]) != 1 else ""
-            linhas.append({"celulas": [l["numero"], "", l["descricao"] + vezes, "", "", "", dinheiro(l["preco_total"])],
-                           "estilo": _estilo(l)})
-        else:
-            linhas.append({"celulas": [l["numero"], _cod(orcamento, l["origem"]["codigo"]), l["descricao"], l["unidade"],
-                                       numero(l["quantidade"]), dinheiro(l["preco_unitario"]), dinheiro(l["preco_total"])]})
-    linhas.append({"celulas": ["", "", "Total do orçamento", "", "", "", dinheiro(t["preco_total"])], "estilo": "total"})
+    for l in apresentacao.linhas(orcamento, op):
+        estilo = "total" if l["tipo"] == "total" else None if l["tipo"] == "item" else "etapa" if l["nivel"] == 1 else "grupo"
+        linhas.append({"celulas": [l[c["chave"]] for c in cols], "estilo": estilo})
     r.tabela(colunas, linhas)
     return r.bytes()
 

@@ -202,6 +202,38 @@ def sintetico(orcamento: dict, obra: dict) -> bytes:
     return _salvar(wb)
 
 
+def para_cliente(orcamento: dict, obra: dict, opcoes: dict) -> bytes:
+    """Orçamento só com o que se quer mostrar ao cliente (ver `apresentacao`): valores prontos, sem fórmulas e sem
+    as colunas de custo, BDI e mão de obra da planilha de trabalho."""
+    from hnobra.relatorios import apresentacao
+
+    op = apresentacao.opcoes(opcoes)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Orçamento"
+    meta = orcamento["tipo"] == "meta"
+    topo = _cabecalho(ws, "Orçamento meta" if meta else "Orçamento", orcamento, obra)
+    cols = apresentacao.colunas(orcamento, op)
+    larguras = {"numero": 9, "codigo": 11, "descricao": 70, "unidade": 7, "quantidade": 13, "unitario": 15, "total": 17}
+    _titulos(ws, topo, [(c["titulo"], larguras[c["chave"]]) for c in cols])
+    for i, l in enumerate(apresentacao.linhas(orcamento, op), start=topo + 1):
+        for j, c in enumerate(cols, start=1):
+            chave = c["chave"]
+            if chave in l["brutos"]:
+                cel = ws.cell(i, j, _num(l["brutos"][chave]))
+                cel.number_format = "#,##0.00##" if chave == "quantidade" else _DINHEIRO
+            else:
+                cel = ws.cell(i, j, l[chave] or None)
+            if chave == "descricao":
+                cel.alignment = Alignment(wrap_text=True, vertical="top", indent=max(l["nivel"] - 1, 0))
+            cel.border = _FINA
+            if l["tipo"] != "item":
+                cel.font = _NEGRITO
+                if l["tipo"] == "grupo" and l["nivel"] in _NIVEL:
+                    cel.fill = _NIVEL[l["nivel"]]
+    return _salvar(wb)
+
+
 def _analitico_sicro(orcamento: dict, obra: dict, composicoes: dict[str, list[dict]], abertas: dict[str, dict]) -> bytes:
     """Analítico de orçamento na base SICRO: cada composição como o DNIT publica, com as contas em fórmula."""
     wb = Workbook()

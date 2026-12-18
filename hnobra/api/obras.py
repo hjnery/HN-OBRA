@@ -12,7 +12,7 @@ from hnobra.api import sistema
 from hnobra.dados import avisos, bases, mercado, obras, precos, resumo
 from hnobra.dados.banco import abrir
 from hnobra.nucleo.eap import ErroEAP
-from hnobra.relatorios import excel, pdf
+from hnobra.relatorios import apresentacao, excel, pdf
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -397,19 +397,28 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         nome = f"HN-OBRA_{qual}_{orc['tipo']}_{orc['revisao'] or 'sem-revisao'}.{extensao}"
         return {"Content-Disposition": f'attachment; filename="{nome}"'}
 
+    def _opcoes_exportar(detalhe: str | None, codigo: str | None, bdi: str | None) -> dict:
+        dados = {k: v for k, v in (("detalhe", detalhe), ("codigo", codigo), ("bdi", bdi)) if v is not None}
+        try:
+            return apresentacao.opcoes(dados)
+        except ValueError as erro:
+            raise obras.Invalido(str(erro)) from erro
+
     @r.get("/orcamentos/{orc_id}/pdf/{qual}")
-    def baixar_pdf(orc_id: str, qual: str):
+    def baixar_pdf(orc_id: str, qual: str, detalhe: str | None = None, codigo: str | None = None, bdi: str | None = None):
+        op = _opcoes_exportar(detalhe, codigo, bdi)
         with bancos() as (con, con_bases):
             if qual == "sintetico":
                 orc = obras.montar(con, orc_id)
-                conteudo = pdf.sintetico(orc, obras.obter_obra(con, orc["obra_id"]))
+                conteudo = pdf.sintetico(orc, obras.obter_obra(con, orc["obra_id"]), op)
             else:
                 orc, obra, dados = _dados_relatorio(con, con_bases, orc_id, qual)
                 conteudo = getattr(pdf, qual)(orc, obra, dados)
         return Response(conteudo, media_type="application/pdf", headers=_nome(orc, qual, "pdf"))
 
     @r.get("/orcamentos/{orc_id}/excel/{qual}")
-    def baixar_excel(orc_id: str, qual: str):
+    def baixar_excel(orc_id: str, qual: str, detalhe: str | None = None, codigo: str | None = None, bdi: str | None = None):
+        op = _opcoes_exportar(detalhe, codigo, bdi)
         with bancos() as (con, con_bases):
             if qual in ("margem", "mercado", "conferencia"):
                 orc, obra, dados = _dados_relatorio(con, con_bases, orc_id, qual)
@@ -417,7 +426,9 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
                 return Response(conteudo, media_type=_XLSX, headers=_nome(orc, qual, "xlsx"))
             orc = obras.montar(con, orc_id)
             obra = obras.obter_obra(con, orc["obra_id"])
-            if qual == "sintetico":
+            if qual == "sintetico" and not apresentacao.padrao(op):
+                conteudo = excel.para_cliente(orc, obra, op)
+            elif qual == "sintetico":
                 conteudo = excel.sintetico(orc, obra)
             elif qual == "analitico":
                 conteudo = excel.analitico(orc, obra, obras.analiticos(con, con_bases, orc),

@@ -3,6 +3,13 @@ import { BarChart3, FileSpreadsheet, FileText, ShieldCheck } from "lucide-react"
 import { brl, cod, obrasApi, pct, qtd, SITUACOES_CONFERENCIA, type Conferencia, type CurvaABC, type Orcamento } from "../api";
 import Estado from "../Estado";
 
+const DETALHES: [string, string, string][] = [
+  ["completo", "Tudo", "Código, unidade, quantidade, preço unitário e total de cada item."],
+  ["item_total", "Itens só com o total", "Cada item com a descrição e o valor total, sem quantidade nem unitário."],
+  ["item_descricao", "Valor só na etapa", "Itens listados só pela descrição; o valor aparece na etapa (ex.: estrutura de concreto armado com fôrma, armação e concreto)."],
+  ["etapas", "Só as etapas", "Uma linha por etapa e subetapa com o total; os itens não aparecem."],
+];
+
 export default function Relatorios({ orc, temMeta }: { orc: Orcamento; temMeta: boolean }) {
   const [tipo, setTipo] = useState<"servicos" | "insumos">("servicos");
   const [abc, setAbc] = useState<CurvaABC | null>(null);
@@ -23,18 +30,32 @@ export default function Relatorios({ orc, temMeta }: { orc: Orcamento; temMeta: 
     </div>
   );
   const divergentes = conf?.linhas.filter((l) => l.situacao !== "confere") ?? [];
+  const [detalhe, setDetalhe] = useState("completo");
+  const [codigo, setCodigo] = useState(true);
+  const [bdi, setBdi] = useState(true);
+  const opcoes = { detalhe, codigo: String(codigo), bdi: String(bdi) };
+  const padrao = detalhe === "completo" && codigo && bdi;
 
   return (
     <div className="pagina-aba">
       <div className="grade-2">
         <section className="cartao">
           <div className="cartao-titulo"><FileSpreadsheet size={16} /> Orçamento {meta ? "meta" : "de venda"}</div>
+          <div className="rotulo-grupo">O que mostrar dos itens</div>
+          <div className="opcoes compactas">
+            {DETALHES.map(([valor, titulo, texto]) => (
+              <button key={valor} type="button" className={`opcao ${detalhe === valor ? "ativo" : ""}`} onClick={() => setDetalhe(valor)}><b>{titulo}</b><span>{texto}</span></button>))}
+          </div>
+          <label className="marcar"><input type="checkbox" checked={codigo} onChange={(e) => setCodigo(e.target.checked)} /> Mostrar o código da base (SINAPI/SICRO)</label>
+          {!meta && <label className="marcar"><input type="checkbox" checked={bdi} onChange={(e) => setBdi(e.target.checked)} /> Mostrar custo direto e BDI no resumo (desmarcado: só o preço)</label>}
           <div className="acoes">
-            <a className="btn primario" href={obrasApi.pdf(orc.id, "sintetico")} download><FileText size={15} /> PDF padrão HN</a>
-            <a className="btn" href={obrasApi.excel(orc.id, "sintetico")} download>Excel sintético</a>
+            <a className="btn primario" href={obrasApi.pdf(orc.id, "sintetico", opcoes)} download><FileText size={15} /> PDF padrão HN</a>
+            <a className="btn" href={obrasApi.excel(orc.id, "sintetico", opcoes)} download>{padrao ? "Excel sintético" : "Excel para o cliente"}</a>
             <a className="btn" href={obrasApi.excel(orc.id, "analitico")} download>Excel analítico</a>
           </div>
-          <p className="mudo pequeno">O PDF sai no padrão visual da HN, com responsável técnico, data-base e revisão. O Excel tem fórmulas vivas (células amarelas são entradas); o analítico abre todas as composições.
+          <p className="mudo pequeno">O PDF sai no padrão visual da HN, com responsável técnico, data-base e revisão. {padrao
+            ? "O Excel sintético tem fórmulas vivas (células amarelas são entradas)."
+            : "O Excel para o cliente traz só o que está marcado acima, com os valores prontos e sem as colunas de custo."} O analítico abre todas as composições.
             {orc.pendente_revisao && " Atenção: há alterações ainda não emitidas em revisão; os arquivos avisam isso."}</p>
         </section>
         <section className="cartao">

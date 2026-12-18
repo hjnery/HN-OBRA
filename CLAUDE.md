@@ -54,7 +54,7 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
   sem API) e `instrucoes.py`; a etapa `cotar` (preços na internet) só existe pelo Pedir ao Claude; testes com cliente falso
 - `.claude/skills/atender-hn-obra/` roteiro do Claude para atender os pedidos (“atende o HN OBRA”)
 - `hnobra/api/` FastAPI local (127.0.0.1)
-- `hnobra/relatorios/` Excel e PDF (`pdf.py` no padrão HN, com logo e fontes em `recursos/`)
+- `hnobra/relatorios/` Excel e PDF (`pdf.py` no padrão HN, com logo e fontes em `recursos/`; `apresentacao.py` decide o que o orçamento exportado mostra)
 - `hnobra/desktop.py` janela desktop (pywebview); `hnobra/ditado.py` botão Gravar (ditado do Windows)
 - `interface/` React + TypeScript + Vite
 - `assistente/skills/` skill do assistente (orçamentista e planejador) usada no Projeto "HN OBRA" do Claude

@@ -124,6 +124,11 @@
     },
     {
       "tela": "obra-relatorios",
+      "titulo": "Proposta para cliente privado",
+      "texto": "Para não abrir quantidades e unitários, escolha \"Valor só na etapa\" (a etapa mostra o total e os serviços ficam só listados) ou \"Itens só com o total\", e desmarque o código da base e o BDI. Os valores são os mesmos do orçamento: muda só o que aparece."
+    },
+    {
+      "tela": "obra-relatorios",
       "titulo": "Excel com fórmulas",
       "texto": "O sintético recalcula sozinho se você mudar quantidade, custo ou BDI nas células amarelas. Serve para simular, mas o que vale é o que está no app: mudanças feitas no Excel não voltam para cá."
     },

@@ -153,8 +153,8 @@ export const obrasApi = {
   reajustar: (orc: string, mes: string, regime: string, motivo: string) =>
     pedir<{ orcamento: Orcamento; sem_preco: { numero: string; codigo: number; descricao: string }[] }>(`/api/orcamentos/${orc}/reajustar`, json("POST", { mes, regime, motivo })),
   abc: (orc: string, tipo: string) => pedir<CurvaABC>(`/api/orcamentos/${orc}/abc?tipo=${tipo}`),
-  excel: (orc: string, qual: string) => `/api/orcamentos/${orc}/excel/${qual}`,
-  pdf: (orc: string, qual: string) => `/api/orcamentos/${orc}/pdf/${qual}`,
+  excel: (orc: string, qual: string, opcoes?: Record<string, string>) => `/api/orcamentos/${orc}/excel/${qual}${opcoes ? `?${new URLSearchParams(opcoes)}` : ""}`,
+  pdf: (orc: string, qual: string, opcoes?: Record<string, string>) => `/api/orcamentos/${orc}/pdf/${qual}${opcoes ? `?${new URLSearchParams(opcoes)}` : ""}`,
 
   // Fase 3: meta, margem, composições HN, trocas de preço, mercado e conferência
   criarMeta: (obra: string) => pedir<Obra>(`/api/obras/${obra}/meta`, json("POST")),
