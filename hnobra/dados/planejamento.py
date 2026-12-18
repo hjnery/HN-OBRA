@@ -1369,6 +1369,9 @@ def nivelar(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str
     def termino() -> date:
         return max(p.datas(t)["termino"] for t in p.folhas)
 
+    def excesso(c: dict[date, Decimal]) -> Decimal:
+        return sum((v - limite for v in c.values() if v > limite), Decimal(0))
+
     inicio_antes = {t["id"]: p.datas(t)["inicio"] for t in p.folhas}
     restricao_antes = {t["id"]: t["nao_antes"] for t in p.folhas}
     carga, _ = perfil()
@@ -1383,10 +1386,20 @@ def nivelar(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str
         if len(ativas[dia]) < 2:
             sem_saida.add(dia)
             continue
-        t = max(ativas[dia], key=lambda x: (p.cpm.tarefas[x["id"]].folga_total, p.cpm.tarefas[x["id"]].inicio_cedo))
-        t["nao_antes"] = (dia + timedelta(days=1)).isoformat()
-        p._calcular()
-        if p.datas(t)["inicio"] <= dia:  # não andou (não deveria acontecer): não insiste neste dia
+        # Só vale adiar se o excesso total (soma do que passa do limite em todos os dias) cair: tarefa presa a outra
+        # (início-início) arrasta a outra junto, ou só leva o excesso para o dia seguinte; aí desfaz e tenta a
+        # próxima. Nenhuma ajuda: o dia fica como está. Excesso sempre caindo garante que o laço termina.
+        candidatas = sorted(ativas[dia], key=lambda x: (p.cpm.tarefas[x["id"]].folga_total,
+                                                         p.cpm.tarefas[x["id"]].inicio_cedo), reverse=True)
+        for t in candidatas:
+            anterior = t["nao_antes"]
+            t["nao_antes"] = (dia + timedelta(days=1)).isoformat()
+            p._calcular()
+            if p.datas(t)["inicio"] > dia and excesso(perfil()[0]) < excesso(carga):
+                break
+            t["nao_antes"] = anterior
+            p._calcular()
+        else:
             sem_saida.add(dia)
     carga, _ = perfil()
     movidas = [t for t in p.folhas if t["nao_antes"] != restricao_antes[t["id"]]]

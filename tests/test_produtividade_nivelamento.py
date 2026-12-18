@@ -101,3 +101,18 @@ def test_limite_ja_atendido_nao_move_nada(plano):
 def test_limite_invalido_e_recusado(plano):
     cliente, obra, _ = plano
     assert cliente.post(f"{url(obra)}/planejamento/nivelar", json={"limite": "0"}).status_code == 422
+
+
+def test_limite_impossivel_nao_empurra_a_obra_para_anos_depois(plano):
+    """Tarefas presas início-início andam juntas: atrasar uma arrasta a outra e o dia nunca melhora. O nivelamento
+    não pode ficar empurrando dia após dia (no canil o término foi para 2043); só aceita o que baixa a carga."""
+    cliente, obra, p = plano
+    anterior = None
+    for t in folhas(p):
+        ok(editar(cliente, t, predecessoras=f"{anterior}II" if anterior else "", equipe=3))
+        anterior = t["numero"]
+    r = ok(cliente.post(f"{url(obra)}/planejamento/nivelar", json={"limite": "1"}))
+    from datetime import date
+    antes, depois = date.fromisoformat(r["termino_antes"]), date.fromisoformat(r["termino_depois"])
+    assert (depois - antes).days <= 120
+    assert Decimal(r["pico_depois"]) <= Decimal(r["pico_antes"])
