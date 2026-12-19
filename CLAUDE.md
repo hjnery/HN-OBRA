@@ -30,7 +30,7 @@ A fonte da verdade é `docs/especificacao.md`. Leia-a antes de começar qualquer
   em tabelas. Estilo atual em `interface/src/app.css` (fontes do sistema, funciona offline).
 - Só tema claro; não criar modo escuro.
 - Estados sempre com cor + forma (verde círculo, amarelo triângulo, vermelho quadrado).
-- A aba "Dicas do assistente" fica sempre presente (recolhível). Dicas em `hnobra/dicas.json` e, as enviadas
+- A aba "Dicas do assistente" fica sempre presente (recolhível), no rodapé da tela (19/12/2026). Dicas em `hnobra/dicas.json` e, as enviadas
   pelo assistente, em `dicas.json` na pasta de dados. Toda tela nova ganha dicas próprias.
 - Relatórios em PDF para o cliente continuam no padrão HN (tokens v3.3 do Google Drive).
 - Nome nos textos: "HN Engenharia". Lajes nervuradas = "lajes treliçadas".
