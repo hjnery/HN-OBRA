@@ -158,8 +158,8 @@ def comparativo(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
                 limite_ok: Decimal | None = None, limite_atencao: Decimal | None = None) -> dict:
     """Aba de mercado: cada insumo do orçamento a preço oficial × mediana de mercado, e o total da obra nos dois.
 
-    O total "a mercado" troca o preço de todo insumo que tem fonte forte (nota fiscal ou cotação); pesquisa web é
-    só indicativa e não entra na conta. Nada é gravado: é uma simulação.
+    O total "a mercado" troca o preço de todo insumo que tem preço de mercado (nota fiscal, cotação ou, sem elas,
+    pesquisa na internet). Nada é gravado: é uma simulação.
     """
     hoje = hoje or date.today()
     limites = configuracao.limites(con)
@@ -174,25 +174,41 @@ def comparativo(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
     faixa = {l.chave: l for l in abc.classificar([(k, v.quantize(Decimal("0.01"))) for k, v in valores.items()],
                                                   Decimal(limites["abc_a"]), Decimal(limites["abc_b"]))}
 
-    linhas, simulacao = [], {}
+    from hnobra.dados import base_hn  # base_hn usa este módulo
+
+    hn = base_hn.vigentes(con, orc["base"], orc["uf"], hoje)
+    linhas, simulacao, simulacao_hn = [], {}, {}
     for chave, i in insumos.items():
         linha = {"codigo": i["codigo"], "descricao": i["descricao"], "unidade": i["unidade"], "classe": i["classe"],
                  "quantidade": obras._texto(i["quantidade"].quantize(Decimal("0.0001")).normalize()),
                  "preco_oficial": _texto(i["preco_oficial"]), "preco_orcamento": _texto(i["preco"]), "trocado": i["trocado"],
                  "valor_oficial": obras._texto(faixa[chave].valor), "faixa": faixa[chave].faixa,
                  "percentual": obras._texto(faixa[chave].percentual),
-                 "mediana": None, "fontes": 0, "fontes_web": 0, "mais_recente": None, "dif_pct": None, "estado": None,
+                 "referencias": [], "mediana": None, "fontes": 0, "fontes_web": 0, "mais_recente": None, "dif_pct": None, "estado": None,
                  "desatualizado": False, "indicativa": False, "pode_usar": False, "motivo": "sem preço de mercado registrado"}
+        p = hn.get(i["codigo"]) if isinstance(i["codigo"], int) else None
+        linha["hn"] = None if p is None else {k: p[k] for k in ("id", "preco", "origem", "rotulo_origem", "data", "validade",
+                                                                 "vencido", "fonte")}
+        if p is not None:
+            simulacao_hn[i["codigo"]] = Decimal(p["preco"])
+            # em licitação, no orçamento de venda, o preço oficial não sai (art. 23, § 2º, da Lei 14.133/2021)
+            linha["pode_usar_hn"] = not (modo_obra == "licitacao" and orc["tipo"] == "venda" and i["preco_oficial"] is not None)
+        else:
+            linha["pode_usar_hn"] = False
         if isinstance(i["codigo"], int):
-            comp, _ = comparacao(con, i["codigo"], i["preco_oficial"], hoje, limite_ok, limite_atencao, orc["base"])
+            comp, fontes = comparacao(con, i["codigo"], i["preco_oficial"], hoje, limite_ok, limite_atencao, orc["base"])
+            # de onde vêm os preços da mediana (as fortes; se não houver, as da internet), para o preço HN citar
+            usadas = [f for f in fontes if f["tipo"] != "web"] or fontes
+            linha["referencias"] = [{"fornecedor": f["fornecedor"], "link": f["documento"] if f["tipo"] == "web" else "",
+                                     "documento": "" if f["tipo"] == "web" else f["documento"], "preco": f["preco"],
+                                     "unidade": i["unidade"], "data": f["data"], "tipo": f["tipo"]} for f in usadas]
             if comp.mediana is not None:
                 pode, porque = regra.pode_usar_mercado(modo_obra, orc["tipo"], i["preco_oficial"] is not None, comp.fontes)
                 linha |= {"mediana": _texto(comp.mediana), "fontes": comp.fontes, "fontes_web": comp.fontes_web,
                           "mais_recente": comp.mais_recente.isoformat(), "dif_pct": _texto(comp.dif_pct),
                           "estado": comp.estado, "desatualizado": comp.desatualizado, "indicativa": comp.indicativa,
                           "pode_usar": pode and comp.utilizavel, "motivo": porque or comp.motivo}
-                if not comp.indicativa:
-                    simulacao[i["codigo"]] = comp.mediana
+                simulacao[i["codigo"]] = comp.mediana
         linhas.append(linha)
     linhas.sort(key=lambda l: -Decimal(l["valor_oficial"]))
 
@@ -203,9 +219,12 @@ def comparativo(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
 
     def total(trocas: dict[int, Decimal]):
         custos = precos._novos_custos(con, con_bases, orc, nos, trocas)
-        return calcular(obras._entrada(nos, {id: c for id, (c, _) in custos.items()}), bdi, modo)
+        return calcular(obras._entrada(nos, {id: c for id, (c, _) in custos.items()}), bdi, modo, obras.desconto_de(orc))
 
     oficial, mercado = total({}), total(simulacao)
+    com_hn = {c: v for c, v in simulacao_hn.items()
+              if next(l for l in linhas if l["codigo"] == c)["pode_usar_hn"]}
+    a_base_hn = total(com_hn) if com_hn else oficial
     dados = {n["id"]: n for n in nos}
     itens = []
     for a, d in zip(oficial.linhas, mercado.linhas):
@@ -223,7 +242,7 @@ def comparativo(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
                       "dif_pct": _texto(dif), "estado": estado})
 
     diferenca = mercado.custo_total - oficial.custo_total
-    com_mercado = [l for l in linhas if l["mediana"] is not None and not l["indicativa"]]
+    com_mercado = [l for l in linhas if l["mediana"] is not None]
     saida = {"orcamento_id": orc_id, "tipo": orc["tipo"], "modo": modo_obra, "hoje": hoje.isoformat(),
              "limite_ok": obras._texto(limite_ok), "limite_atencao": obras._texto(limite_atencao),
              "meses": limites["mercado_meses"],
@@ -234,6 +253,8 @@ def comparativo(con: sqlite3.Connection, con_bases: sqlite3.Connection, orc_id: 
                                           if oficial.custo_total else None),
                         "atual": orcamento["totais"]["custo_total"], "insumos": len(linhas),
                         "insumos_com_mercado": len(com_mercado),
+                        "base_hn": obras._texto(a_base_hn.custo_total), "insumos_com_hn": len(simulacao_hn),
+                        "cobertura_hn_pct": obras._texto(sum((Decimal(l["percentual"]) for l in linhas if l["hn"]), Decimal(0))),
                         "cobertura_pct": obras._texto(sum((Decimal(l["percentual"]) for l in com_mercado), Decimal(0)))},
              "cub": None}
 

@@ -23,6 +23,7 @@ _ROTULOS_BDI = {"adm_central": "Administração central", "seguro_garantia": "Se
                 "despesas_financeiras": "Despesas financeiras", "lucro": "Lucro", "pis": "PIS", "cofins": "COFINS",
                 "iss": "ISS", "cprb": "CPRB (desoneração)"}
 LINHA_BDI = 4 + len(CAMPOS_BDI)  # linha do BDI calculado na aba de parâmetros
+LINHA_DESCONTO = LINHA_BDI + 8   # desconto linear sobre todos os preços (entrada)
 _COLUNA_BDI = {"geral": "B", "diferenciado": "C"}
 
 _ENTRADA = PatternFill("solid", fgColor="FFF6D6")
@@ -108,6 +109,9 @@ def _parametros(wb: Workbook, orcamento: dict) -> None:
     for i, (rotulo, valor) in enumerate(extras):
         ws.cell(LINHA_BDI + 2 + i, 1, rotulo)
         ws.cell(LINHA_BDI + 2 + i, 2, valor)
+    ws.cell(LINHA_DESCONTO, 1, "Desconto linear sobre os preços")
+    c = ws.cell(LINHA_DESCONTO, 2, _num(orcamento.get("desconto") or "0") / 100)
+    c.number_format, c.fill = _PCT, _ENTRADA
     ws.column_dimensions["A"].width = 36
     ws.column_dimensions["B"].width = 26
     ws.column_dimensions["C"].width = 18
@@ -133,6 +137,7 @@ def sintetico(orcamento: dict, obra: dict) -> bytes:
                         ("pai", 6)])
     ws.column_dimensions["P"].hidden = True
     fn = "TRUNC" if orcamento["arredondamento"] == "truncar" else "ROUND"
+    desc = f"'{ABA_PARAMETROS}'!$B${LINHA_DESCONTO}"
     linhas = orcamento["linhas"]
     primeira, ultima = topo + 1, topo + max(len(linhas), 1)
     linha_de = {l["id"]: primeira + i for i, l in enumerate(linhas)}
@@ -171,10 +176,10 @@ def sintetico(orcamento: dict, obra: dict) -> bytes:
             ws[f"I{r}"] = f"=G{r}+H{r}"
             ws[f"J{r}"] = (f"='{ABA_PARAMETROS}'!${_COLUNA_BDI[l['bdi_tipo']]}${LINHA_BDI}"
                            if l["bdi_tipo"] in _COLUNA_BDI else 0)
-            ws[f"K{r}"] = f"={fn}(I{r}*(1+J{r}),2)"
+            ws[f"K{r}"] = f"={fn}(I{r}*(1+J{r})*(1-{desc}),2)"
             ws[f"L{r}"] = f"={fn}(F{r}*I{r},2)"
             ws[f"M{r}"] = f"={fn}(F{r}*K{r},2)"
-            ws[f"N{r}"] = f"={fn}(F{r}*{fn}(H{r}*(1+J{r}),2),2)"
+            ws[f"N{r}"] = f"={fn}(F{r}*{fn}(H{r}*(1+J{r})*(1-{desc}),2),2)"
             ws[f"F{r}"].number_format = "#,##0.00##"
             ws[f"J{r}"].number_format = _PCT
         ws[f"O{r}"] = f"=M{r}-N{r}"
@@ -194,6 +199,38 @@ def sintetico(orcamento: dict, obra: dict) -> bytes:
         for col in "DLMNO":
             ws[f"{col}{r}"].font = _NEGRITO
             ws[f"{col}{r}"].number_format = _DINHEIRO
+    return _salvar(wb)
+
+
+def para_cliente(orcamento: dict, obra: dict, opcoes: dict) -> bytes:
+    """Orçamento só com o que se quer mostrar ao cliente (ver `apresentacao`): valores prontos, sem fórmulas e sem
+    as colunas de custo, BDI e mão de obra da planilha de trabalho."""
+    from hnobra.relatorios import apresentacao
+
+    op = apresentacao.opcoes(opcoes)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Orçamento"
+    meta = orcamento["tipo"] == "meta"
+    topo = _cabecalho(ws, "Orçamento meta" if meta else "Orçamento", orcamento, obra)
+    cols = apresentacao.colunas(orcamento, op)
+    larguras = {"numero": 9, "codigo": 11, "descricao": 70, "unidade": 7, "quantidade": 13, "unitario": 15, "total": 17}
+    _titulos(ws, topo, [(c["titulo"], larguras[c["chave"]]) for c in cols])
+    for i, l in enumerate(apresentacao.linhas(orcamento, op), start=topo + 1):
+        for j, c in enumerate(cols, start=1):
+            chave = c["chave"]
+            if chave in l["brutos"]:
+                cel = ws.cell(i, j, _num(l["brutos"][chave]))
+                cel.number_format = "#,##0.00##" if chave == "quantidade" else _DINHEIRO
+            else:
+                cel = ws.cell(i, j, l[chave] or None)
+            if chave == "descricao":
+                cel.alignment = Alignment(wrap_text=True, vertical="top", indent=max(l["nivel"] - 1, 0))
+            cel.border = _FINA
+            if l["tipo"] != "item":
+                cel.font = _NEGRITO
+                if l["tipo"] == "grupo" and l["nivel"] in _NIVEL:
+                    cel.fill = _NIVEL[l["nivel"]]
     return _salvar(wb)
 
 
@@ -421,7 +458,7 @@ def mercado(orcamento: dict, obra: dict, dados: dict) -> bytes:
     ws = wb.active
     ws.title = "Insumos"
     topo = _cabecalho(ws, "Comparativo oficial × mercado — insumos", orcamento, obra)
-    ws.cell(topo - 1, 1, f"Mediana de notas fiscais e cotações; pesquisa web é só indicativa. Verde até ±{dados['limite_ok']}%, "
+    ws.cell(topo - 1, 1, f"Mediana de notas fiscais e cotações; sem elas, da pesquisa na internet. Verde até ±{dados['limite_ok']}%, "
                          f"amarelo até ±{dados['limite_atencao']}%, vermelho acima. Fonte com mais de 6 meses = desatualizada.")
     _titulos(ws, topo, [("Código", 10), ("Insumo", 70), ("Un.", 8), ("ABC", 6), ("Quantidade", 14), ("Preço oficial", 14),
                         ("Mediana de mercado", 14), ("Fontes", 8), ("Mais recente", 13), ("Diferença (%)", 12),
@@ -436,13 +473,13 @@ def mercado(orcamento: dict, obra: dict, dados: dict) -> bytes:
         ws.cell(r, 4, i["faixa"])
         ws.cell(r, 5, _num(i["quantidade"])).number_format = "#,##0.0000"
         _moeda(ws, r, 6, i["preco_oficial"])
-        _moeda(ws, r, 7, None if i["indicativa"] else i["mediana"])
+        _moeda(ws, r, 7, i["mediana"])
         ws.cell(r, 8, i["fontes"])
         ws.cell(r, 9, i["mais_recente"])
         ws[f"J{r}"] = f'=IF(OR(F{r}="",G{r}=""),"",G{r}/F{r}-1)'
         ws[f"J{r}"].number_format = _PCT
         situacao = {"ok": "dentro", "atencao": "atenção", "erro": "fora"}.get(i["estado"], "sem preço de mercado")
-        ws.cell(r, 11, situacao + (" · só web" if i["indicativa"] else "") + (" · desatualizado" if i["desatualizado"] else ""))
+        ws.cell(r, 11, situacao + (" · internet" if i["indicativa"] else "") + (" · desatualizado" if i["desatualizado"] else ""))
         _moeda(ws, r, 12, f"=E{r}*F{r}")
         _moeda(ws, r, 13, f'=E{r}*IF(G{r}="",F{r},G{r})')
     r += 2

@@ -4,20 +4,45 @@ import { brl, estabilizar, mesBR, MODOS, obrasApi, pct, REGIMES, type Margem, ty
 import Estado from "./Estado";
 import Bdi from "./obra/Bdi";
 import Dados from "./obra/Dados";
+import Equipe from "./obra/Equipe";
+import LinhaBalanco from "./obra/LinhaBalanco";
+import Acompanhamento from "./obra/Acompanhamento";
+import CurtoPrazo from "./obra/CurtoPrazo";
+import CaminhoCritico from "./obra/CaminhoCritico";
 import FisicoFinanceiro from "./obra/FisicoFinanceiro";
 import Mercado from "./obra/Mercado";
 import OrcamentoGrade from "./obra/Orcamento";
 import Planejamento from "./obra/Planejamento";
+import Projeto from "./obra/Projeto";
+import Quantidades from "./obra/Quantidades";
+import { PEDIDO_DA_BUSCA } from "./BuscaGeral";
+import ResumoObra from "./obra/Resumo";
 import Relatorios from "./obra/Relatorios";
 import Revisoes from "./obra/Revisoes";
 import Suprimentos from "./obra/Suprimentos";
 
-export const ABAS: { id: string; rotulo: string; fase?: string }[] = [
-  { id: "orcamento", rotulo: "Orçamento de venda" }, { id: "meta", rotulo: "Orçamento meta" }, { id: "mercado", rotulo: "Mercado" },
-  { id: "bdi", rotulo: "BDI e encargos" }, { id: "planejamento", rotulo: "Planejamento" }, { id: "fisico", rotulo: "Físico-financeiro" },
-  { id: "suprimentos", rotulo: "Suprimentos" },
-  { id: "revisoes", rotulo: "Revisões" }, { id: "relatorios", rotulo: "Relatórios" }, { id: "dados", rotulo: "Dados da obra" },
+export const ABAS: { id: string; rotulo: string; fase?: string; grupo: string; curto?: string }[] = [
+  { id: "projeto", rotulo: "Projeto e contexto", grupo: "Projeto e contexto" },
+  { id: "resumo", rotulo: "Resumo", grupo: "Resumo" },
+  { id: "quantidades", rotulo: "Quantidades", grupo: "Orçamento" },
+  { id: "orcamento", rotulo: "Orçamento de venda", curto: "Venda", grupo: "Orçamento" },
+  { id: "meta", rotulo: "Orçamento meta", curto: "Meta", grupo: "Orçamento" },
+  { id: "mercado", rotulo: "Mercado", grupo: "Orçamento" },
+  { id: "bdi", rotulo: "BDI e encargos", grupo: "Orçamento" },
+  { id: "revisoes", rotulo: "Revisões", grupo: "Orçamento" },
+  { id: "planejamento", rotulo: "Planejamento", curto: "Cronograma", grupo: "Planejamento" },
+  { id: "critico", rotulo: "Caminho crítico", grupo: "Planejamento" },
+  { id: "fisico", rotulo: "Físico-financeiro", grupo: "Planejamento" },
+  { id: "equipe", rotulo: "Equipe", grupo: "Planejamento" },
+  { id: "linha-balanco", rotulo: "Linha de balanço", grupo: "Planejamento" },
+  { id: "analise", rotulo: "Análise do cronograma", curto: "Análise", grupo: "Planejamento" },
+  { id: "curto-prazo", rotulo: "Curto prazo", grupo: "Planejamento" },
+  { id: "acompanhamento", rotulo: "Acompanhamento", grupo: "Planejamento" },
+  { id: "suprimentos", rotulo: "Suprimentos", grupo: "Suprimentos" },
+  { id: "relatorios", rotulo: "Relatórios", grupo: "Relatórios" },
+  { id: "dados", rotulo: "Dados da obra", grupo: "Dados da obra" },
 ];
+const GRUPOS = [...new Set(ABAS.map((a) => a.grupo))];
 
 export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir: (destino: string) => void }) {
   const [obra, setObra] = useState<Obra | null>(null);
@@ -46,6 +71,12 @@ export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir:
   async function criarMeta() {
     setCriando(true);
     try { await obrasApi.criarMeta(id); await carregar(); } catch (e) { setErro((e as Error).message); } finally { setCriando(false); }
+  }
+
+  /** A quantidade se muda só na aba Quantidades: abre a aba já no item (no meta, pelo item da venda de que nasceu). */
+  function irQuantidades(item: string, alt?: string) {
+    try { sessionStorage.setItem(PEDIDO_DA_BUSCA, JSON.stringify({ item, ...(alt ? { alt } : {}) })); } catch { /* sem armazenamento */ }
+    ir(`obra/${id}/quantidades`);
   }
 
   if (erro) return <div className="pagina"><div className="faixa erro">{erro}</div><button className="btn" onClick={() => ir("obras")}>Voltar para Obras</button></div>;
@@ -80,16 +111,36 @@ export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir:
         </div>
       </header>
       <nav className="abas">
-        {ABAS.filter((a) => !a.fase).map((a) => (
-          <button key={a.id} className={aba === a.id ? "ativo" : ""} onClick={() => ir(`obra/${id}/${a.id}`)}>
-            {a.rotulo}{a.id === "meta" && !meta && <span className="ponto-novo" title="Ainda não criado" />}</button>
-        ))}
+        {GRUPOS.map((g) => {
+          const dentro = ABAS.filter((a) => a.grupo === g && !a.fase);
+          const ativo = dentro.some((a) => a.id === aba);
+          const ultima = (() => { try { return localStorage.getItem(`aba-${g}`); } catch { return null; } })();
+          const destino = dentro.find((a) => a.id === ultima) ?? dentro[0];
+          return (
+            <button key={g} className={ativo ? "ativo" : ""} onClick={() => ir(`obra/${id}/${destino.id}`)}>
+              {g}{g === "Orçamento" && !meta && <span className="ponto-novo" title="Orçamento meta ainda não criado" />}</button>);
+        })}
       </nav>
+      {(() => {
+        const atual = ABAS.find((a) => a.id === aba);
+        const irmas = atual ? ABAS.filter((a) => a.grupo === atual.grupo && !a.fase) : [];
+        if (irmas.length < 2) return null;
+        try { localStorage.setItem(`aba-${atual!.grupo}`, aba); } catch { /* sem armazenamento */ }
+        return (
+          <nav className="subabas">
+            {irmas.map((a) => (
+              <button key={a.id} className={aba === a.id ? "ativo" : ""} onClick={() => ir(`obra/${id}/${a.id}`)}>
+                {a.curto ?? a.rotulo}{a.id === "meta" && !meta && <span className="ponto-novo" title="Ainda não criado" />}</button>))}
+          </nav>);
+      })()}
       <div className="obra-corpo">
+        {aba === "projeto" && <Projeto obra={obra} recarregar={carregar} irPara={ir} />}
+        {aba === "resumo" && <ResumoObra key={`${orc.totais.preco_total}-${meta?.totais.custo_total ?? ""}`} obra={obra} recarregar={carregar} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "dados" && <Dados obra={obra} setObra={setObra} recarregar={carregar} sair={() => ir("obras")} />}
-        {aba === "orcamento" && <OrcamentoGrade orc={orc} setOrc={setOrc} obra={obra} />}
+        {aba === "quantidades" && <Quantidades obra={obra} setVenda={setOrc} setMeta={setMeta} />}
+        {aba === "orcamento" && <OrcamentoGrade orc={orc} setOrc={setOrc} obra={obra} irQuantidades={irQuantidades} />}
         {aba === "meta" && (meta
-          ? <OrcamentoGrade orc={meta} setOrc={setMeta} obra={obra} margem={margem} />
+          ? <OrcamentoGrade orc={meta} setOrc={setMeta} obra={obra} margem={margem} irQuantidades={irQuantidades} />
           : (
             <div className="pagina-aba">
               <section className="cartao intro">
@@ -111,6 +162,11 @@ export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir:
         {aba === "mercado" && <Mercado obra={obra} venda={orc} meta={meta} setVenda={setOrc} setMeta={setMeta} />}
         {aba === "bdi" && <Bdi orc={orc} setOrc={setOrc} obra={obra} />}
         {aba === "planejamento" && <Planejamento obra={obra} temMeta={!!meta} irParaMeta={() => ir(`obra/${id}/meta`)} />}
+        {(aba === "critico" || aba === "analise") && <CaminhoCritico obra={obra} vista={aba} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
+        {aba === "equipe" && <Equipe obra={obra} temMeta={!!meta} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
+        {aba === "linha-balanco" && <LinhaBalanco obra={obra} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
+        {aba === "curto-prazo" && <CurtoPrazo obra={obra} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
+        {aba === "acompanhamento" && <Acompanhamento obra={obra} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "fisico" && <FisicoFinanceiro obra={obra} temMeta={!!meta} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "suprimentos" && <Suprimentos obra={obra} temMeta={!!meta} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "revisoes" && <>{seletor}<Revisoes key={escolhido.id} orc={escolhido} setOrc={escolhido === orc ? setOrc : setMeta} /></>}
@@ -123,7 +179,7 @@ export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir:
         {!margem && <div><span>Material e equip.</span><b className="mono">{brl(t.preco_total_material)}</b></div>}
         {area > 0 && <div><span>Venda por m²</span><b className="mono">{brl(String(Number(t.preco_total) / area))}</b></div>}
         {margem && <div className="separado"><span>Custo meta</span><b className="mono">{brl(margem.meta)}</b></div>}
-        {margem && <div><span>Margem ({pct(margem.margem_pct)})</span><b className={`mono ${Number(margem.margem) < 0 ? "negativo" : "positivo"}`}>{Number(margem.margem) < 0 ? "■ " : "● "}{brl(margem.margem)}</b></div>}
+        {margem && <div title="Preço de venda menos custo meta. Não é o lucro: daqui ainda saem as despesas indiretas e os tributos (veja o lucro previsto na aba Resumo)."><span>Venda − meta ({pct(margem.margem_pct)})</span><b className={`mono ${Number(margem.margem) < 0 ? "negativo" : "positivo"}`}>{Number(margem.margem) < 0 ? "■ " : "● "}{brl(margem.margem)}</b></div>}
         <div className="principal"><span>Preço de venda</span><b className="mono">R$ {brl(t.preco_total)}</b></div>
       </footer>
     </div>

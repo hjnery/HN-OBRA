@@ -75,7 +75,7 @@
     {
       "tela": "obra-orcamento",
       "titulo": "Lançar rápido",
-      "texto": "Insert abre a busca; clique na composição e ela entra abaixo da linha selecionada. Depois digite a quantidade e tecle Enter: o cursor desce para o próximo item, como numa planilha."
+      "texto": "Insert abre a busca; clique na composição e ela entra abaixo da linha selecionada, já pedindo a quantidade. Depois, para mudar a quantidade, clique nela: abre a aba Quantidades no mesmo item."
     },
     {
       "tela": "obra-orcamento",
@@ -85,7 +85,7 @@
     {
       "tela": "obra-orcamento",
       "titulo": "Registre a memória de cálculo",
-      "texto": "No painel do item (ícone no fim da linha) anote de onde veio a quantidade: eixos, descontos de vãos, prancha. É o que permite conferir e defender o orçamento depois."
+      "texto": "Na aba Quantidades, ao lado de cada quantidade, anote de onde ela veio: eixos, descontos de vãos, prancha. É o que permite conferir e defender o orçamento depois."
     },
     {
       "tela": "obra-orcamento",
@@ -124,13 +124,18 @@
     },
     {
       "tela": "obra-relatorios",
+      "titulo": "Proposta para cliente privado",
+      "texto": "Para não abrir quantidades e unitários, escolha \"Valor só na etapa\" (a etapa mostra o total e os serviços ficam só listados) ou \"Itens só com o total\", e desmarque o código da base e o BDI. Os valores são os mesmos do orçamento: muda só o que aparece."
+    },
+    {
+      "tela": "obra-relatorios",
       "titulo": "Excel com fórmulas",
       "texto": "O sintético recalcula sozinho se você mudar quantidade, custo ou BDI nas células amarelas. Serve para simular, mas o que vale é o que está no app: mudanças feitas no Excel não voltam para cá."
     },
     {
       "tela": "obra-dados",
       "titulo": "Locais para repetir pavimentos",
-      "texto": "Cadastre Térreo, Tipo × 10, Cobertura. Depois, em cada item, informe a quantidade por local: o app multiplica pela repetição e, nas próximas fases, usa os locais no planejamento."
+      "texto": "Cadastre Térreo, Tipo × 10, Cobertura. Depois, na aba Quantidades, clique na quantidade do item e informe quanto vai em cada local: o app multiplica pela repetição e, nas próximas fases, usa os locais no planejamento."
     },
     {
       "tela": "obra-dados",
@@ -264,13 +269,13 @@
     },
     {
       "tela": "obra-planejamento",
-      "titulo": "Comece pelo rascunho, depois solte o que anda em paralelo",
-      "texto": "O cronograma gerado vem em série: cada tarefa espera a anterior. Obra de verdade tem frentes simultâneas. Troque as dependências das tarefas que podem andar juntas (instalações com alvenaria, por exemplo) e veja o prazo cair."
+      "titulo": "O rascunho já vem com frentes em paralelo",
+      "texto": "O cronograma gerado já liga as etapas pela lógica da obra, com frentes em paralelo (alvenaria durante a estrutura, instalações com a alvenaria). Gerar de novo mantém o que você ajustou nas tarefas de mesmo nome; desmarque a opção para voltar tudo ao padrão."
     },
     {
       "tela": "obra-planejamento",
       "titulo": "Duração = horas da composição ÷ equipe",
-      "texto": "A duração sai das horas do profissional que comanda o serviço (pedreiro na alvenaria) divididas pela equipe × horas do dia. Dobrar a equipe corta a duração pela metade. A conta aparece nos detalhes da tarefa; se digitar a duração, vale a sua."
+      "texto": "A duração sai das horas do profissional que comanda o serviço (pedreiro na alvenaria) divididas pela equipe × horas do dia. Dobrar a equipe corta a duração pela metade. A conta aparece nos detalhes da tarefa; se digitar a duração, vale a sua. Mudou os dias (na coluna Dias ou com as setinhas nos detalhes)? Em meio segundo o início, o término, as tarefas seguintes, o Gantt e o físico-financeiro já se ajustam; Ctrl+Z desfaz."
     },
     {
       "tela": "obra-planejamento",
@@ -295,7 +300,7 @@
     {
       "tela": "obra-planejamento",
       "titulo": "Sábado de meia jornada e chuva",
-      "texto": "Um sábado de 4 h rende meio dia. No período chuvoso (janeiro a maio em Teresina), só as tarefas marcadas como “a céu aberto” rendem menos: cobertura, fachada, terraplenagem, pavimentação. Ajuste meses e percentual em Calendário."
+      "texto": "Um sábado de 4 h rende meio dia. No período chuvoso (vem da cidade da obra: janeiro a maio em Teresina, novembro a março em São Paulo), só as tarefas marcadas como “a céu aberto” rendem menos: cobertura, fachada, terraplenagem, pavimentação. Ajuste meses e percentual em Calendário."
     },
     {
       "tela": "obra-planejamento",
@@ -395,7 +400,7 @@
     {
       "tela": "assistente",
       "titulo": "Preço de mercado vindo do assistente",
-      "texto": "Pesquisa de internet entra só como indicativa. Para valer no orçamento meta continua a regra: 1 nota fiscal ou 3 cotações do insumo."
+      "texto": "Preço da internet com link já pode ir para o orçamento: marque o insumo na aba Mercado e use o preço. Nota fiscal ou cotação do mesmo insumo, quando houver, têm preferência na mediana."
     },
     {
       "tela": "inicio",
@@ -431,6 +436,281 @@
       "tela": "obra-orcamento",
       "titulo": "Ligante betuminoso no SICRO",
       "texto": "O DNIT não publica preço de CAP, emulsão e asfalto diluído. A faixa amarela mostra as toneladas; \"Lançar aquisição\" cria o item com o preço e a fonte que você informar, com BDI diferenciado. Se a quantidade do serviço mudar, ajuste a da aquisição."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "Conte a obra antes de orçar",
+      "texto": "Na descrição, diga o que a HN faz e o que não faz, quem fornece o material e o que já existe no local. Isso muda o orçamento mais do que qualquer composição. Use Windows + H para ditar."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "Analise, responda e só depois gere os itens",
+      "texto": "A análise faz as perguntas que o projeto não responde. Responda, peça nova análise se mudou algo importante e só então peça os itens: pergunta sem resposta vira premissa."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "A IA propõe, você aprova",
+      "texto": "Os itens da IA passam pela mesma prévia do pacote do assistente. Confira a memória de cálculo dos itens de confiança baixa (estimados sem projeto) antes de lançar."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "Um PDF por disciplina",
+      "texto": "Pranchas grandes são lidas em recortes ampliados para dar para ler as cotas. Anexe só o que interessa ao orçamento: muitas pranchas encarecem a leitura e podem ficar sem os recortes."
+    },
+    {
+      "tela": "obra-resumo",
+      "titulo": "Lucro do BDI não é lucro da obra",
+      "texto": "O lucro do BDI é só a taxa que forma o preço. O lucro previsto é o que sobra do preço depois do custo real (meta), das despesas indiretas e dos tributos. Compare os dois antes de fechar o preço."
+    },
+    {
+      "tela": "obra-resumo",
+      "titulo": "Preço pelo lucro desejado",
+      "texto": "Escolha o lucro real que a HN quer (por exemplo 15% do preço) e simule: o programa acha a taxa de lucro do BDI que leva a esse resultado. Aplique só depois de criar o meta, senão o custo real é só uma estimativa."
+    },
+    {
+      "tela": "config",
+      "titulo": "Chave da API só neste computador",
+      "texto": "A chave da Anthropic fica num arquivo da pasta de dados e não vai para o backup. Em outro computador, informe a chave de novo. A API é cobrada à parte da assinatura do Claude."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "Pedir ao Claude, sem custo à parte",
+      "texto": "“Pedir ao Claude” deixa o pedido guardado. No app do Claude, numa sessão ligada a este computador, escreva “atende o HN OBRA”: o Claude lê os projetos e devolve o resultado para esta tela. O programa precisa estar aberto."
+    },
+    {
+      "tela": "obra-bdi",
+      "titulo": "Desconto linear para a proposta",
+      "texto": "Em “Desconto linear”, informe a porcentagem para baixar todos os preços unitários de uma vez, como numa proposta de licitação. O custo não muda: cai a parte do BDI. Depois confira o lucro na aba Resumo; tirar o desconto volta aos preços de antes."
+    },
+    {
+      "tela": "obra-meta",
+      "titulo": "Preço HN no meta",
+      "texto": "No orçamento meta, abra o item e use “Informar preço HN” para pôr o custo que você considera certo, dizendo de onde vem. O custo da base fica guardado e dá para voltar a ele. Na venda de licitação o preço é sempre o da base oficial."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "Cotação na internet pelo Claude",
+      "texto": "“Pedir cotação ao Claude” manda os materiais das faixas A e B para o Claude pesquisar. Os preços chegam como pesquisa web, com loja, link e data. Abra o insumo e use “Adotar como preço HN” para levar a mediana ao meta."
+    },
+    {
+      "tela": "obra-resumo",
+      "titulo": "Venda × meta",
+      "texto": "A tabela de baixo põe lado a lado o que se vende (com BDI) e o que a HN pretende gastar (meta, sem BDI), em material e mão de obra. A diferença é o que paga as despesas indiretas, os tributos e o lucro."
+    },
+    {
+      "tela": "obra-suprimentos",
+      "titulo": "Compra local",
+      "texto": "Pedido pequeno (menos de 5% do total do material) vira compra local na véspera: não faz sentido cotar com antecedência uma lata de tinta para a placa da obra."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "Gravar em vez de digitar",
+      "texto": "O botão “Gravar” abre o ditado do Windows no campo: fale e o texto aparece, já pontuado. Precisa de internet. Também funciona com Windows + H em qualquer campo."
+    },
+    {
+      "tela": "obra-projeto",
+      "titulo": "Planilha da licitação ou de outro orçamento",
+      "texto": "Em “Planilhas e outros arquivos”, anexe o Excel e clique em “Ler planilha”. Confira as colunas sugeridas e guarde. Depois compare com a venda ou o meta, item a item pelo código, ou leve os itens para o orçamento: eles passam pela prévia antes de entrar."
+    },
+    {
+      "tela": "obra-equipe",
+      "titulo": "Quantas pessoas de cada função",
+      "texto": "A aba Equipe soma as horas de pedreiro, servente, carpinteiro… de cada composição do orçamento meta e espalha pelos dias de cada tarefa do cronograma. “Equipe no pico” é a soma das horas do dia mais cheio ÷ jornada. Para enxugar: informe a produtividade real da equipe HN (100% = SINAPI) e use Simular nivelamento com o limite de pessoas que cabe na obra; o programa mostra se o prazo muda antes de gravar."
+    },
+    {
+      "tela": "obra-critico",
+      "titulo": "O que não pode atrasar",
+      "texto": "A cadeia crítica é a sequência de tarefas sem folga: um dia perdido nela é um dia a mais na obra. Para encurtar o prazo, mexa nela (mais equipe, ligação início-início, quebra por local). A folga total diz quantos dias úteis uma tarefa pode escorregar sem mexer no término; a folga livre, sem mexer em nenhuma sucessora."
+    },
+    {
+      "tela": "obra-critico",
+      "titulo": "Lendo o diagrama de rede",
+      "texto": "Cada coluna só começa depois das tarefas das colunas anteriores ligadas a ela. Quadrado vermelho = crítica, triângulo amarelo = quase crítica (até 5 dias de folga), círculo verde = com folga. Passe o mouse num quadro para ver datas e folgas."
+    },
+    {
+      "tela": "obra-analise",
+      "titulo": "Checagem do cronograma",
+      "texto": "A análise confere o que costuma dar problema em cronograma: tarefa sem ligação, defasagem negativa, duração digitada longe da mão de obra, tarefa longa demais, quase tudo crítico, item do orçamento fora do cronograma, pico de equipe, mês concentrado de desembolso, falta de marcos e linha de base desatualizada. Em obra pública, os marcos casam com os eventos de medição; em obra privada, com as parcelas do cliente."
+    },
+    {
+      "tela": "obra-quantidades",
+      "titulo": "Uma quantidade só",
+      "texto": "A quantidade de cada item fica só aqui. Os orçamentos de venda e meta, o Mercado, o cronograma e as compras leem este número; o meta muda o preço, não a quantidade."
+    },
+    {
+      "tela": "obra-quantidades",
+      "titulo": "Digite como numa planilha",
+      "texto": "Clique na quantidade, digite e tecle Enter: o cursor desce para o próximo item. Tab vai para a memória de cálculo. Esc desiste."
+    },
+    {
+      "tela": "obra-quantidades",
+      "titulo": "Memória de cálculo ao lado",
+      "texto": "Escreva de onde veio cada número (eixos, vãos descontados, prancha). Quando o cliente ou a fiscalização perguntarem, a resposta já está na linha."
+    },
+    {
+      "tela": "obra-quantidades",
+      "titulo": "Meta com outra quantidade",
+      "texto": "Orçamentos feitos antes desta aba podem ter quantidade diferente no meta (triângulo amarelo na coluna “No meta”). Confira e use “Igualar o meta à venda”. Item que só a HN vai executar entra no meta e tem quantidade própria, embaixo."
+    },
+    {
+      "tela": "base-hn",
+      "titulo": "Base HN: o preço que a HN paga",
+      "texto": "As composições continuam as do SINAPI (coeficientes e perdas); a Base HN troca só o preço dos insumos pelo que a HN paga em cada estado. Comece pelos insumos da faixa A das suas obras: poucos itens somam a maior parte do custo."
+    },
+    {
+      "tela": "base-hn",
+      "titulo": "Mão de obra pela diária ou pelo salário",
+      "texto": "Na aba Mão de obra, escolha a função (pedreiro, servente…) e informe a diária, o salário ou o valor por hora e os encargos da HN. O custo por hora entra no lugar do SINAPI em todas as composições que levam essa função. Diarista ou empreiteiro sem registro: encargos 0."
+    },
+    {
+      "tela": "base-hn",
+      "titulo": "Preço novo não apaga o velho",
+      "texto": "Vale o preço aprovado mais recente de cada insumo; os anteriores ficam no histórico. Preço com validade vencida continua valendo, mas aparece com ▲ para lembrar de cotar de novo. Preço sugerido pelo assistente só vale depois de aprovado."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "Usar a Base HN na obra",
+      "texto": "A coluna Base HN mostra o preço da HN para o estado da obra. “Usar a Base HN em tudo” troca todos de uma vez, com prévia do impacto. Na obra privada use no meta e na venda; em licitação, só no meta (a venda segue a base oficial)."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "Da cotação para a Base HN",
+      "texto": "Abra o insumo e use “Guardar na Base HN”: a mediana das notas e cotações vira o preço da HN para as próximas obras do mesmo estado."
+    },
+    {
+      "tela": "obra-orcamento",
+      "titulo": "Mão de obra por empreitada",
+      "texto": "No detalhe do item, “Empreitada” tira a mão de obra da composição (pedreiro, servente…) e põe o preço do empreiteiro por m², m³ ou unidade. Material e equipamento continuam os da base. É o jeito usual de orçar obra particular."
+    },
+    {
+      "tela": "base-hn",
+      "titulo": "Produtividade da equipe HN",
+      "texto": "Na aba Produtividade, informe quanto a equipe HN rende num serviço em % da base: 125% = faz em 80% das horas. Vale para todos os estados. Na obra, aba Mercado, “Produtividade HN” mostra a prévia: custo, duração no cronograma e equipe mudam juntos."
+    },
+    {
+      "tela": "base-hn",
+      "titulo": "Produtividade só com fonte",
+      "texto": "Anote de onde veio o número: a obra medida, o diário de obra ou a experiência da equipe. Comece pelos serviços com mais mão de obra (alvenaria, reboco, contrapiso, pintura). Se a produtividade geral do calendário não for 100%, ela se soma à do serviço."
+    },
+    {
+      "tela": "obra-mercado",
+      "titulo": "Produtividade HN nos serviços",
+      "texto": "“Produtividade HN” troca cada serviço com produtividade aprovada na Base HN por uma composição HN igual à oficial, com a mão de obra dividida pela produtividade. Na venda em licitação fica bloqueado: use no meta."
+    },
+    {
+      "tela": "obra-resumo",
+      "titulo": "Venda pelo custo real",
+      "texto": "Na obra particular, “Venda pelo custo real” leva para a venda os serviços e preços do meta (Base HN, produtividade, empreitada) e mantém o BDI da venda. Mostra a prévia antes; quantidades e etapas não mudam."
+    },
+    {
+      "tela": "obra-resumo",
+      "titulo": "Conferência com o CUB",
+      "texto": "Com a área da obra e o CUB do Sinduscon cadastrado em Mercado › CUB, o Resumo mostra o preço e o custo por m² contra o projeto-padrão escolhido. O CUB não inclui fundação, projetos e BDI: é régua de mercado, não meta."
+    },
+    {
+      "tela": "bases",
+      "titulo": "Outras bases pela planilha",
+      "texto": "ORSE, SEINFRA, SETOP, SBC, TCPO ou outra base entram por “Outra base (planilha)”. Baixe o modelo, cole insumos, composições e itens nas abas e importe. Título de coluna diferente, código repetido ou item que não existe dá erro claro e nada é gravado."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Meça toda semana, sempre no mesmo dia",
+      "texto": "Escolha a data da medição, digite o % acumulado de cada serviço e clique em lançar. O programa compara com a linha de base e mostra o avanço físico, o ritmo (IDP) e o término previsto. Medição curta e frequente vale mais que uma grande no fim do mês."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "IDP e IDC em uma frase",
+      "texto": "IDP abaixo de 1 = a obra fez menos do que devia até aqui (está atrasando). IDC abaixo de 1 = gastou mais do que valia o que foi feito. Verde círculo de 0,95 para cima, amarelo triângulo até 0,85, vermelho quadrado abaixo."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Gastos reais entram aqui",
+      "texto": "Lance notas, folha e serviços com data e categoria. O custo (IDC) e o custo final previsto saem desses gastos comparados com o que foi medido, sempre pelo orçamento meta."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Reprogramar sem perder o contrato",
+      "texto": "Reprogramar recalcula o resto da obra a partir da data da medição, respeitando o que já foi feito. Antes, o programa guarda a linha de base atual com a data no nome, para você sempre comparar com o combinado."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Relatório para o cliente",
+      "texto": "O PDF mensal mostra avanço previsto × realizado, curva S, situação de cada serviço e os próximos 30 dias, no padrão HN. Não mostra custos internos nem o meta. Escreva as observações do mês antes de gerar."
+    },
+    {
+      "tela": "obra-curto-prazo",
+      "titulo": "Só começa o que está pronto",
+      "texto": "Olhe as próximas 6 semanas toda segunda. Para cada serviço que vem, pergunte: tem material, gente, equipamento, projeto e liberação? O que faltar vira restrição com responsável e prazo. Serviço com restrição vencida vai atrasar se nada for feito hoje."
+    },
+    {
+      "tela": "obra-curto-prazo",
+      "titulo": "Contratação pendente vira restrição sozinha",
+      "texto": "As contratações previstas em Suprimentos ligadas a um serviço aparecem como restrição automática dele. Marque a contratação como feita em Suprimentos e a restrição some."
+    },
+    {
+      "tela": "obra-curto-prazo",
+      "titulo": "PPC: o termômetro do planejamento",
+      "texto": "PPC é o percentual do que foi combinado na semana e ficou pronto. Acima de 80%, a obra está bem planejada; abaixo de 60%, o plano não está sendo cumprido. Os motivos mais frequentes mostram onde agir: compra, equipe, chuva, projeto."
+    },
+    {
+      "tela": "obra-curto-prazo",
+      "titulo": "Planilha do encarregado",
+      "texto": "Monte o plano da semana, baixe a planilha e mande ao encarregado. Ele preenche só as colunas amarelas (feito, cumpriu S/N e motivo). Ao devolver, a semana fecha e o avanço entra no Acompanhamento. Planilha alterada ou com motivo fora da lista é recusada inteira, sem gravar nada."
+    },
+    {
+      "tela": "obra-linha-balanco",
+      "titulo": "Para que serve",
+      "texto": "A linha de balanço mostra o ritmo de obras que repetem serviços por local (pavimentos, blocos, casas, baias). Cada cor é um serviço andando de local em local."
+    },
+    {
+      "tela": "obra-linha-balanco",
+      "titulo": "Como ler",
+      "texto": "Faixas paralelas = ritmo constante. Faixas que se aproximam = a equipe de trás vai alcançar a da frente; ajuste durações ou equipes no cronograma."
+    },
+    {
+      "tela": "obra-linha-balanco",
+      "titulo": "Sem locais",
+      "texto": "Cadastre os locais em Dados da obra, distribua as quantidades por local e gere o cronograma de novo: o programa cria uma tarefa por serviço e local."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Modo simples",
+      "texto": "O botão Simples esconde as colunas Depende de e Folga e os botões avançados. Bom para quem só quer ver e ajustar prazos. A escolha fica guardada."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "MS Project",
+      "texto": "MS Project exporta o cronograma em XML, que o Project abre com tarefas, durações e ligações. Importar traz um cronograma do Project e liga as tarefas aos itens do orçamento pelo nome."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Salvar como modelo",
+      "texto": "Guarda as etapas e as ligações deste cronograma como modelo. Na próxima obra parecida, use Gerar de novo › Sequência pelo modelo."
+    },
+    {
+      "tela": "obra-resumo",
+      "titulo": "Sinais da obra",
+      "texto": "No topo do Resumo, três sinais: prazo, custo e compras. Verde ● em dia, amarelo ▲ atenção, vermelho ■ problema. Clique num sinal para ir à aba que explica."
+    },
+    {
+      "tela": "inicio",
+      "titulo": "Sinais por obra",
+      "texto": "Cada obra recente mostra a fase (orçamento, planejada, em obra) e os três sinais de prazo, custo e compras, para ver de longe onde agir."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Aprender com a obra",
+      "texto": "Tarefa concluída que levou menos dias que o previsto mostra que a equipe rende mais que o SINAPI. Marque as sugestões que conferem com o que você viu e leve à Base HN: valem nas próximas obras."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Equipe diferente da planejada",
+      "texto": "A medida supõe a equipe planejada. Se a obra teve mais ou menos gente na tarefa, ajuste a equipe da tarefa no cronograma antes de levar a sugestão, ou não leve."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Fotos no relatório",
+      "texto": "Adicione as fotos da semana no quadro do relatório para o cliente. Elas recebem a data da medição e uma legenda; o PDF leva as dos 31 dias até essa data, duas por linha. As fotos são reduzidas para não pesar no backup."
     }
   ]
 }

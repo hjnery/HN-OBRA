@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { pedidoDaBusca } from "./BuscaGeral";
-import { Search, Upload, RefreshCw, X, Download, Plus, Layers, Package } from "lucide-react";
+import { Search, Upload, RefreshCw, X, Download, FileSpreadsheet, Plus, Layers, Package } from "lucide-react";
 import { api, brl, cod, mesBR, REGIMES, UFS, type Achado, type ItemAnalitico, type Referencia, type ResultadoImportacao, type SicroAberta, type Verificacao } from "./api";
 import ComposicaoSicro from "./ComposicaoSicro";
 
@@ -21,6 +21,7 @@ export default function Bases() {
   const [aberta, setAberta] = useState<Achado | null>(null);
   const [itens, setItens] = useState<ItemAnalitico[]>([]);
   const arquivo = useRef<HTMLInputElement>(null);
+  const planilha = useRef<HTMLInputElement>(null);
 
   const carregar = () => api.referencias().then(setRefs).catch((e) => setAviso({ tipo: "erro", texto: e.message }));
   useEffect(() => { carregar(); }, []);
@@ -73,6 +74,18 @@ export default function Bases() {
     } finally { setOcupado(null); }
   }
 
+  async function importarPlanilha(f: File) {
+    setOcupado("planilha"); setAviso(null);
+    try {
+      const r = await api.importarPlanilha(f);
+      setAviso({ tipo: "ok", texto: `${r.base} ${mesBR(r.mes)} · ${r.ufs.join(", ")} importado da planilha: ${r.insumos.toLocaleString("pt-BR")} insumos e `
+        + `${r.composicoes.toLocaleString("pt-BR")} composições. ${r.conferidas ? `${r.conferidas.toLocaleString("pt-BR")} com o custo publicado conferido.` : "Custos calculados pelo programa (coeficiente × preço)."}`
+        + `${r.sem_preco ? ` ▲ ${r.sem_preco} composições sem preço (insumo sem preço na planilha).` : ""}` });
+      setBase(r.base);
+      await carregar();
+    } catch (e) { setAviso({ tipo: "erro", texto: (e as Error).message }); } finally { setOcupado(null); }
+  }
+
   async function verificar() {
     setOcupado("verificar"); setAviso(null);
     try { setVerif(await api.verificar()); } catch (e) { setAviso({ tipo: "erro", texto: (e as Error).message }); }
@@ -81,12 +94,12 @@ export default function Bases() {
 
   return (
     <div className="pagina">
-      <header className="pagina-topo">
+      <header className="pagina-topo quebra">
         <div>
           <h1>Bases de preços</h1>
-          <p className="sub">SINAPI (edificações) e SICRO (infraestrutura e pavimentação), importados e conferidos composição por composição.</p>
+          <p className="sub">SINAPI (edificações) e SICRO (infraestrutura e pavimentação), importados e conferidos composição por composição. Outras bases (ORSE, SEINFRA, SETOP…) entram pela planilha no modelo HN (<a href={api.modeloPlanilha} download title="Planilha modelo com as abas Base, Insumos, Composições e Itens">baixar o modelo</a>).</p>
         </div>
-        <div className="acoes">
+        <div className="acoes acoes-topo">
           <button className="btn" onClick={verificar} disabled={!!ocupado}>
             <RefreshCw size={16} className={ocupado === "verificar" ? "gira" : ""} /> Verificar publicações
           </button>
@@ -98,10 +111,18 @@ export default function Bases() {
             const f = e.target.files?.[0]; e.target.value = "";
             if (f) executar("importar", () => api.importar(f, "PI"));
           }} />
+          <button className="btn" onClick={() => planilha.current?.click()} disabled={!!ocupado}
+            title="ORSE, SEINFRA, SETOP, SBC, TCPO ou outra base, copiada para a planilha no modelo HN">
+            <FileSpreadsheet size={16} /> Outra base
+          </button>
+          <input ref={planilha} type="file" accept=".xlsx" hidden onChange={(e) => {
+            const f = e.target.files?.[0]; e.target.value = "";
+            if (f) importarPlanilha(f);
+          }} />
         </div>
       </header>
 
-      {ocupado && ocupado !== "verificar" && (
+      {ocupado && ocupado !== "verificar" && ocupado !== "planilha" && (
         <div className="faixa info"><RefreshCw size={16} className="gira" /> Lendo o pacote e recalculando todas as composições… (cerca de 20 s)</div>
       )}
       {aviso && <div className={`faixa ${aviso.tipo}`}>{aviso.texto}<button className="fechar" onClick={() => setAviso(null)}><X size={14} /></button></div>}

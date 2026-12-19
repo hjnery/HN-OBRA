@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronDown, ChevronRight, ChevronUp, Diamond, FileSpreadsheet, FileText, Flag, GitBranch, Plus, Redo2, RefreshCw, Target, Trash2, Undo2, X } from "lucide-react";
-import { brl, diaBR, diaNum, diaSemana, hojeISO, numDia, planoApi, sistemaApi, TIPOS_DEPENDENCIA, TIPOLOGIAS, type ModeloSequencia, type Obra, type Plano, type Tarefa } from "../api";
+import { BookmarkPlus, CalendarDays, ChevronDown, ChevronRight, ChevronUp, Diamond, Download, FileSpreadsheet, FileText, Flag, GitBranch, Plus, Redo2, RefreshCw, Target, Trash2, Undo2, Upload, X } from "lucide-react";
+import { brl, cronoExtraApi, diaBR, diaNum, diaSemana, hojeISO, numDia, planoApi, sistemaApi, TIPOS_DEPENDENCIA, TIPOLOGIAS, type ModeloSequencia, type Obra, type Plano, type Tarefa } from "../api";
 import Estado from "../Estado";
 
 const ALTURA = 32; // altura da linha, igual na tabela e no Gantt
@@ -34,6 +34,9 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
   const [arrasto, setArrasto] = useState<Arrasto | null>(null);
   const [avisosAbertos, setAvisosAbertos] = useState(false);
   const [gerando, setGerando] = useState(false);
+  const [simples, setSimples] = useState(() => localStorage.getItem("hnobra.cronograma.simples") === "1");
+  const [aviso, setAviso] = useState<string | null>(null);
+  const arquivoMsp = useRef<HTMLInputElement>(null);
   const grade = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
 
@@ -49,7 +52,14 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
       setPlano(novo); setErro(null);
       if (guardar && antes) { setDesfazer((d) => [...d, antes]); setRefazer([]); }
       return true;
-    } catch (e) { setErro((e as Error).message); return false; }
+    } catch (e) {
+      const msg = (e as Error).message;
+      // a tela pode estar com um cronograma velho (gerado ou restaurado em outro lugar): recarrega e avisa
+      if (/não encontrad/i.test(msg)) {
+        try { setPlano(await planoApi.obter(obra.id, baseId ?? undefined)); setErro("O cronograma tinha mudado fora desta tela; recarreguei. Tente de novo."); return false; } catch { /* segue */ }
+      }
+      setErro(msg); return false;
+    }
   }, [plano, baseId, obra.id]);
 
   const voltar = useCallback(async (de: Record<string, unknown>[], setDe: typeof setDesfazer, setPara: typeof setDesfazer) => {
@@ -135,8 +145,24 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
     );
   }
   if (!plano) return <div className="pagina-aba mudo">{erro ? <div className="faixa erro">{erro}</div> : "Abrindo o planejamento…"}</div>;
+  const trocarModo = () => { const v = !simples; setSimples(v); localStorage.setItem("hnobra.cronograma.simples", v ? "1" : "0"); };
+
+  const importarMsp = async (f: File | undefined) => {
+    if (!f) return;
+    const tem = (plano?.tarefas.length ?? 0) > 0;
+    if (tem && !window.confirm("Substituir o cronograma atual pelo do arquivo do MS Project? Dá para desfazer com Ctrl+Z.")) return;
+    if (await aplicar(() => cronoExtraApi.importarMsproject(obra.id, f, tem))) { setGerando(false); setAviso(`Cronograma importado de “${f.name}”. Confira as tarefas sem item do orçamento na Análise.`); }
+  };
+
+  const salvarModelo = async () => {
+    const nome = window.prompt("Nome do modelo (ex.: Residência térrea, Reforma de banheiros). As etapas e as ligações entre elas viram o modelo para as próximas obras.", obra.tipologia ?? "");
+    if (!nome?.trim()) return;
+    try { const m = await cronoExtraApi.salvarModelo(obra.id, nome.trim(), obra.tipologia ?? undefined); setAviso(`Modelo “${m.nome}” salvo. Ele aparece em “Gerar de novo” › Sequência pelo modelo.`); setErro(null); }
+    catch (e) { setErro((e as Error).message); }
+  };
+
   if (tarefas.length === 0 || gerando) {
-    return <Gerar obra={obra} erro={erro} temPlano={tarefas.length > 0} cancelar={() => setGerando(false)}
+    return <Gerar obra={obra} erro={erro} temPlano={tarefas.length > 0} inicioAtual={plano.prazo?.inicio ?? null} cancelar={() => setGerando(false)} importar={importarMsp}
       gerar={async (dados) => { if (await aplicar(() => planoApi.gerar(obra.id, dados), tarefas.length > 0)) setGerando(false); }} />;
   }
   const prazo = plano.prazo!, g = geo!;
@@ -157,7 +183,18 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
           salvar={(nome) => aplicar(() => planoApi.salvarBase(obra.id, nome), false)}
           excluir={(id) => { setBaseId(null); return aplicar(() => planoApi.excluirBase(id), false); }} />
         <button className="btn pequeno" onClick={() => setGerando(true)} title="Gerar de novo a partir do orçamento meta"><RefreshCw size={13} /> Gerar de novo</button>
+        {!simples && <button className="btn pequeno" onClick={salvarModelo} title="Guardar as etapas e as ligações deste cronograma como modelo para as próximas obras"><BookmarkPlus size={13} /> Salvar como modelo</button>}
+        <span className="separador" />
+        <span className="segmentado pequeno" title="Simples esconde as colunas de ligação e folga e os botões avançados">
+          <button className={simples ? "ativo" : ""} onClick={() => !simples && trocarModo()}>Simples</button>
+          <button className={simples ? "" : "ativo"} onClick={() => simples && trocarModo()}>Completo</button>
+        </span>
         <div className="direita">
+          {!simples && <>
+            <a className="btn pequeno" href={cronoExtraApi.msprojectUrl(obra.id)} download title="Exportar para o MS Project (arquivo XML que o Project abre)"><Download size={13} /> MS Project</a>
+            <button className="btn pequeno" onClick={() => arquivoMsp.current?.click()} title="Importar um cronograma salvo no MS Project como XML"><Upload size={13} /> Importar</button>
+            <input ref={arquivoMsp} type="file" accept=".xml" hidden onChange={(e) => { importarMsp(e.target.files?.[0]); e.target.value = ""; }} />
+          </>}
           <a className="btn pequeno" href={planoApi.pdf(obra.id, "mensal")} download title="Cronograma, Gantt e físico-financeiro de venda, para o cliente"><FileText size={13} /> PDF</a>
           <a className="btn pequeno" href={planoApi.excel(obra.id, "mensal")} download title="Cronograma e físico-financeiro de venda e de meta (uso interno)"><FileSpreadsheet size={13} /> Excel</a>
         </div>
@@ -178,13 +215,14 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
           {plano.base && <span><i className="lg base" /> linha de base</span>}
         </div>
       </div>
+      {aviso && <div className="faixa ok"><span>● {aviso}</span><button className="btn-icone" onClick={() => setAviso(null)} title="Fechar"><X size={14} /></button></div>}
       {erro && <div className="faixa erro"><span>{erro}</span><button className="btn-icone" onClick={() => setErro(null)} title="Fechar"><X size={14} /></button></div>}
       {avisosAbertos && plano.avisos.length > 0 && (
         <div className="faixa atencao coluna">{plano.avisos.map((a, i) => (
           <button key={i} className="aviso-linha" onClick={() => { if (a.tarefa_id) { setSel(a.tarefa_id); setPainel("tarefa"); } }}>▲ {a.texto}</button>))}</div>)}
 
       <div className="gantt" ref={grade}>
-        <table className="tabela planilha gantt-tabela">
+        <table className={`tabela planilha gantt-tabela${simples ? " simples" : ""}`}>
           <thead><tr><th className="g-item">Item</th><th className="g-nome">Tarefa</th><th className="g-dias num" title="Duração em dias de trabalho">Dias</th>
             <th className="g-data">Início</th><th className="g-data">Término</th><th className="g-pred" title="Predecessoras: número da tarefa, tipo e defasagem. Ex.: 2.1 · 2.1II+3 · 1.4TT-2">Depende de</th>
             <th className="g-folga num" title="Folga total em dias úteis">Folga</th><th className="g-abrir" /></tr></thead>
@@ -206,7 +244,9 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
                   {celula("nome", t.nome, (v) => editar(t, { nome: v })) ?? <span className="uma-linha" style={{ paddingLeft: (t.nivel - 1) * 12 }}>
                     {t.tipo === "marco" && <Diamond size={11} className="ic-marco" />}{t.nome}</span>}</td>
                 <td className={`num mono g-dias ${resumo || t.tipo === "marco" ? "" : "editavel"}`} onDoubleClick={!resumo && t.tipo !== "marco" ? abrir("duracao") : undefined}>
-                  {celula("duracao", String(t.duracao), (v) => editar(t, { duracao: v })) ?? (t.tipo === "marco" ? "—" : t.duracao)}</td>
+                  {editando?.id === t.id && editando.campo === "duracao"
+                    ? <NumeroVivo autoFocus className="celula-edicao" valor={t.duracao} min={1} salvar={(v) => editar(t, { duracao: v })} aoSair={() => setEditando(null)} />
+                    : t.tipo === "marco" ? "—" : t.duracao}</td>
                 <td className={`mono g-data ${resumo ? "" : "editavel"}`} onDoubleClick={!resumo ? abrir("inicio") : undefined}
                   title={t.nao_antes ? `Não iniciar antes de ${diaBR(t.nao_antes)}` : resumo ? undefined : "Digitar uma data cria a restrição “não iniciar antes de”"}>
                   {celula("inicio", t.inicio ?? "", (v) => editar(t, { nao_antes: v || null }), "date") ?? <>{diaBR(t.inicio)}{t.nao_antes && <Flag size={10} className={t.restricao_domina ? "ic-restricao domina" : "ic-restricao"} />}</>}</td>
@@ -327,10 +367,11 @@ function FundoDoGantt({ plano, d0, d1, px, altura, parados, zoom }: { plano: Pla
 
 // ---------------------------------------------------------------- gerar o cronograma
 
-function Gerar({ obra, erro, temPlano, gerar, cancelar }: { obra: Obra; erro: string | null; temPlano: boolean; gerar: (d: Record<string, unknown>) => Promise<void>; cancelar: () => void }) {
-  const [inicio, setInicio] = useState(hojeISO());
+function Gerar({ obra, erro, temPlano, inicioAtual, gerar, cancelar, importar }: { obra: Obra; erro: string | null; temPlano: boolean; inicioAtual: string | null; gerar: (d: Record<string, unknown>) => Promise<void>; cancelar: () => void; importar: (f: File | undefined) => void }) {
+  const [inicio, setInicio] = useState(inicioAtual ?? hojeISO());
+  const [manter, setManter] = useState(true);
   const [agrupamento, setAgrupamento] = useState("etapa");
-  const [sequencia, setSequencia] = useState("serie");
+  const [sequencia, setSequencia] = useState("construtiva");
   const [equipe, setEquipe] = useState("1");
   const [ocupado, setOcupado] = useState(false);
   const [modelos, setModelos] = useState<ModeloSequencia[]>([]);
@@ -343,15 +384,16 @@ function Gerar({ obra, erro, temPlano, gerar, cancelar }: { obra: Obra; erro: st
       <section className="cartao intro">
         <div className="cartao-titulo"><GitBranch size={16} /> {temPlano ? "Gerar o cronograma de novo" : "Gerar o cronograma a partir do orçamento meta"}</div>
         <p>O programa monta um rascunho para você ajustar: cada {agrupamento === "etapa" ? "subetapa" : "item"} do orçamento meta vira uma tarefa, a duração sai da mão de obra da
-          composição{obra.tipologia === "pavimentacao" ? " (no SICRO, da produção da equipe)" : ""} e as tarefas entram em sequência. Depois é só corrigir durações, equipes e dependências no Gantt.</p>
-        {temPlano && <div className="faixa atencao">▲ Gerar de novo substitui todas as tarefas e dependências atuais. As linhas de base salvas continuam guardadas, e dá para desfazer (Ctrl+Z).</div>}
+          composição{obra.tipologia === "pavimentacao" ? " (no SICRO, da produção da equipe)" : ""} e as tarefas são ligadas pela lógica da obra (fundação, estrutura, alvenaria com as instalações, cobertura, revestimento, acabamentos), com frentes em paralelo. Depois é só ajustar no Gantt.</p>
+        {temPlano && <div className="faixa atencao">▲ Gerar de novo refaz as tarefas a partir do orçamento meta. {manter ? "As tarefas que continuam com o mesmo nome voltam com a duração, a equipe, as datas e as ligações que você ajustou; marcos também. Só o que é novo recebe a sequência padrão." : "Tudo volta ao padrão: durações, equipes e ligações ajustadas se perdem."} As linhas de base continuam guardadas, e dá para desfazer (Ctrl+Z).</div>}
         {erro && <div className="faixa erro">{erro}</div>}
-        <form className="form gerar" onSubmit={async (e) => { e.preventDefault(); setOcupado(true); await gerar({ inicio, agrupamento, sequencia, equipe, substituir: temPlano, modelo_id: modeloId }); setOcupado(false); }}>
+        <form className="form gerar" onSubmit={async (e) => { e.preventDefault(); setOcupado(true); await gerar({ inicio, agrupamento, sequencia, equipe, substituir: temPlano, manter_ajustes: manter, modelo_id: modeloId }); setOcupado(false); }}>
           <div className="form-linha">
             <label>Início da obra<input type="date" required value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
             <label title="Número de profissionais (ou de equipes, no SICRO) de cada tarefa; dá para mudar tarefa a tarefa depois">Profissionais por tarefa
               <input type="number" min={1} value={equipe} onChange={(e) => setEquipe(e.target.value)} /></label>
           </div>
+          {temPlano && <label className="marcar"><input type="checkbox" checked={manter} onChange={(e) => setManter(e.target.checked)} /> Manter os ajustes que já fiz (durações, equipes, datas, ligações e marcos)</label>}
           <div className="rotulo-grupo">Uma tarefa para cada…</div>
           <div className="opcoes">
             {opcao("etapa", agrupamento, setAgrupamento, "Subetapa", "Junta os itens de cada subetapa (e de cada local, se houver quantidades por local). Cronograma enxuto, bom para começar.")}
@@ -359,6 +401,7 @@ function Gerar({ obra, erro, temPlano, gerar, cancelar }: { obra: Obra; erro: st
           </div>
           <div className="rotulo-grupo">Sequência inicial</div>
           <div className="opcoes">
+            {opcao("construtiva", sequencia, setSequencia, "Pela lógica da obra (recomendado)", "Reconhece as etapas pelo nome e liga as frentes em paralelo: alvenaria durante a estrutura, instalações com a alvenaria, revestimento quando há parede, forro depois da cobertura. Ninguém fica solto.")}
             {opcao("serie", sequencia, setSequencia, "Em série, na ordem do orçamento", "Cada tarefa começa quando a anterior termina. Você solta as que podem andar em paralelo.")}
             {opcao("nenhuma", sequencia, setSequencia, "Sem dependências", "Todas começam no primeiro dia; você liga uma a uma.")}
             {modelos.length > 0 && opcao("modelo", sequencia, setSequencia, "Pelo modelo de sequência", "As etapas são ligadas como no modelo enviado pelo assistente; dentro de cada etapa, em série.")}
@@ -370,6 +413,8 @@ function Gerar({ obra, erro, temPlano, gerar, cancelar }: { obra: Obra; erro: st
           <div className="acoes">
             <button className="btn primario" disabled={ocupado}>{ocupado ? "Gerando…" : temPlano ? "Substituir o cronograma" : "Gerar cronograma"}</button>
             {temPlano && <button type="button" className="btn" onClick={cancelar}>Cancelar</button>}
+            <label className="btn" title="Usar um cronograma feito no MS Project (salvo como XML)"><Upload size={13} /> Importar do MS Project
+              <input type="file" accept=".xml" hidden onChange={(e) => { importar(e.target.files?.[0]); e.target.value = ""; }} /></label>
           </div>
         </form>
       </section>
@@ -400,6 +445,28 @@ function LinhaDeBase({ plano, baseId, escolher, salvar, excluir }: { plano: Plan
           </form>)}
     </span>
   );
+}
+
+// ---------------------------------------------------------------- número que grava sozinho
+
+/** Campo numérico que grava meio segundo depois da última mudança (digitar ou setinhas), sem esperar sair do
+ * campo: duração e equipe mudam o início, o término, as sucessoras e o Gantt na hora. */
+function NumeroVivo({ valor, salvar, min, autoFocus, className, aoSair }: {
+  valor: number; salvar: (v: string) => void; min?: number; autoFocus?: boolean; className?: string; aoSair?: () => void }) {
+  const [texto, setTexto] = useState(String(valor));
+  const focado = useRef(false), relogio = useRef<number>();
+  const enviado = useRef(String(valor));
+  useEffect(() => { if (!focado.current) setTexto(String(valor)); enviado.current = String(valor); }, [valor]);
+  const gravar = (v: string) => {
+    window.clearTimeout(relogio.current);
+    if (v === "" || v === enviado.current || (min !== undefined && Number(v) < min)) return;
+    enviado.current = v; salvar(v);
+  };
+  return <input type="number" min={min} autoFocus={autoFocus} className={className} value={texto}
+    onFocus={(e) => { focado.current = true; e.target.select(); }}
+    onChange={(e) => { const v = e.target.value; setTexto(v); window.clearTimeout(relogio.current); relogio.current = window.setTimeout(() => gravar(v), 500); }}
+    onBlur={() => { focado.current = false; gravar(texto); if (texto === "") setTexto(String(valor)); aoSair?.(); }}
+    onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { window.clearTimeout(relogio.current); setTexto(String(valor)); aoSair?.(); } e.stopPropagation(); }} />;
 }
 
 // ---------------------------------------------------------------- painel da tarefa
@@ -434,8 +501,8 @@ function PainelTarefa({ t, plano, fechar, editar, excluir, aplicar }: { t: Taref
         <label>Nome{texto("nome", t.nome)}</label>
         {!resumo && <>
           <div className="form-linha">
-            {t.tipo !== "marco" && <label>Duração (dias de trabalho){texto("duracao", t.duracao, "number", { min: 0 })}</label>}
-            {t.tipo !== "marco" && <label title="Profissionais que comandam o serviço (no SICRO, número de equipes)">Equipe{texto("equipe", t.equipe, "number", { min: 1 })}</label>}
+            {t.tipo !== "marco" && <label>Duração (dias de trabalho)<NumeroVivo valor={t.duracao} min={1} salvar={(v) => editar({ duracao: v })} /></label>}
+            {t.tipo !== "marco" && <label title="Profissionais que comandam o serviço (no SICRO, número de equipes)">Equipe<NumeroVivo valor={t.equipe} min={1} salvar={(v) => editar({ equipe: v })} /></label>}
           </div>
           {t.memoria && <p className="memoria"><b>Como a duração foi calculada:</b> {t.memoria}{t.calculavel && ". Mudar a equipe recalcula a duração."}</p>}
           <div className="form-linha">
@@ -532,11 +599,22 @@ function PainelCalendario({ plano, obra, fechar, aplicar }: { plano: Plano; obra
       <div className="meses">{MESES.map((m, i) => (
         <button key={m} className={c.chuva_meses.includes(i + 1) ? "ativo" : ""}
           onClick={() => salvar({ chuva_meses: c.chuva_meses.includes(i + 1) ? c.chuva_meses.filter((x) => x !== i + 1) : [...c.chuva_meses, i + 1] })}>{m}</button>))}</div>
+      {c.chuva_sugerida && (
+        <p className="mudo pequeno">Para {obra.municipio || obra.uf}/{obra.uf}: {c.chuva_sugerida.texto}.
+          {[...c.chuva_meses].sort((a, b) => a - b).join() !== c.chuva_sugerida.meses.join() && (
+            <> <button className="btn pequeno" onClick={() => salvar({ chuva_meses: c.chuva_sugerida!.meses })}>Usar o da cidade</button></>)}</p>)}
       <div className="form"><label>Rendimento das tarefas a céu aberto nesses meses (%)
         <input type="number" min={1} max={100} defaultValue={Math.round(Number(c.chuva_fator) * 100)} key={c.chuva_fator}
           onBlur={(e) => { const f = String(Number(e.target.value) / 100); if (f !== c.chuva_fator) salvar({ chuva_fator: f }); }}
           onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} /></label></div>
       <p className="mudo pequeno">Só as tarefas marcadas como “serviço a céu aberto” demoram mais na chuva. Com 70%, uma tarefa de 7 dias leva 10.</p>
+
+      <h3 className="secao">Produtividade da equipe HN</h3>
+      <div className="form"><label>Quanto a equipe rende em relação à base (%)
+        <input type="number" min={50} max={300} step={5} defaultValue={Math.round(Number(c.produtividade ?? "1") * 100)} key={c.produtividade}
+          onBlur={(e) => { const f = String(Number(e.target.value) / 100); if (Number(f) && Number(f) !== Number(c.produtividade ?? "1")) salvar({ produtividade: f }); }}
+          onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} /></label></div>
+      <p className="mudo pequeno">100% = a produtividade do SINAPI. Com 125%, as horas de mão de obra viram horas ÷ 1,25 nas durações calculadas e na aba Equipe. O custo do orçamento não muda.</p>
 
       <h3 className="secao">Feriados e dias parados</h3>
       <table className="tabela compacta"><tbody>{c.feriados.map((f) => (
@@ -552,7 +630,7 @@ function PainelCalendario({ plano, obra, fechar, aplicar }: { plano: Plano; obra
         <input className="dep-nome" required placeholder="Carnaval, Corpus Christi, recesso…" value={nome} onChange={(e) => setNome(e.target.value)} />
         <button className="btn pequeno">Adicionar</button>
       </form>
-      <p className="mudo pequeno">Vêm pré-carregados os feriados nacionais, o Dia do Piauí e o aniversário de Teresina, do início ao fim do cronograma.
+      <p className="mudo pequeno">Vêm pré-carregados os feriados nacionais, os do estado e, nas capitais, os do município, do início ao fim do cronograma.
         Pontos facultativos (Carnaval, Corpus Christi) e recessos você cadastra aqui.</p>
     </aside>
   );

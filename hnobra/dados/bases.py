@@ -227,6 +227,42 @@ def gravar_sicro(con: sqlite3.Connection, pacote: importador_sicro.PacoteSicro, 
     return ResultadoImportacao("SICRO", pacote.mes, pacote.ufs, conferencias)
 
 
+def gravar_planilha(con: sqlite3.Connection, pacote, arquivo: Path) -> ResultadoImportacao:
+    """Grava uma base vinda da planilha no modelo HN (`hnobra.importadores.planilha`), já lida e conferida.
+    Tudo ou nada; a mesma base, mês e UF não entra duas vezes."""
+    from hnobra.importadores import planilha as importador_planilha
+
+    criar_esquema(con)
+    momento = agora()
+    with con:  # transação única
+        existente = con.execute("""SELECT r.regime FROM pacote p JOIN referencia r ON r.pacote_id=p.id AND r.excluido_em IS NULL
+                                   WHERE p.base=? AND p.mes=? AND p.uf=? AND p.excluido_em IS NULL""",
+                                (pacote.base, pacote.mes, pacote.uf)).fetchone()
+        if existente:
+            raise ImportacaoRecusada(f"{pacote.base} {pacote.mes} {pacote.uf} já importado (regime {existente[0]}); "
+                                     "para trocar, exclua a referência em Bases de preços e importe de novo")
+        pacote_id, ref_id = novo_id(), novo_id()
+        con.execute("INSERT INTO pacote VALUES (?,?,?,NULL,?,?,NULL,?,?,?,?)",
+                    (pacote_id, momento, momento, pacote.base, pacote.mes, importador_planilha.LAYOUT, Path(arquivo).name,
+                     hash_arquivo(arquivo), pacote.uf))
+        con.executemany("INSERT INTO insumo VALUES (?,?,?,NULL,?,?,?,?,?,?)", _linhas(
+            (pacote_id, c, *v, normalizar(v[1])) for c, v in pacote.insumos.items()))
+        con.executemany("INSERT INTO composicao VALUES (?,?,?,NULL,?,?,?,?,?,?,?)", _linhas(
+            (pacote_id, c, *v, None, normalizar(v[1])) for c, v in pacote.composicoes.items()))
+        con.executemany("INSERT INTO composicao_item VALUES (?,?,?,NULL,?,?,?,?,?,?)", _linhas(
+            (pacote_id, comp, tipo, item, str(coef), None) for comp, tipo, item, coef in pacote.itens))
+        con.execute("INSERT INTO referencia VALUES (?,?,?,NULL,?,?,?,?)",
+                    (ref_id, momento, momento, pacote_id, pacote.uf, pacote.regime, pacote.conferidas))
+        con.executemany("INSERT INTO insumo_preco VALUES (?,?,?,NULL,?,?,?,?,?)", _linhas(
+            (ref_id, c, None if p is None else str(p), None, 0) for c, p in pacote.precos.items()))
+        con.executemany("INSERT INTO composicao_custo VALUES (?,?,?,NULL,?,?,?,?,?)", _linhas(
+            (ref_id, c, None if v is None else str(v), "0", None) for c, v in pacote.custos.items()))
+    conf = Conferencia(uf=pacote.uf, regime=pacote.regime, conferidas=pacote.conferidas,
+                       sem_dados=sum(v is None for v in pacote.custos.values()), divergentes=[],
+                       calculado=pacote.conferidas == 0)
+    return ResultadoImportacao(pacote.base, pacote.mes, (pacote.uf,), [conf])
+
+
 def listar_referencias(con: sqlite3.Connection) -> list[dict]:
     criar_esquema(con)
     sql = """SELECT p.base, p.mes, r.uf, r.regime, r.conferidas, r.criado_em FROM referencia r

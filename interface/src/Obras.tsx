@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { HardHat, Plus, X } from "lucide-react";
-import { api, BASES, brl, dataBR, mesBR, MODOS, obrasApi, REGIMES, SITUACOES, TIPOLOGIAS, type Obra, type Referencia } from "./api";
+import { api, BASES, brl, calendarioCidade, type CalendarioCidade, dataBR, mesBR, MODOS, obrasApi, OPCOES_CONTEXTO, projetoApi, REGIMES, SITUACOES, TIPOLOGIAS, type Obra, type Referencia } from "./api";
 import Estado from "./Estado";
 
-export default function Obras({ abrir }: { abrir: (id: string) => void }) {
+export default function Obras({ abrir }: { abrir: (id: string, aba?: string) => void }) {
   const [obras, setObras] = useState<Obra[] | null>(null);
   const [refs, setRefs] = useState<Referencia[]>([]);
   const [nova, setNova] = useState(false);
@@ -35,7 +35,7 @@ export default function Obras({ abrir }: { abrir: (id: string) => void }) {
         {obras && obras.length === 0 ? (
           <div className="vazio-grande"><HardHat size={28} /><p>Nenhuma obra ainda. Clique em <b>Nova obra</b> para começar o primeiro orçamento.</p></div>
         ) : (
-          <table className="tabela">
+          <div className="rolagem-x"><table className="tabela">
             <thead><tr><th>Obra</th><th>Tipo</th><th>Data-base</th><th>Situação</th><th>Revisão</th><th className="num">Preço de venda (R$)</th><th>Alterada</th></tr></thead>
             <tbody>
               {(obras ?? []).map((o) => {
@@ -54,10 +54,10 @@ export default function Obras({ abrir }: { abrir: (id: string) => void }) {
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
-      {nova && <NovaObra refs={refs} fechar={() => setNova(false)} criada={(o) => abrir(o.id)} />}
+      {nova && <NovaObra refs={refs} fechar={() => setNova(false)} criada={(o) => abrir(o.id, "projeto")} />}
     </div>
   );
 }
@@ -77,6 +77,14 @@ function NovaObra({ refs, fechar, criada }: { refs: Referencia[]; fechar: () => 
   };
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [cal, setCal] = useState<CalendarioCidade | null>(null);
+  useEffect(() => {   // calendário que a cidade traz: feriados e chuva
+    const t = setTimeout(() => { if (uf) calendarioCidade(uf, f.municipio).then(setCal).catch(() => setCal(null)); }, 300);
+    return () => clearTimeout(t);
+  }, [uf, f.municipio]);
+  const [ctx, setCtx] = useState({ servico: "", fornecimento: "", padrao: "", prazo_desejado: "", descricao: "" });
+  const [pdfs, setPdfs] = useState<File[]>([]);
+  const campoCtx = (k: keyof typeof ctx) => ({ value: ctx[k], onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setCtx({ ...ctx, [k]: e.target.value }) });
   const campo = (k: keyof typeof f) => ({ value: f[k], onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value }) });
 
   useEffect(() => {
@@ -88,8 +96,13 @@ function NovaObra({ refs, fechar, criada }: { refs: Referencia[]; fechar: () => 
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
     setSalvando(true); setErro(null);
-    try { criada(await obrasApi.criar({ ...f, uf, mes })); }
-    catch (x) { setErro((x as Error).message); setSalvando(false); }
+    let obra: Obra;
+    try { obra = await obrasApi.criar({ ...f, uf, mes }); }
+    catch (x) { setErro((x as Error).message); setSalvando(false); return; }
+    // a obra já existe: contexto e projetos que falharem ficam para a aba “Projeto e contexto”
+    await projetoApi.salvarContexto(obra.id, { ...ctx, contratante: f.modo === "licitacao" ? "publico" : "privado" }).catch(() => undefined);
+    for (const p of pdfs) await projetoApi.anexar(obra.id, p).catch(() => undefined);
+    criada(obra);
   }
 
   return (
@@ -99,9 +112,13 @@ function NovaObra({ refs, fechar, criada }: { refs: Referencia[]; fechar: () => 
         <label>Nome da obra<input autoFocus required {...campo("nome")} placeholder="Ex.: Residência Silva" /></label>
         <label>Cliente<input {...campo("cliente")} /></label>
         <div className="form-linha">
-          <label>Município<input {...campo("municipio")} /></label>
+          <label>Município<input {...campo("municipio")} list="cidades-obra" /></label>
+          <datalist id="cidades-obra">{(cal?.cidades ?? []).map((c) => <option key={c} value={c} />)}</datalist>
           <label className="curto">UF<select value={uf} onChange={(e) => setF({ ...f, uf: e.target.value })}>{ufs.map((u) => <option key={u}>{u}</option>)}</select></label>
         </div>
+        {cal && (
+          <p className="mudo pequeno">Calendário: {cal.chuva_texto}; feriados {cal.feriados.length
+            ? [...new Set(cal.feriados.map((x) => x.nome))].join(", ") : "nacionais (cadastre os municipais na obra)"}.</p>)}
         <div className="form-linha">
           <label>Tipologia<select value={f.tipologia} onChange={(e) => tipologia(e.target.value)}>{Object.entries(TIPOLOGIAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           <label>Modo<select {...campo("modo")}>{Object.entries(MODOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
@@ -121,9 +138,23 @@ function NovaObra({ refs, fechar, criada }: { refs: Referencia[]; fechar: () => 
           {f.base === "SICRO" && f.regime === "CD" && <p className="mudo pequeno">SICRO desonerado: custos calculados pelo programa com a regra do DNIT e os preços desonerados (o DNIT só publica as composições sem desoneração).</p>}
           <p className="mudo pequeno">O orçamento usa uma base só: {f.base === "SICRO" ? "serviços de edificação entram como composição própria HN" : "para pavimentação, escolha o SICRO"}. Só aparecem os meses já importados para {uf}. Para mudar depois, use “Atualizar data-base” em Revisões: gera revisão nova.</p>
         </fieldset>
+        <fieldset>
+          <legend>Contexto e projetos (pode completar depois)</legend>
+          <div className="form-linha">
+            <label>Tipo de serviço<select {...campoCtx("servico")}><option value="">—</option>{Object.entries(OPCOES_CONTEXTO.servico).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            <label>Fornecimento<select {...campoCtx("fornecimento")}><option value="">—</option>{Object.entries(OPCOES_CONTEXTO.fornecimento).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          </div>
+          <div className="form-linha">
+            <label>Padrão<select {...campoCtx("padrao")}><option value="">—</option>{Object.entries(OPCOES_CONTEXTO.padrao).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            <label>Prazo desejado<input {...campoCtx("prazo_desejado")} placeholder="ex.: 4 meses" /></label>
+          </div>
+          <label>Descrição da obra (escreva ou dite com Windows + H)<textarea rows={4} {...campoCtx("descricao")} placeholder="O que é a obra, o que a HN faz e não faz, quem fornece o material…" /></label>
+          <label>Projetos em PDF<input type="file" accept=".pdf,application/pdf" multiple onChange={(e) => setPdfs(Array.from(e.target.files ?? []))} /></label>
+          <p className="mudo pequeno">Ao criar, a obra abre em “Projeto e contexto”: lá a IA lê os projetos, faz perguntas e propõe os itens do orçamento.</p>
+        </fieldset>
         {erro && <div className="faixa erro">{erro}</div>}
         <div className="acoes"><button type="button" className="btn" onClick={fechar}>Cancelar</button>
-          <button className="btn primario" disabled={salvando || !mes}>Criar obra</button></div>
+          <button className="btn primario" disabled={salvando || !mes}>{salvando ? (pdfs.length ? "Criando e enviando projetos…" : "Criando…") : "Criar obra"}</button></div>
       </form>
     </aside>
   );

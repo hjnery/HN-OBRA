@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, ClipboardPaste, Copy, FolderPlus, GripVertical, Keyboard, PanelRight, Pencil, Plus, Search, Trash2, Truck, Undo2, Wrench, X } from "lucide-react";
-import { api, brl, cod, hnApi, mesBR, obrasApi, pct, qtd, REGIMES, truncar2, type Achado, type ItemAnalitico, type Linha, type LinhaMargem, type Margem, type NaoIncluso, type Obra, type Orcamento, type PreviaColar, type ResumoHN, type SicroAberta } from "../api";
+import { ArrowDown, ArrowUp, Check, ClipboardPaste, Copy, FolderPlus, GripVertical, HardHat, Keyboard, PanelRight, Pencil, Plus, Search, Trash2, Truck, Undo2, Wrench, X } from "lucide-react";
+import { api, brl, cod, dataBR, hnApi, mesBR, obrasApi, pct, qtd, REGIMES, truncar2, type Achado, type ItemAnalitico, type Linha, type LinhaMargem, type Margem, type NaoIncluso, type Obra, type Orcamento, type PreviaColar, type ResumoHN, type SicroAberta } from "../api";
 import ComposicaoSicro from "../ComposicaoSicro";
 import { pedidoDaBusca } from "../BuscaGeral";
 import EditorHN from "../EditorHN";
@@ -13,7 +13,9 @@ type Lancavel = { tipo: "COMPOSICAO" | "INSUMO"; codigo: number } | { tipo: "HN"
 type Edicao = { id: string; campo: Campo; inicial?: string } | null;
 
 /** Planilha do orçamento. Com `margem` (orçamento meta) troca BDI e preço pelas colunas de venda e margem. */
-export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orcamento; setOrc: (o: Orcamento) => void; obra: Obra; margem?: Margem | null }) {
+export default function OrcamentoGrade({ orc, setOrc, obra, margem, irQuantidades }: {
+  orc: Orcamento; setOrc: (o: Orcamento) => void; obra: Obra; margem?: Margem | null; irQuantidades: (item: string, alt?: string) => void;
+}) {
   const meta = orc.tipo === "meta";
   const margens = useMemo(() => new Map((margem?.linhas ?? []).filter((l) => l.meta_id).map((l) => [l.meta_id!, l])), [margem]);
   const soVenda = useMemo(() => (margem?.linhas ?? []).filter((l) => l.situacao === "so_venda" && l.tipo === "item"), [margem]);
@@ -103,10 +105,11 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
     });
   }
 
-  const comLocais = (l: Linha) => l.tipo === "item" && !!l.quantidades_local?.length;
-  function editar(l: Linha, inicial?: string) {
-    if (comLocais(l)) setPainel({ tipo: "detalhe", id: l.id }); // a quantidade vem dos locais
-    else setEditando({ id: l.id, campo: l.tipo === "item" ? "quantidade" : "descricao", inicial });
+  /** A quantidade é uma só, na aba Quantidades (no meta, a do item da venda de que a linha nasceu). */
+  const paraQuantidades = (l: Linha) => irQuantidades(l.venda_id ?? l.id, l.id);
+  function editar(l: Linha) {
+    if (l.tipo === "item") paraQuantidades(l);
+    else setEditando({ id: l.id, campo: "descricao" });
   }
 
   // as linhas são memorizadas; as ações chegam por uma função estável que lê o estado mais recente
@@ -115,7 +118,7 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
     const l = porId.get(id);
     if (!l) return;
     if (acao === "selecionar") setSel(id);
-    else if (acao === "editar") { setSel(id); if (campo === "quantidade" && comLocais(l)) setPainel({ tipo: "detalhe", id }); else setEditando({ id, campo: campo! }); }
+    else if (acao === "editar") { setSel(id); if (campo === "quantidade") paraQuantidades(l); else setEditando({ id, campo: campo! }); }
     else if (acao === "cancelar") { setEditando(null); grade.current?.focus(); }
     else if (acao === "detalhe") { setSel(id); setPainel({ tipo: "detalhe", id }); }
     else if (acao === "confirmar") {
@@ -131,11 +134,6 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
         const naHora = c === "descricao" ? { descricao: texto } : c === "quantidade" && /^\d+([.,]\d+)?$/.test(texto) ? { quantidade: texto.replace(",", ".") } : null;
         if (naHora) setOrc({ ...orc, linhas: orc.linhas.map((x) => (x.id === id ? { ...x, ...naHora } : x)) });
         executar(obrasApi.editar(id, { [c]: texto }));
-      }
-      if (campo === "quantidade") { // Enter na quantidade desce para o próximo item, como numa planilha
-        const i = orc.linhas.findIndex((x) => x.id === id);
-        const prox = orc.linhas.slice(i + 1).find((x) => x.tipo === "item" && !comLocais(x));
-        if (prox) { setSel(prox.id); setEditando({ id: prox.id, campo: "quantidade" }); }
       }
     } else if (acao === "soltar") {
       const origem = arrastado.current;
@@ -171,7 +169,6 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
     else if (e.key === "Delete" && selecionada) { excluir(); feito(); }
     else if (e.ctrlKey && e.key.toLowerCase() === "d" && selecionada) { executar(obrasApi.duplicar(selecionada.id), (o) => setSel(o.novo_id!)); feito(); }
     else if (e.ctrlKey && e.key.toLowerCase() === "z" && desfazer) { restaurar(); feito(); }
-    else if (/^[0-9,]$/.test(e.key) && !e.ctrlKey && !e.altKey && selecionada?.tipo === "item") { editar(selecionada, e.key); feito(); } // digitar já edita a quantidade
   }
 
   function restaurar() {
@@ -205,7 +202,7 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
       </div>
       {ajuda && (
         <div className="atalhos">
-          <span><kbd>Insert</kbd> lançar item</span><span><kbd>0–9</kbd> digitar a quantidade</span><span><kbd>Enter</kbd> confirma e desce</span>
+          <span><kbd>Insert</kbd> lançar item</span><span><kbd>Enter</kbd> no item abre a quantidade na aba Quantidades</span>
           <span><kbd>F2</kbd> editar</span><span><kbd>Esc</kbd> cancela</span><span><kbd>↑</kbd><kbd>↓</kbd> mudar de linha</span><span><kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> mover</span>
           <span><kbd>Ctrl</kbd>+<kbd>V</kbd> colar do Excel</span><span><kbd>Ctrl</kbd>+<kbd>D</kbd> duplicar</span><span><kbd>Delete</kbd> excluir</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> desfaz a exclusão</span>
           <span>duplo clique na descrição ou no ×1 da etapa para editar · arraste a linha para trocar de etapa</span>
@@ -256,7 +253,11 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
 
       {painel?.tipo === "adicionar" && (
         <Adicionar orc={orc} onde={selecionada ? `${selecionada.tipo === "grupo" ? "dentro de" : "abaixo de"} ${selecionada.numero} ${selecionada.descricao.length > 48 ? `${selecionada.descricao.slice(0, 48)}…` : selecionada.descricao}` : "na última etapa"}
-          adicionar={adicionar} quantidade={(id, q) => executar(obrasApi.editar(id, { quantidade: q }))} fechar={() => { setPainel(null); grade.current?.focus(); }}
+          adicionar={adicionar} quantidade={(id, q) => {
+            // no meta, o item que ficou ligado ao par da venda já veio com a quantidade da venda
+            if (meta && porId.get(id)?.venda_id) setErro("Este item já existe na venda: a quantidade veio de lá. Para mudar, use a aba Quantidades.");
+            else executar(obrasApi.editar(id, { quantidade: q }));
+          }} fechar={() => { setPainel(null); grade.current?.focus(); }}
           novaHN={() => setPainel({ tipo: "hn", id: null })} />
       )}
       {painel?.tipo === "colar" && (
@@ -265,7 +266,7 @@ export default function OrcamentoGrade({ orc, setOrc, obra, margem }: { orc: Orc
       )}
       {painel?.tipo === "detalhe" && porId.get(painel.id) && (
         <Detalhe l={porId.get(painel.id)!} obra={obra} orc={orc} salvar={(dados) => executar(obrasApi.editar(painel.id, dados))} fechar={() => setPainel(null)}
-          setOrc={setOrc} editarHN={(id) => setPainel({ tipo: "hn", id })} />
+          setOrc={setOrc} editarHN={(id) => setPainel({ tipo: "hn", id })} quantidades={() => paraQuantidades(porId.get(painel.id)!)} />
       )}
       {painel?.tipo === "hn" && (
         <EditorHN id={painel.id} orc={orc} licitacao={obra.modo === "licitacao"} fechar={() => setPainel(null)}
@@ -302,7 +303,7 @@ const LinhaGrade = memo(function LinhaGrade({ l, sel, campo, inicial, peso, desp
         {campo === "descricao" ? celula("descricao", l.descricao) : <span className="duas-linhas">{l.descricao}</span>}
       </td>
       <td className="mono c-un">{grupo ? "" : l.unidade}</td>
-      <td className={`num mono c-qtd ${grupo ? "" : "editavel"} ${zerado ? "zerado" : ""}`}
+      <td className={`num mono c-qtd ${grupo ? "" : "vai-qtd"} ${zerado ? "zerado" : ""}`} title={grupo ? undefined : "A quantidade se altera na aba Quantidades: clique para ir"}
         onClick={grupo || campo ? undefined : () => despachar("editar", l.id, undefined, "quantidade")}
         onDoubleClick={grupo ? () => despachar("editar", l.id, undefined, "multiplicador") : undefined}>
         {grupo
@@ -326,7 +327,7 @@ const LinhaGrade = memo(function LinhaGrade({ l, sel, campo, inicial, peso, desp
         </>
       )}
       <td className="num mono c-peso">{peso}</td>
-      <td className="c-acao">{!grupo && <button className="btn-icone" title="Composição aberta, memória de cálculo, BDI e locais" onClick={(e) => { e.stopPropagation(); despachar("detalhe", l.id); }}><PanelRight size={14} /></button>}</td>
+      <td className="c-acao">{!grupo && <button className="btn-icone" title="Composição aberta, BDI e preço HN" onClick={(e) => { e.stopPropagation(); despachar("detalhe", l.id); }}><PanelRight size={14} /></button>}</td>
     </tr>
   );
 });
@@ -520,9 +521,9 @@ function Adicionar({ orc, onde, adicionar, quantidade, fechar, novaHN }: {
   );
 }
 
-function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN }: {
+function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN, quantidades }: {
   l: Linha; obra: Obra; orc: Orcamento; salvar: (dados: Record<string, unknown>) => void; fechar: () => void;
-  setOrc: (o: Orcamento) => void; editarHN: (id: string) => void;
+  setOrc: (o: Orcamento) => void; editarHN: (id: string) => void; quantidades: () => void;
 }) {
   const [itens, setItens] = useState<ItemAnalitico[]>([]);
   const [copiando, setCopiando] = useState<{ motivo: string; justificativa: string; erro?: string } | null>(null);
@@ -534,8 +535,24 @@ function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN }: {
       setOrc(r.orcamento); setCopiando(null); editarHN(r.composicao_hn_id);
     } catch (e) { setCopiando({ ...copiando, erro: (e as Error).message }); }
   }
-  const [memoria, setMemoria] = useState(l.memoria ?? "");
-  const [locais, setLocais] = useState<Record<string, string>>({});
+  const [empreita, setEmpreita] = useState<{ preco: string; fonte: string; motivo: string; justificativa: string; erro?: string } | null>(null);
+  const [empreitaFeita, setEmpreitaFeita] = useState<string | null>(null);
+  async function empreitar() {
+    if (!empreita) return;
+    try {
+      const r = await obrasApi.empreitada(l.id, { preco: empreita.preco.replace(/\./g, "").replace(",", "."), fonte: empreita.fonte,
+        motivo: empreita.motivo, justificativa: empreita.justificativa });
+      setOrc(r.orcamento); setEmpreita(null);
+      setEmpreitaFeita(`Saiu do item: ${r.retirados.map((x) => x.descricao.toLowerCase()).join("; ")}.`
+        + (Number(r.mao_obra_restante) > 0 ? ` Continua R$ ${brl(r.mao_obra_restante)}/${l.unidade} de mão de obra dentro de auxiliares que são quase só material (ex.: preparo de argamassa).` : ""));
+    } catch (e) { setEmpreita({ ...empreita, erro: (e as Error).message }); }
+  }
+  const [precoHN, setPrecoHN] = useState<{ custo: string; motivo: string; erro?: string } | null>(null);
+  const podePrecoHN = !(obra.modo === "licitacao" && orc.tipo === "venda");
+  async function gravarPrecoHN(dados: { custo_unitario?: string; motivo?: string; remover?: boolean }) {
+    try { setOrc(await obrasApi.precoHN(l.id, dados)); setPrecoHN(null); }
+    catch (e) { setPrecoHN({ custo: precoHN?.custo ?? "", motivo: precoHN?.motivo ?? "", erro: (e as Error).message }); }
+  }
   const [sicro, setSicro] = useState<SicroAberta | null>(null);
   const ehSicro = l.origem?.base === "SICRO" && l.origem?.tipo === "COMPOSICAO";
   useEffect(() => {
@@ -543,10 +560,6 @@ function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN }: {
     if (ehSicro) obrasApi.sicro(l.id).then(setSicro).catch(() => setSicro(null));
     else obrasApi.analitico(l.id).then(setItens).catch(() => setItens([]));
   }, [l.id, ehSicro, l.origem?.mes, l.origem?.regime, l.origem?.codigo, l.custo_unitario]);
-  useEffect(() => {
-    setMemoria(l.memoria ?? "");
-    setLocais(Object.fromEntries((l.quantidades_local ?? []).map((q) => [q.local_id, q.quantidade])));
-  }, [l.id, l.memoria, l.quantidades_local]);
   const o = l.origem!;
   useEsc(fechar);
   return (
@@ -561,6 +574,26 @@ function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN }: {
         <button className="fechar" onClick={fechar}><X size={18} /></button>
       </div>
 
+      {o.preco_hn ? (
+        <div className="faixa info">● <b>Preço HN</b>: {o.preco_hn.motivo} <span className="mudo pequeno">(em {dataBR(o.preco_hn.em)}; custo da base era R$ {brl(o.preco_hn.antes)})</span>
+          <button className="link" onClick={() => gravarPrecoHN({ remover: true })}>Voltar ao custo da base</button></div>
+      ) : podePrecoHN && !precoHN && (
+        <div className="acoes"><button className="btn pequeno" title="Informe o custo unitário que a HN considera correto (cotação, empreiteiro, obra anterior). A composição oficial não muda."
+          onClick={() => setPrecoHN({ custo: (l.custo_unitario ?? "").replace(".", ","), motivo: "" })}><Pencil size={13} /> Informar preço HN</button></div>
+      )}
+      {precoHN && (
+        <div className="form caixa">
+          <p className="mudo pequeno">O custo unitário passa a ser o informado, repartido entre material, mão de obra e equipamento na proporção atual. Fica marcado como <b>preço HN</b>, com o motivo, e não volta ao da base sozinho.</p>
+          <div className="form-linha">
+            <label>Custo unitário (R$/{l.unidade})<input autoFocus className="num mono" inputMode="decimal" value={precoHN.custo} onChange={(e) => setPrecoHN({ ...precoHN, custo: e.target.value })} /></label>
+            <label>De onde vem<input value={precoHN.motivo} placeholder="Ex.: empreiteiro de Teresina, dez/2026" onChange={(e) => setPrecoHN({ ...precoHN, motivo: e.target.value })} /></label>
+          </div>
+          {precoHN.erro && <div className="faixa erro">{precoHN.erro}</div>}
+          <div className="acoes"><button className="btn pequeno primario" onClick={() => gravarPrecoHN({ custo_unitario: precoHN.custo.replace(/\./g, "").replace(",", "."), motivo: precoHN.motivo })}>Gravar preço HN</button>
+            <button className="btn pequeno" onClick={() => setPrecoHN(null)}>Cancelar</button></div>
+        </div>
+      )}
+
       <div className="form">
         {orc.tipo !== "meta" && (
           <label>BDI do item
@@ -571,34 +604,42 @@ function Detalhe({ l, obra, orc, salvar, fechar, setOrc, editarHN }: {
             </select>
           </label>
         )}
-        <label>Memória de cálculo da quantidade
-          <textarea rows={3} value={memoria} onChange={(e) => setMemoria(e.target.value)} onBlur={() => memoria !== (l.memoria ?? "") && salvar({ memoria })}
-            placeholder={orc.base === "SICRO" ? "Ex.: estacas 0 a 50 (1.000 m) × 7,00 m de pista × 0,05 m × 2,4 t/m³" : "Ex.: paredes dos eixos A a F, descontados vãos acima de 2 m²"} />
-        </label>
-        {obra.locais.length > 0 && (
-          <fieldset>
-            <legend>Quantidade por local</legend>
-            {obra.locais.map((loc) => (
-              <div className="form-linha alinhada" key={loc.id}>
-                <span>{loc.nome}{loc.repeticao > 1 && <span className="mudo"> × {loc.repeticao}</span>}</span>
-                <input className="curto num mono" inputMode="decimal" value={locais[loc.id!] ?? ""} placeholder="0"
-                  onChange={(e) => setLocais({ ...locais, [loc.id!]: e.target.value })} />
-                <span className="mono mudo">{l.unidade}</span>
-              </div>
-            ))}
-            <div className="acoes">
-              <button className="btn pequeno primario" onClick={() => salvar({ quantidades_local: Object.entries(locais).filter(([, v]) => v.trim()).map(([local_id, quantidade]) => ({ local_id, quantidade })) })}>Aplicar</button>
-              <span className="mudo pequeno">Total do item = soma de quantidade × repetição. Hoje: <b className="mono">{qtd(l.quantidade)} {l.unidade}</b></span>
-            </div>
-          </fieldset>
-        )}
+        <div className="caixa-qtd">
+          <div><span className="mudo pequeno">Quantidade</span> <b className="mono">{qtd(l.quantidade)} {l.unidade}</b>
+            {l.quantidades_local?.length ? <span className="tag comp" title="Quantidade distribuída por locais">L</span> : null}</div>
+          {l.memoria && <div className="mudo pequeno">{l.memoria}</div>}
+          <button className="btn pequeno" onClick={quantidades} title="Quantidade, memória de cálculo e locais ficam num só lugar">Alterar na aba Quantidades</button>
+        </div>
       </div>
 
       <h3 className="secao">Composição aberta
         {o.tipo === "HN" && <button className="btn pequeno direita" onClick={() => editarHN(o.composicao_hn_id!)}><Pencil size={13} /> Editar {o.codigo}</button>}
         {o.tipo === "COMPOSICAO" && !ehSicro && !copiando && <button className="btn pequeno direita" title="Copia esta composição para uma composição própria HN, que você pode alterar (coeficientes, perdas, itens)"
           onClick={() => setCopiando({ motivo: "", justificativa: "" })}><Wrench size={13} /> Personalizar</button>}
+        {o.tipo === "COMPOSICAO" && !ehSicro && !copiando && !empreita && <button className="btn pequeno" title="Troca a mão de obra da composição pelo preço do empreiteiro por unidade do serviço; material e equipamento continuam os da base"
+          onClick={() => { setEmpreitaFeita(null); setEmpreita({ preco: "", fonte: "", motivo: "", justificativa: "" }); }}><HardHat size={13} /> Empreitada</button>}
       </h3>
+      {empreitaFeita && <div className="faixa ok">● Mão de obra por empreitada. {empreitaFeita}<button className="fechar" onClick={() => setEmpreitaFeita(null)}><X size={14} /></button></div>}
+      {empreita && (
+        <div className="form caixa">
+          <p className="mudo pequeno">O item passa a usar uma <b>composição própria HN</b>: a de {o.base} {cod(o.base, o.codigo)} sem a mão de obra (pedreiro, servente…),
+            mais um item com o preço do empreiteiro. Material e equipamento continuam os da base. O outro orçamento da obra não muda.</p>
+          <div className="form-linha">
+            <label>Empreiteiro (R$/{l.unidade})<input autoFocus className="curto num mono" inputMode="decimal" placeholder="0,00" value={empreita.preco}
+              onChange={(e) => setEmpreita({ ...empreita, preco: e.target.value })} /></label>
+            <label className="cresce">Fonte (empreiteiro, proposta, data)<input value={empreita.fonte} placeholder="Ex.: José da Silva, proposta de 10/12/2026"
+              onChange={(e) => setEmpreita({ ...empreita, fonte: e.target.value })} /></label>
+          </div>
+          <label>Motivo<input value={empreita.motivo} placeholder="Ex.: alvenaria por empreitada, como nas últimas obras" onChange={(e) => setEmpreita({ ...empreita, motivo: e.target.value })}
+            onKeyDown={(e) => { if (e.key === "Enter" && !exigeJustificativa) empreitar(); }} /></label>
+          {exigeJustificativa && (
+            <label>Justificativa técnica (obrigatória em licitação)
+              <textarea rows={2} value={empreita.justificativa} onChange={(e) => setEmpreita({ ...empreita, justificativa: e.target.value })} /></label>
+          )}
+          {empreita.erro && <div className="faixa erro">{empreita.erro}</div>}
+          <div className="acoes"><button className="btn pequeno primario" onClick={empreitar}>Usar empreitada</button><button className="btn pequeno" onClick={() => setEmpreita(null)}>Cancelar</button></div>
+        </div>
+      )}
       {copiando && (
         <div className="form caixa">
           <p className="mudo pequeno">O item passa a usar uma <b>composição própria HN</b>, cópia de {o.base} {cod(o.base, o.codigo)}. A oficial não muda, e a origem fica registrada.</p>

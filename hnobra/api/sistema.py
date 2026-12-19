@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 
-from hnobra import config
+from hnobra import config, ditado
 from hnobra.dados import avisos, backup, bases, configuracao, obras, planejamento, troca
 from hnobra.dados.banco import abrir
 from hnobra.relatorios import excel
@@ -48,6 +48,14 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         return JSONResponse({"detail": str(erro)}, status_code=422)
 
     r = APIRouter(prefix="/api")
+
+    # ---- ditado do Windows no campo em foco
+    @r.post("/ditado")
+    def abrir_ditado():
+        try:
+            return ditado.abrir()
+        except ditado.SemDitado as erro:
+            raise HTTPException(409, str(erro)) from None
 
     # ---- avisos e rotina
     @r.get("/avisos")

@@ -170,8 +170,8 @@ Toda obra tem a aba de mercado, que compara item a item o preço oficial com o p
 | Fonte | Como entra | Peso |
 | --- | --- | --- |
 | Base própria HN | Notas fiscais e cotações das obras da HN, com data, fornecedor e cidade | Forte |
-| Cotação de fornecedor local | Registrada no app; mínimo de 3 por insumo para uso em preço | Forte |
-| Pesquisa web | Feita pelo assistente e importada pelo pacote de troca, com link e data | Fraca (só indicativa) |
+| Cotação de fornecedor local | Registrada no app; uma já permite usar o preço | Forte |
+| Pesquisa web | Feita pelo assistente (pacote de troca ou "Pedir ao Claude") ou digitada, com link e data | Vale para o orçamento; sai da mediana quando há nota ou cotação |
 | Índice regional (CUB Sinduscon-PI) | Checagem global do custo por m² | Referência de ordem de grandeza |
 
 ### O que a aba mostra

@@ -289,7 +289,7 @@ def plano(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str, 
         s = regra.situacao(x["total"], [ja])
         proximos = [{"pedir_em": q.pedir_em.isoformat(), "na_obra": q.na_obra.isoformat(), "quantidade": _qtd(q.quantidade),
                      "percentual": _texto(q.percentual), "saldo": _qtd(q.saldo), "prazo": _prazo(q.pedir_em, hoje),
-                     "valor": _reais(q.quantidade * d["preco"])} for q in sugeridos]
+                     "valor": _reais(q.quantidade * d["preco"]), "local": q.local} for q in sugeridos]
         codigo = codigos.texto(d["base"], d["codigo"]) if d["codigo"] != "HN" else "HN"
         linha = {"base": k[0], "insumo": k[1], "codigo": codigo, "descricao": d["descricao"], "unidade": d["unidade"],
                  "familia": x["familia"], "familia_nome": f["nome"], "faixa": faixa, "estrategia": ESTRATEGIA[faixa],
@@ -304,7 +304,7 @@ def plano(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str, 
         for q in proximos:
             agenda.append({"tipo": "pedido", "data": q["pedir_em"], "prazo": q["prazo"], "na_obra": q["na_obra"],
                            "base": k[0], "insumo": k[1], "codigo": codigo, "descricao": d["descricao"], "unidade": d["unidade"],
-                           "quantidade": q["quantidade"], "valor": q["valor"], "faixa": faixa})
+                           "quantidade": q["quantidade"], "valor": q["valor"], "faixa": faixa, "local": q["local"]})
     lista.sort(key=lambda l: (-Decimal(l["valor"]), l["descricao"]))
 
     tarefas = {t["id"]: t for t in p.tarefas}

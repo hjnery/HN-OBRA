@@ -56,7 +56,7 @@ def _itens(con, con_bases, pacote: dict, obra_id: str | None, tipo: str, escolha
     for n, item in enumerate(pacote["conteudo"], 1):
         linha = {"n": n, "etapa": " › ".join(filter(None, (item["etapa"], item["subetapa"]))), "descricao": item["descricao"],
                  "unidade": item["unidade"], "quantidade": item["quantidade"], "confianca": item["confianca"],
-                 "local": item["local"], "observacoes": item["observacoes"], "notas": []}
+                 "local": item["local"], "observacoes": item["observacoes"], "memoria": item["memoria"], "notas": []}
         sugestao = item["composicao_sugerida"]
         codigo = escolhas.get(str(n)) or (sugestao["codigo"] if sugestao else None)
         escolhido = str(n) in escolhas
@@ -144,7 +144,7 @@ def _precos(con, con_bases, pacote: dict, aplicar: bool) -> dict:
         else:
             linha["notas"].append("sem código de insumo: fica registrado só pela descrição")
         if p["fonte"] == "web":
-            linha["notas"].append("pesquisa web é indicativa: não entra em orçamento sem nota fiscal ou 3 cotações")
+            linha["notas"].append("pesquisa na internet: confira o link antes de usar o preço no orçamento")
         if p["fonte"] == "nf" and not p["documento"]:
             linhas.append(linha | {"situacao": "erro", "detalhe": "nota fiscal sem o número da nota (campo documento)"})
             continue

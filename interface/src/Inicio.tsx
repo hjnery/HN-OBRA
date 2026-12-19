@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Bell, Database, EyeOff, HardHat } from "lucide-react";
-import { api, brl, mesBR, obrasApi, sistemaApi, type Aviso, type Obra, type Referencia } from "./api";
+import { api, brl, mesBR, obrasApi, painelApi, sistemaApi, type Aviso, type Obra, type Painel, type Referencia } from "./api";
+import Sinais, { FASE } from "./Sinais";
 import Estado from "./Estado";
 
 export default function Inicio({ irPara }: { irPara: (destino: string) => void }) {
   const [refs, setRefs] = useState<Referencia[] | null>(null);
   const [obras, setObras] = useState<Obra[]>([]);
   const [avisos, setAvisos] = useState<Aviso[] | null>(null);
+  const [paineis, setPaineis] = useState<Record<string, Painel>>({});
   useEffect(() => {
+    painelApi.todas().then((l) => setPaineis(Object.fromEntries(l.map((x) => [x.obra_id, x])))).catch(() => setPaineis({}));
     api.referencias().then(setRefs).catch(() => setRefs([]));
     obrasApi.listar().then(setObras).catch(() => setObras([]));
     // ao abrir: cópia do dia e resumo semanal (se houver pasta de backup); depois, as pendências já atualizadas
@@ -62,8 +65,10 @@ export default function Inicio({ irPara }: { irPara: (destino: string) => void }
         <section className="cartao">
           <div className="cartao-titulo"><HardHat size={16} /> Obras recentes</div>
           {obras.length === 0 ? <button className="pendencia" onClick={() => irPara("obras")}>Criar a primeira obra <ArrowRight size={14} /></button> : obras.slice(0, 5).map((o) => (
-            <button className="pendencia" key={o.id} onClick={() => irPara(`obra/${o.id}/orcamento`)}>
-              <span className="cresce">{o.nome}</span><span className="mono">R$ {brl(o.preco_total ?? null)}</span><ArrowRight size={14} />
+            <button className="pendencia obra-linha" key={o.id} onClick={() => irPara(`obra/${o.id}/resumo`)}>
+              <span className="cresce obra-linha-texto"><span>{o.nome}{paineis[o.id] && <> <span className="fase">· {FASE[paineis[o.id].fase]}</span></>}</span>
+                {paineis[o.id] && <Sinais p={paineis[o.id]} irPara={() => undefined} compacto />}</span>
+              <span className="mono">R$ {brl(o.preco_total ?? null)}</span><ArrowRight size={14} />
             </button>
           ))}
         </section>

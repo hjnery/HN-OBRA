@@ -342,36 +342,41 @@ def _estilo(l: dict) -> str | None:
 
 # ---------------------------------------------------------------- relatórios
 
-def sintetico(orcamento: dict, obra: dict) -> bytes:
+def sintetico(orcamento: dict, obra: dict, opcoes: dict | None = None) -> bytes:
+    """`opcoes`: o que mostrar (ver `apresentacao`): detalhe dos itens, código e custo direto/BDI."""
+    from hnobra.relatorios import apresentacao
+
+    op = apresentacao.opcoes(opcoes)
     meta = orcamento["tipo"] == "meta"
     t = orcamento["totais"]
-    r = Relatorio("Orçamento meta" if meta else "Orçamento sintético",
-                  "custo previsto pela HN · sem BDI" if meta else "preços com BDI", orcamento, obra)
+    r = Relatorio("Orçamento meta" if meta else "Orçamento sintético" if op["detalhe"] == "completo" else "Orçamento",
+                  "custo previsto pela HN · sem BDI" if meta else "preços com BDI" if op["bdi"] else "preços finais",
+                  orcamento, obra)
     r.ficha()
     if meta:
         r.indicadores([("Custo meta", f"R$ {dinheiro(t['custo_total'])}", None),
                        ("Mão de obra", f"R$ {dinheiro(t['preco_total_mao_obra'])}", None),
                        ("Material e equipamento", f"R$ {dinheiro(t['preco_total_material'])}", None)])
-    else:
+    elif op["bdi"]:
         r.indicadores([("Custo direto", f"R$ {dinheiro(t['custo_total'])}", None), ("BDI", f"R$ {dinheiro(t['valor_bdi'])}", None),
                        ("Preço de venda", f"R$ {dinheiro(t['preco_total'])}", None)])
         bdi = orcamento["bdi"]
         r.nota(f"BDI geral {pct(bdi['geral']['bdi'])} e BDI diferenciado {pct(bdi['diferenciado']['bdi'])}, pela fórmula do "
-               "Acórdão TCU 2622/2013. Preço unitário = custo unitário × (1 + BDI), em 2 casas; total = quantidade × preço unitário.")
+               "Acórdão TCU 2622/2013. Preço unitário = custo unitário × (1 + BDI), em 2 casas; total = quantidade × preço unitário."
+               + (f" Desconto linear de {pct(orcamento['desconto'])} aplicado a todos os preços unitários."
+                  if Decimal(orcamento.get("desconto") or "0") else ""))
+    else:
+        r.indicadores([("Preço total", f"R$ {dinheiro(t['preco_total'])}", None)])
     r.secao("Planilha orçamentária")
-    colunas = [Coluna("Item", 9, fonte="num"), Coluna("Código", 11, fonte="num"), Coluna("Descrição", 66), Coluna("Un.", 7),
-               Coluna("Quantidade", 15, "R", "num"), Coluna("Custo unit." if meta else "Preço unit.", 17, "R", "num"),
-               Coluna("Total", 21, "R", "num")]
+    numericas = {"numero", "codigo", "quantidade", "unitario", "total"}
+    direita = {"quantidade", "unitario", "total"}
+    cols = apresentacao.colunas(orcamento, op)
+    colunas = [Coluna(c["titulo"], c["largura"], "R" if c["chave"] in direita else "L",
+                      "num" if c["chave"] in numericas else "texto") for c in cols]
     linhas = []
-    for l in orcamento["linhas"]:
-        if l["tipo"] == "grupo":
-            vezes = f" (× {numero(l['multiplicador'])})" if Decimal(l["multiplicador"]) != 1 else ""
-            linhas.append({"celulas": [l["numero"], "", l["descricao"] + vezes, "", "", "", dinheiro(l["preco_total"])],
-                           "estilo": _estilo(l)})
-        else:
-            linhas.append({"celulas": [l["numero"], _cod(orcamento, l["origem"]["codigo"]), l["descricao"], l["unidade"],
-                                       numero(l["quantidade"]), dinheiro(l["preco_unitario"]), dinheiro(l["preco_total"])]})
-    linhas.append({"celulas": ["", "", "Total do orçamento", "", "", "", dinheiro(t["preco_total"])], "estilo": "total"})
+    for l in apresentacao.linhas(orcamento, op):
+        estilo = "total" if l["tipo"] == "total" else None if l["tipo"] == "item" else "etapa" if l["nivel"] == 1 else "grupo"
+        linhas.append({"celulas": [l[c["chave"]] for c in cols], "estilo": estilo})
     r.tabela(colunas, linhas)
     return r.bytes()
 
@@ -417,7 +422,7 @@ def mercado(orcamento: dict, obra: dict, dados: dict) -> bytes:
         indicadores.append(("Custo por m²" + (f" · CUB {cub['projeto']} R$ {dinheiro(cub['valor'])}" if cub["valor"] else ""),
                             f"R$ {dinheiro(cub['custo_m2'])}", None))
     r.indicadores(indicadores)
-    r.nota(f"Mediana das notas fiscais e cotações registradas; pesquisa web é só indicativa e não entra no total. "
+    r.nota(f"Mediana das notas fiscais e cotações registradas; sem elas, da pesquisa na internet. "
            f"Verde até ±{numero(dados['limite_ok'])}%, amarelo até ±{numero(dados['limite_atencao'])}%, vermelho acima. "
            f"Fonte com mais de 6 meses aparece como desatualizada. {t['insumos_com_mercado']} de {t['insumos']} insumos têm "
            f"preço de mercado ({pct(t['cobertura_pct'])} do custo)."
@@ -431,7 +436,7 @@ def mercado(orcamento: dict, obra: dict, dados: dict) -> bytes:
     for i in dados["insumos"]:
         if i["mediana"] is None:
             continue
-        situacao = _ROTULO_ESTADO.get(i["estado"], "—") + (" · só web" if i["indicativa"] else "") + (
+        situacao = _ROTULO_ESTADO.get(i["estado"], "—") + (" · internet" if i["indicativa"] else "") + (
             " · desatualizado" if i["desatualizado"] else "")
         linhas.append({"celulas": [_cod(orcamento, i["codigo"]), i["descricao"], i["unidade"], i["faixa"], dinheiro(i["preco_oficial"]),
                                    dinheiro(i["mediana"]), i["fontes"], _dia(i["mais_recente"]), pct(i["dif_pct"]), situacao],
@@ -591,6 +596,127 @@ def cronograma(orcamento: dict, obra: dict, plano: dict, fisico: dict) -> bytes:
     if sem["itens"]:
         r.nota(f"{sem['itens']} item(ns) do orçamento ainda sem tarefa (R$ {dinheiro(sem['venda'])}) não entram neste quadro.")
     return r.bytes()
+
+
+_SITUACAO_TAREFA = {"ok": ("ok", "em dia"), "atencao": ("atencao", "atenção"), "problema": ("erro", "atrasada")}
+
+
+def _curva_s(r: Relatorio, sit: dict) -> None:
+    """Curva S: previsto (linha de base, semana a semana) e realizado (nas medições), em % do total."""
+    prevista, real = sit["curva_prevista"], sit["curva"]
+    if not prevista:
+        return
+    datas = [date.fromisoformat(p["data"]) for p in prevista] + [date.fromisoformat(p["data"]) for p in real]
+    inicio, fim = min(datas), max(datas)
+    dias = max((fim - inicio).days, 1)
+    altura, x0, y0 = 62.0, MARGEM + 10, r.get_y() + 2
+    largura = r.util - 12
+    r._garantir(altura + 14)
+    y0 = r.get_y() + 2
+
+    def ponto(iso: str, v: str) -> tuple[float, float]:
+        return (x0 + largura * (date.fromisoformat(iso) - inicio).days / dias,
+                y0 + altura - altura * float(Decimal(v)) / 100)
+
+    r.set_draw_color(*LINE)
+    r.set_line_width(0.15)
+    r.set_font("num", "", 6)
+    r.set_text_color(*MUTED)
+    for v in (0, 25, 50, 75, 100):
+        y = y0 + altura - altura * v / 100
+        r.line(x0, y, x0 + largura, y)
+        r.set_xy(MARGEM, y - 2)
+        r.cell(9, 4, f"{v}%", align="R")
+    for serie, cor, espessura in ((prevista, MUTED, 0.5), (real, PETROLEO, 0.9)):
+        r.set_draw_color(*cor)
+        r.set_line_width(espessura)
+        pts = [ponto(p["data"], p["previsto" if serie is prevista else "real"]) for p in serie]
+        for a, b in zip(pts, pts[1:]):
+            r.line(*a, *b)
+        if serie is real:
+            r.set_fill_color(*PETROLEO)
+            for x, y in pts:
+                r.ellipse(x - 0.8, y - 0.8, 1.6, 1.6, style="F")
+    r.set_xy(x0, y0 + altura + 1.5)
+    r.cell(largura / 2, 4, _dia(inicio.isoformat()))
+    r.cell(largura / 2, 4, _dia(fim.isoformat()), align="R")
+    r.set_y(y0 + altura + 7)
+    r.set_font("texto", "", 7.5)
+    r.set_text_color(*INK2)
+    r.cell(0, 4, "Linha cinza: previsto (linha de base).  Linha verde: realizado, nas datas de medição.")
+    r.ln(6)
+
+
+def andamento(orcamento: dict, obra: dict, sit: dict, plano: dict, observacoes: str = "",
+              fotos: list | None = None) -> bytes:
+    """Relatório de andamento para o cliente: avanço previsto × realizado, prazo, curva S, situação de cada serviço
+    e o que vem a seguir. Mostra só percentuais e datas — nenhum custo interno."""
+    corte = sit["corte"]
+    r = Relatorio("Relatório de andamento", f"situação em {_dia(corte)}", orcamento, obra)
+    r.ficha()
+    ind, proj = sit["indicadores"], sit["projecao"]
+    estado_prazo = {"ok": "ok", "atencao": "atencao", "problema": "erro"}[sit["estados"]["prazo"]]
+    r.indicadores([("Avanço previsto", pct(ind["fisico_previsto"]), None),
+                   ("Avanço realizado", pct(ind["fisico_real"]), estado_prazo),
+                   ("Término contratado", _dia(proj["termino_base"]) if proj else "—", None),
+                   ("Término previsto", _dia(proj["termino_projetado"]) if proj else "—",
+                    None if not proj or proj["atraso_dias"] <= 0 else estado_prazo)])
+    if observacoes.strip():
+        r.secao("Observações")
+        r.nota(observacoes.strip())
+    r.secao("Curva S — previsto × realizado")
+    _curva_s(r, sit)
+    r.secao("Andamento por serviço")
+    colunas = [Coluna("Item", 12, fonte="num"), Coluna("Serviço", 92), Coluna("Previsto", 22, "R", "num"),
+               Coluna("Realizado", 22, "R", "num"), Coluna("Situação", 34)]
+    r.tabela(colunas, [{"celulas": [t["numero"], t["nome"], pct(t["previsto"]), pct(t["real"]),
+                                    _SITUACAO_TAREFA[t["estado"]][1]],
+                        "estados": {4: _SITUACAO_TAREFA[t["estado"]][0]}} for t in sit["tarefas"]])
+    limite = (date.fromisoformat(corte) + timedelta(days=30)).isoformat()
+    proximas = [t for t in plano["tarefas"] if t["tipo"] != "resumo" and t["inicio"] and corte < t["inicio"] <= limite]
+    r.secao("Próximos 30 dias")
+    if proximas:
+        r.tabela([Coluna("Item", 12, fonte="num"), Coluna("Serviço", 118), Coluna("Início", 26, "R", "num"),
+                  Coluna("Término", 26, "R", "num")],
+                 [{"celulas": [t["numero"], t["nome"], _dia(t["inicio"]), _dia(t["termino"])]} for t in proximas])
+    else:
+        r.nota("Nenhum serviço novo começa nos próximos 30 dias.")
+    r.nota("Avanço em % do serviço de cada etapa, ponderado pelo valor da etapa. Previsto: linha de base aprovada. "
+           "Término previsto: cronograma refeito a partir do avanço medido.")
+    if fotos:
+        _fotos(r, fotos)
+    return r.bytes()
+
+
+def _fotos(r: "Relatorio", fotos: list) -> None:
+    """Fotos do período, duas por linha, cada uma com a data e a legenda embaixo."""
+    from PIL import Image
+
+    r.secao("Fotos da obra")
+    gap, legenda = 6.0, 8.0
+    largura = (r.util - gap) / 2
+    for i in range(0, len(fotos), 2):
+        par = fotos[i:i + 2]
+        alturas = []
+        for _, caminho in par:
+            with Image.open(caminho) as img:
+                w, h = img.size
+            alturas.append(min(largura * h / w, 70.0))
+        altura = max(alturas)
+        r._garantir(altura + legenda + 4)
+        y = r.get_y()
+        for n, ((f, caminho), a) in enumerate(zip(par, alturas)):
+            x = MARGEM + n * (largura + gap)
+            with Image.open(caminho) as img:
+                w, h = img.size
+            larg = min(largura, a * w / h)
+            r.image(str(caminho), x=x + (largura - larg) / 2, y=y + (altura - a), w=larg, h=a)
+            r.set_xy(x, y + altura + 1)
+            r.set_font("texto", "", 7)
+            r.set_text_color(*MUTED)
+            texto = _dia(f["data"]) + (f" — {f['legenda']}" if f["legenda"] else "")
+            r.multi_cell(largura, 3.4, r._cabe(texto, largura * 2 - 4))
+        r.set_y(y + altura + legenda + 4)
 
 
 _PRAZO = {"atrasado": ("erro", "atrasado"), "7dias": ("atencao", "em 7 dias"), "14dias": ("ok", "em 14 dias"),

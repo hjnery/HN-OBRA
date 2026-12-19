@@ -5,9 +5,23 @@ import threading
 import time
 import urllib.request
 
+from pathlib import Path
+
 import uvicorn
 
+from hnobra import config
 from hnobra.api.app import criar_app
+
+ENDERECO = "endereco.txt"   # o Claude do app lê este arquivo para achar o programa aberto (pedidos ao Claude)
+
+
+def gravar_endereco(pasta: Path, url: str) -> None:
+    Path(pasta).mkdir(parents=True, exist_ok=True)
+    (Path(pasta) / ENDERECO).write_text(url, encoding="utf-8")
+
+
+def apagar_endereco(pasta: Path) -> None:
+    (Path(pasta) / ENDERECO).unlink(missing_ok=True)
 
 
 def porta_livre() -> int:
@@ -35,10 +49,14 @@ def main() -> None:
     threading.Thread(target=servidor.run, daemon=True).start()
     url = f"http://127.0.0.1:{porta}"
     _esperar(url + "/api/saude")
+    gravar_endereco(config.pasta_dados(), url)
     webview.settings["ALLOW_DOWNLOADS"] = True  # relatórios em Excel são baixados pela janela
     webview.create_window("HN OBRA · HN Engenharia", url, width=1440, height=900, min_size=(1100, 700))
-    webview.start()
-    servidor.should_exit = True
+    try:
+        webview.start()
+    finally:
+        apagar_endereco(config.pasta_dados())
+        servidor.should_exit = True
 
 
 if __name__ == "__main__":

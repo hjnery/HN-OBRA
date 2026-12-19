@@ -9,10 +9,10 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from hnobra.api import sistema
-from hnobra.dados import avisos, bases, mercado, obras, precos
+from hnobra.dados import avisos, base_hn, bases, mercado, obras, precos, resumo
 from hnobra.dados.banco import abrir
 from hnobra.nucleo.eap import ErroEAP
-from hnobra.relatorios import excel, pdf
+from hnobra.relatorios import apresentacao, excel, pdf
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -104,10 +104,31 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         with bancos() as (con, _):
             return obras.criar_meta(con, obra_id)
 
+    @r.post("/obras/{obra_id}/parear")
+    def parear(obra_id: str):
+        with bancos() as (con, _):
+            return {"ligados": obras.parear(con, obra_id)}
+
     @r.get("/obras/{obra_id}/margem")
     def margem(obra_id: str):
         with bancos() as (con, _):
             return obras.margem(con, obra_id)
+
+    @r.post("/obras/{obra_id}/venda-pelo-meta")
+    def venda_pelo_meta(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return obras.venda_pelo_meta(con, obra_id, bool(dados.get("aplicar")), str(dados.get("motivo") or ""))
+
+    # ---- resumo da obra e lucro desejado
+    @r.get("/obras/{obra_id}/resumo")
+    def resumo_da_obra(obra_id: str):
+        with bancos() as (con, _):
+            return resumo.resumo(con, obra_id)
+
+    @r.post("/obras/{obra_id}/resumo/lucro")
+    def lucro_desejado(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return resumo.lucro_desejado(con, obra_id, dados)
 
     # ---- orçamento
     @r.get("/orcamentos/{orc_id}")
@@ -135,6 +156,16 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         with bancos() as (con, con_bases):
             return obras.colar(con, con_bases, orc_id, dados.get("texto", ""), dados.get("pai_id"), bool(dados.get("aplicar")))
 
+    @r.get("/obras/{obra_id}/quantidades")
+    def quantidades(obra_id: str):
+        with bancos() as (con, _):
+            return obras.quantidades(con, obra_id)
+
+    @r.post("/obras/{obra_id}/quantidades/igualar")
+    def igualar_quantidades(obra_id: str):
+        with bancos() as (con, _):
+            return obras.igualar_quantidades(con, obra_id)
+
     @r.patch("/nos/{no_id}")
     def atualizar_no(no_id: str, dados: dict):
         with bancos() as (con, con_bases):
@@ -142,10 +173,20 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
                 precos.trocar_servico(con, con_bases, no_id, dados["origem"])
             return obras.atualizar_no(con, no_id, {k: v for k, v in dados.items() if k != "origem"})
 
+    @r.post("/nos/{no_id}/preco-hn")
+    def preco_hn(no_id: str, dados: dict):
+        with bancos() as (con, con_bases):
+            return precos.definir_preco_hn(con, con_bases, no_id, dados)
+
     @r.post("/nos/{no_id}/personalizar")
     def personalizar(no_id: str, p: Personalizacao):
         with bancos() as (con, con_bases):
             return precos.personalizar(con, con_bases, no_id, p.motivo, p.justificativa)
+
+    @r.post("/nos/{no_id}/empreitada")
+    def empreitada(no_id: str, dados: dict):
+        with bancos() as (con, con_bases):
+            return precos.empreitada(con, con_bases, no_id, dados)
 
     @r.post("/nos/{no_id}/mover")
     def mover_no(no_id: str, m: Movimento):
@@ -295,6 +336,74 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
             precos.excluir_composicao_hn(con, hn_id)
             return {"excluida": hn_id}
 
+    # ---- Base HN: preços que a HN paga, para todas as obras
+    @r.get("/base-hn/precos")
+    def base_hn_precos(termo: str = "", base: str | None = None, uf: str | None = None):
+        with bancos() as (con, _):
+            return base_hn.listar(con, termo, base.upper() if base else None, uf.upper() if uf else None)
+
+    @r.post("/base-hn/precos")
+    def base_hn_salvar(dados: dict):
+        with bancos() as (con, con_bases):
+            return base_hn.salvar(con, con_bases, dados)
+
+    @r.post("/base-hn/precos/{id}/aprovar")
+    def base_hn_aprovar(id: str):
+        with bancos() as (con, _):
+            return base_hn.aprovar(con, id)
+
+    @r.delete("/base-hn/precos/{id}")
+    def base_hn_excluir(id: str):
+        with bancos() as (con, _):
+            base_hn.excluir(con, id)
+            return {"excluido": id}
+
+    @r.post("/base-hn/mao-obra")
+    def base_hn_mao_obra(dados: dict):
+        with bancos() as (con, con_bases):
+            return base_hn.mao_obra(con, con_bases, dados)
+
+    @r.get("/base-hn/funcoes")
+    def base_hn_funcoes(uf: str, termo: str = "", base: str = "SINAPI"):
+        with bancos() as (con, con_bases):
+            return base_hn.funcoes(con, con_bases, uf, termo, base.upper())
+
+    @r.put("/base-hn/padroes")
+    def base_hn_padroes(dados: dict):
+        with bancos() as (con, _):
+            return base_hn.salvar_padroes(con, dados)
+
+    @r.post("/base-hn/de-mercado")
+    def base_hn_de_mercado(dados: dict):
+        with bancos() as (con, con_bases):
+            return base_hn.de_mercado(con, con_bases, dados)
+
+    @r.get("/base-hn/produtividades")
+    def base_hn_produtividades(termo: str = "", base: str | None = None):
+        with bancos() as (con, con_bases):
+            return {"produtividades": base_hn.produtividades(con, con_bases, termo, base.upper() if base else None)}
+
+    @r.post("/base-hn/produtividades")
+    def base_hn_salvar_produtividade(dados: dict):
+        with bancos() as (con, con_bases):
+            return base_hn.salvar_produtividade(con, con_bases, dados)
+
+    @r.post("/base-hn/produtividades/{id}/aprovar")
+    def base_hn_aprovar_produtividade(id: str):
+        with bancos() as (con, con_bases):
+            return base_hn.aprovar_produtividade(con, con_bases, id)
+
+    @r.delete("/base-hn/produtividades/{id}")
+    def base_hn_excluir_produtividade(id: str):
+        with bancos() as (con, _):
+            base_hn.excluir_produtividade(con, id)
+            return {"ok": True}
+
+    @r.post("/orcamentos/{orc_id}/produtividade")
+    def aplicar_produtividade(orc_id: str, dados: dict):
+        with bancos() as (con, con_bases):
+            return precos.aplicar_produtividade(con, con_bases, orc_id, bool(dados.get("aplicar")), dados.get("nos"))
+
     # ---- base própria de mercado
     @r.get("/mercado/precos")
     def precos_mercado(insumo: int | None = None, termo: str = "", base: str = "SINAPI"):
@@ -366,19 +475,28 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         nome = f"HN-OBRA_{qual}_{orc['tipo']}_{orc['revisao'] or 'sem-revisao'}.{extensao}"
         return {"Content-Disposition": f'attachment; filename="{nome}"'}
 
+    def _opcoes_exportar(detalhe: str | None, codigo: str | None, bdi: str | None) -> dict:
+        dados = {k: v for k, v in (("detalhe", detalhe), ("codigo", codigo), ("bdi", bdi)) if v is not None}
+        try:
+            return apresentacao.opcoes(dados)
+        except ValueError as erro:
+            raise obras.Invalido(str(erro)) from erro
+
     @r.get("/orcamentos/{orc_id}/pdf/{qual}")
-    def baixar_pdf(orc_id: str, qual: str):
+    def baixar_pdf(orc_id: str, qual: str, detalhe: str | None = None, codigo: str | None = None, bdi: str | None = None):
+        op = _opcoes_exportar(detalhe, codigo, bdi)
         with bancos() as (con, con_bases):
             if qual == "sintetico":
                 orc = obras.montar(con, orc_id)
-                conteudo = pdf.sintetico(orc, obras.obter_obra(con, orc["obra_id"]))
+                conteudo = pdf.sintetico(orc, obras.obter_obra(con, orc["obra_id"]), op)
             else:
                 orc, obra, dados = _dados_relatorio(con, con_bases, orc_id, qual)
                 conteudo = getattr(pdf, qual)(orc, obra, dados)
         return Response(conteudo, media_type="application/pdf", headers=_nome(orc, qual, "pdf"))
 
     @r.get("/orcamentos/{orc_id}/excel/{qual}")
-    def baixar_excel(orc_id: str, qual: str):
+    def baixar_excel(orc_id: str, qual: str, detalhe: str | None = None, codigo: str | None = None, bdi: str | None = None):
+        op = _opcoes_exportar(detalhe, codigo, bdi)
         with bancos() as (con, con_bases):
             if qual in ("margem", "mercado", "conferencia"):
                 orc, obra, dados = _dados_relatorio(con, con_bases, orc_id, qual)
@@ -386,7 +504,9 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
                 return Response(conteudo, media_type=_XLSX, headers=_nome(orc, qual, "xlsx"))
             orc = obras.montar(con, orc_id)
             obra = obras.obter_obra(con, orc["obra_id"])
-            if qual == "sintetico":
+            if qual == "sintetico" and not apresentacao.padrao(op):
+                conteudo = excel.para_cliente(orc, obra, op)
+            elif qual == "sintetico":
                 conteudo = excel.sintetico(orc, obra)
             elif qual == "analitico":
                 conteudo = excel.analitico(orc, obra, obras.analiticos(con, con_bases, orc),

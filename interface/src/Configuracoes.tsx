@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { CalendarDays, FolderSync, Gauge, GitBranch, HardDriveDownload, Percent, RotateCcw, Trash2, Truck } from "lucide-react";
-import { sistemaApi, supApi, TIPOLOGIAS, type CalendarioPadrao, type FaixasBdi, type Familia, type Limites, type ModeloSequencia, type SituacaoBackup } from "./api";
+import { Bot, CalendarDays, FolderSync, Gauge, GitBranch, HardDriveDownload, Percent, RotateCcw, Trash2, Truck } from "lucide-react";
+import { projetoApi, sistemaApi, supApi, TIPOLOGIAS, type CalendarioPadrao, type FaixasBdi, type Familia, type Limites, type ModeloSequencia, type SituacaoBackup, type SituacaoChave } from "./api";
 import Estado from "./Estado";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
-const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const dataHora = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)} ${iso.slice(11, 16)}`;
 const tamanho = (bytes: number) => (bytes > 1048576 ? `${(bytes / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1024))} kB`);
 
@@ -21,6 +20,7 @@ export default function Configuracoes() {
       {erro && <div className="faixa erro fixa">■ {erro}</div>}
       {aviso && <div className="faixa ok">● {aviso}</div>}
       <Backup tentar={tentar} />
+      <LeituraIA tentar={tentar} />
       <Familias tentar={tentar} />
       <LimitesAlerta tentar={tentar} />
       <FaixasDeBdi tentar={tentar} />
@@ -29,6 +29,36 @@ export default function Configuracoes() {
     </div>
   );
 }
+const ORIGEM: Record<SituacaoChave["origem"], string> = { arquivo: "chave gravada neste computador", ambiente: "variável ANTHROPIC_API_KEY do Windows",
+  perfil: "login “ant auth login” deste computador", nenhuma: "nenhuma chave" };
+
+function LeituraIA({ tentar }: { tentar: Tentar }) {
+  const [s, setS] = useState<SituacaoChave | null>(null);
+  const [nova, setNova] = useState("");
+  const [teste, setTeste] = useState<{ ok: boolean; mensagem: string } | null>(null);
+  const [testando, setTestando] = useState(false);
+  useEffect(() => { projetoApi.chave().then(setS).catch(() => undefined); }, []);
+  if (!s) return null;
+  const testar = async () => { setTestando(true); setTeste(await projetoApi.testarChave().catch((e) => ({ ok: false, mensagem: (e as Error).message }))); setTestando(false); };
+  return (
+    <section className="cartao">
+      <div className="cartao-titulo"><Bot size={16} /> Leitura dos projetos pela API (opcional)
+        <span className="direita">{s.configurada ? <Estado tipo="ok">{ORIGEM[s.origem]}{s.final && ` (…${s.final})`}</Estado> : <Estado tipo="neutro">sem chave</Estado>}</span></div>
+      <p className="mudo">Sem chave, os projetos são lidos pelo Claude do app: na aba “Projeto e contexto”, use “Pedir ao Claude” e, no app, escreva “atende o HN OBRA”.
+        Com uma chave da API da Anthropic, aparece também o botão “Ler pela API”, que lê direto pelo programa ({s.modelo}). A API é cobrada à parte da assinatura do Claude,
+        por uso: conta e chave em <span className="mono">console.anthropic.com</span> (Settings › API keys). A chave fica só neste computador, fora dos bancos e do backup.</p>
+      <form className="form sup-nova" onSubmit={(e) => { e.preventDefault(); tentar(() => projetoApi.gravarChave(nova), (x) => { setS(x); setNova(""); setTeste(null); }, "Chave gravada."); }}>
+        <label className="cresce">Chave da API<input type="password" value={nova} onChange={(e) => setNova(e.target.value)} placeholder="sk-ant-…" autoComplete="off" spellCheck={false} /></label>
+        <button className="btn primario" disabled={!nova.trim()}>Gravar chave</button>
+        <button type="button" className="btn" disabled={!s.configurada || testando} onClick={testar}>{testando ? "Testando…" : "Testar"}</button>
+        {s.origem === "arquivo" && <button type="button" className="btn" onClick={() => tentar(projetoApi.apagarChave, (x) => { setS(x); setTeste(null); }, "Chave apagada deste computador.")}>Apagar</button>}
+      </form>
+      {teste && <div className={`faixa ${teste.ok ? "ok" : "erro"}`}>{teste.ok ? "● " : "■ "}{teste.mensagem}</div>}
+      <p className="mudo pequeno">Estimativa para 10 pranchas A1: análise em torno de US$ 0,50 a 1,50; gerar os itens, que consulta a base muitas vezes, de US$ 1 a 5. O valor exato de cada leitura aparece no histórico da obra.</p>
+    </section>
+  );
+}
+
 type Tentar = <T,>(op: () => Promise<T>, depois: (r: T) => void, ok?: string) => Promise<boolean>;
 
 function Backup({ tentar }: { tentar: Tentar }) {
@@ -180,16 +210,13 @@ function Calendario({ tentar }: { tentar: Tentar }) {
   return (
     <section className="cartao">
       <div className="cartao-titulo"><CalendarDays size={16} /> Calendário padrão das obras novas</div>
-      <p className="mudo">Jornada e período chuvoso com que cada obra começa; depois, cada obra tem o seu calendário (aba Planejamento). Os feriados nacionais, do Piauí e de Teresina já vêm no programa.</p>
+      <p className="mudo">Jornada e rendimento na chuva com que cada obra começa; os meses chuvosos e os feriados vêm da cidade da obra (feriados nacionais, de todos os estados e das capitais). Depois, cada obra tem o seu calendário (aba Planejamento).</p>
       <div className="jornada">{DIAS.map((d, i) => (
         <label key={d}><span>{d}</span>
           <input type="number" min={0} max={24} step={0.5} defaultValue={c.jornada[i]} key={c.jornada[i]}
             onBlur={(e) => { if (e.target.value !== c.jornada[i]) salvar({ jornada: c.jornada.map((h, n) => (n === i ? e.target.value || "0" : h)) }); }} /></label>))}</div>
-      <h3 className="secao">Período chuvoso</h3>
-      <div className="meses">{MESES.map((m, i) => (
-        <button key={m} className={c.chuva_meses.includes(i + 1) ? "ativo" : ""}
-          onClick={() => salvar({ chuva_meses: c.chuva_meses.includes(i + 1) ? c.chuva_meses.filter((x) => x !== i + 1) : [...c.chuva_meses, i + 1] })}>{m}</button>))}</div>
-      <div className="form curto"><label>Rendimento das tarefas a céu aberto nesses meses (%)
+      <h3 className="secao">Chuva</h3>
+      <div className="form curto"><label>Rendimento das tarefas a céu aberto nos meses chuvosos da cidade (%)
         <input type="number" min={1} max={100} defaultValue={Math.round(Number(c.chuva_fator) * 100)} key={c.chuva_fator}
           onBlur={(e) => { const f = String(Number(e.target.value) / 100); if (f !== c.chuva_fator) salvar({ chuva_fator: f }); }} /></label></div>
     </section>
