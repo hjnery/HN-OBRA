@@ -667,6 +667,16 @@ export const cronoExtraApi = {
   linhaBalanco: (obra: string) => pedir<LinhaBalanco>(`/api/obras/${obra}/linha-balanco`),
 };
 
+export type SugestaoProdutividade = {
+  tarefa_id: string; numero: string; nome: string; equipe: number; inicio_real: string; termino_real: string;
+  dias_previstos: string; dias_reais: string; rendimento: string;
+  servicos: { codigo: number; codigo_texto: string; descricao: string; atual: string; sugerida: string; base_hn: string | null; levada: boolean }[];
+};
+export const aprendizadoApi = {
+  sugestoes: (obra: string) => pedir<{ base: string; fator_obra: string; sugestoes: SugestaoProdutividade[]; aviso?: string }>(`/api/obras/${obra}/aprendizado`),
+  levar: (obra: string, servicos: { tarefa_id: string; codigo: number }[]) => pedir<unknown[]>(`/api/obras/${obra}/aprendizado`, json("POST", { servicos })),
+};
+
 export const painelApi = {
   obra: (obra: string) => pedir<Painel>(`/api/obras/${obra}/painel`),
   todas: () => pedir<Painel[]>("/api/painel"),

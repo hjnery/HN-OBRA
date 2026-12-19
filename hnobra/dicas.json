@@ -696,6 +696,16 @@
       "tela": "inicio",
       "titulo": "Sinais por obra",
       "texto": "Cada obra recente mostra a fase (orçamento, planejada, em obra) e os três sinais de prazo, custo e compras, para ver de longe onde agir."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Aprender com a obra",
+      "texto": "Tarefa concluída que levou menos dias que o previsto mostra que a equipe rende mais que o SINAPI. Marque as sugestões que conferem com o que você viu e leve à Base HN: valem nas próximas obras."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Equipe diferente da planejada",
+      "texto": "A medida supõe a equipe planejada. Se a obra teve mais ou menos gente na tarefa, ajuste a equipe da tarefa no cronograma antes de levar a sugestão, ou não leve."
     }
   ]
 }

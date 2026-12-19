@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, FastAPI, File, Form, UploadFile
 from fastapi.responses import Response
 
-from hnobra.dados import acompanhamento, bases, curto_prazo, linha_balanco, modelos, msproject, obras, painel, planejamento
+from hnobra.dados import acompanhamento, aprendizado, bases, curto_prazo, linha_balanco, modelos, msproject, obras, painel, planejamento
 from hnobra.dados.banco import abrir
 from hnobra.relatorios import excel, pdf
 
@@ -38,6 +38,16 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
     def salvar_modelo(obra_id: str, dados: dict):
         with bancos() as (con, _):
             return modelos.salvar(con, obra_id, dados)
+
+    @r.get("/obras/{obra_id}/aprendizado")
+    def aprendizado_sugestoes(obra_id: str, hoje: str | None = None):
+        with bancos() as (con, _):
+            return aprendizado.sugestoes(con, obra_id, date.fromisoformat(hoje) if hoje else None)
+
+    @r.post("/obras/{obra_id}/aprendizado")
+    def aprendizado_levar(obra_id: str, dados: dict, hoje: str | None = None):
+        with bancos() as (con, con_bases):
+            return aprendizado.levar_a_base(con, con_bases, obra_id, dados, date.fromisoformat(hoje) if hoje else None)
 
     @r.get("/obras/{obra_id}/linha-balanco")
     def linha_de_balanco(obra_id: str):

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Activity, CalendarClock, FileText, Receipt, RotateCcw, Trash2 } from "lucide-react";
-import { acompApi, brl, diaBR, hojeISO, pct, type Acompanhamento as AcompT, type EstadoAcomp, type Obra, type PreviaReprogramacao } from "../api";
+import { Activity, CalendarClock, FileText, GraduationCap, Receipt, RotateCcw, Trash2 } from "lucide-react";
+import { acompApi, aprendizadoApi, brl, diaBR, hojeISO, pct, type Acompanhamento as AcompT, type EstadoAcomp, type Obra, type PreviaReprogramacao, type SugestaoProdutividade } from "../api";
 import Estado from "../Estado";
 
 const COR: Record<EstadoAcomp, "ok" | "atencao" | "erro"> = { ok: "ok", atencao: "atencao", problema: "erro" };
@@ -119,6 +119,8 @@ export default function Acompanhamento({ obra, versao, irPara }: { obra: Obra; v
 
       <Gastos a={a} obra={obra} corte={corte} executar={executar} />
 
+      <Aprender obra={obra} versao={a} />
+
       <section className="cartao">
         <div className="cartao-titulo"><FileText size={16} /> Relatório para o cliente</div>
         <label className="form">Observações que vão no relatório (opcional)
@@ -185,5 +187,53 @@ function CurvaS({ a }: { a: AcompT }) {
       <text x={m.e} y={A - 8} className="s-eixo">{diaBR(datas[0])}</text>
       <text x={L - m.d} y={A - 8} textAnchor="end" className="s-eixo">{diaBR(datas[datas.length - 1])}</text>
     </svg>
+  );
+}
+
+/** Tarefas concluídas viram sugestão de produtividade da equipe HN; só valem levadas à Base HN (aprovação). */
+function Aprender({ obra, versao }: { obra: Obra; versao: unknown }) {
+  const [lista, setLista] = useState<SugestaoProdutividade[] | null>(null);
+  const [marcados, setMarcados] = useState<Set<string>>(new Set());
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const [rev, setRev] = useState(0);
+  useEffect(() => { aprendizadoApi.sugestoes(obra.id).then((r) => setLista(r.sugestoes)).catch(() => setLista([])); }, [obra.id, versao, rev]);
+  const num = (v: string) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  const chave = (t: string, c: number) => `${t}|${c}`;
+  const alternar = (k: string) => { const n = new Set(marcados); if (n.has(k)) n.delete(k); else n.add(k); setMarcados(n); };
+  const levar = async () => {
+    try {
+      const servicos = [...marcados].map((k) => { const [tarefa_id, c] = k.split("|"); return { tarefa_id, codigo: Number(c) }; });
+      const r = await aprendizadoApi.levar(obra.id, servicos);
+      setMarcados(new Set()); setRev((x) => x + 1); setMsg({ tipo: "ok", texto: `${r.length} produtividade(s) gravada(s) na Base HN; valem para as próximas obras e para “Aplicar produtividade” no meta.` });
+    } catch (e) { setMsg({ tipo: "erro", texto: (e as Error).message }); }
+  };
+  return (
+    <section className="cartao">
+      <div className="cartao-titulo"><GraduationCap size={16} /> Aprender com a obra: produtividade da equipe</div>
+      <p className="mudo pequeno">Cada tarefa concluída (100%) compara os dias úteis que levou com os previstos pelas horas da composição, supondo a equipe planejada.
+        Terminou antes? A equipe rende mais que o planejado. Nada muda sozinho: marque o que confere com o que você viu na obra e leve à Base HN.</p>
+      {msg && <div className={`faixa ${msg.tipo}`}>{msg.tipo === "ok" ? "● " : "■ "}{msg.texto}</div>}
+      {!lista ? <p className="mudo">Calculando…</p> : lista.length === 0 ? <p className="mudo">Ainda não há tarefa concluída com horas de mão de obra. Lance o avanço até 100% para a medida aparecer.</p> : (
+        <div className="tabela-rolagem"><table className="tabela">
+          <thead><tr><th /><th>Tarefa</th><th className="num">Dias previstos</th><th className="num">Dias reais</th><th className="num">Rendeu</th><th>Serviço</th><th className="num" title="Produtividade que o cronograma usou (base × fator da obra)">Planejada</th><th className="num">Na Base HN</th><th className="num">Medida</th></tr></thead>
+          <tbody>{lista.flatMap((t) => t.servicos.map((s, i) => {
+            const k = chave(t.tarefa_id, s.codigo); const r = Number(t.rendimento);
+            return (
+              <tr key={k}>
+                <td>{s.levada ? <Estado tipo="ok">na base</Estado> : <input type="checkbox" checked={marcados.has(k)} onChange={() => alternar(k)} aria-label={`Levar ${s.codigo_texto}`} />}</td>
+                <td>{i === 0 ? <>{t.numero} {t.nome}<div className="mudo pequeno">{diaBR(t.inicio_real)} a {diaBR(t.termino_real)} · equipe {t.equipe}</div></> : ""}</td>
+                <td className="num mono">{i === 0 ? num(t.dias_previstos) : ""}</td><td className="num mono">{i === 0 ? num(t.dias_reais) : ""}</td>
+                <td className="num">{i === 0 ? <span title={r > 150 || r < 67 ? "Diferença grande: confira se a equipe foi a planejada antes de levar" : undefined}>
+                  <Estado tipo={r > 150 || r < 67 ? "atencao" : r >= 95 ? "ok" : "erro"}>{t.rendimento}%</Estado></span> : ""}</td>
+                <td><span className="mono">{s.codigo_texto}</span> {s.descricao}</td>
+                <td className="num mono">{s.atual}%</td><td className="num mono">{s.base_hn ? `${s.base_hn}%` : "—"}</td><td className="num mono forte">{s.sugerida}%</td>
+              </tr>);
+          }))}</tbody>
+        </table></div>)}
+      <div className="acoes">
+        <button className="btn primario" disabled={marcados.size === 0} onClick={levar}>Levar {marcados.size || ""} à Base HN</button>
+        <button className="btn" onClick={() => { location.hash = "base-hn"; }}>Ver produtividades na Base HN</button>
+      </div>
+    </section>
   );
 }
