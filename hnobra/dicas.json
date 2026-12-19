@@ -706,6 +706,11 @@
       "tela": "obra-acompanhamento",
       "titulo": "Equipe diferente da planejada",
       "texto": "A medida supõe a equipe planejada. Se a obra teve mais ou menos gente na tarefa, ajuste a equipe da tarefa no cronograma antes de levar a sugestão, ou não leve."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Fotos no relatório",
+      "texto": "Adicione as fotos da semana no quadro do relatório para o cliente. Elas recebem a data da medição e uma legenda; o PDF leva as dos 31 dias até essa data, duas por linha. As fotos são reduzidas para não pesar no backup."
     }
   ]
 }

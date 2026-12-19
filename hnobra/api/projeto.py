@@ -4,12 +4,12 @@ import mimetypes
 from contextlib import contextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI, File, HTTPException, UploadFile
+from fastapi import APIRouter, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from hnobra.api import sistema
-from hnobra.dados import bases, contexto, obras, planilhas, troca
+from hnobra.dados import bases, contexto, fotos, obras, planilhas, troca
 from hnobra.dados.banco import abrir
 from hnobra.ia import chave, leitura, pedidos
 
@@ -72,6 +72,29 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
         tipo = "application/pdf" if pdf else (mimetypes.guess_type(a["nome"])[0] or "application/octet-stream")
         return FileResponse(caminho, media_type=tipo, filename=a["nome"],
                             content_disposition_type="inline" if pdf else "attachment")
+
+    # ---- fotos da obra (relatório de andamento)
+    @r.get("/obras/{obra_id}/fotos")
+    def listar_fotos(obra_id: str):
+        with bancos() as (con, _):
+            return fotos.listar(con, obra_id)
+
+    @r.post("/obras/{obra_id}/fotos")
+    def anexar_foto(obra_id: str, arquivo: UploadFile = File(...), data: str | None = Form(None), legenda: str = Form("")):
+        conteudo = arquivo.file.read()
+        with bancos() as (con, _):
+            return fotos.anexar(con, pasta_dados, obra_id, arquivo.filename or "foto.jpg", conteudo, data or None, legenda)
+
+    @r.get("/fotos/{foto_id}")
+    def ver_foto(foto_id: str):
+        with bancos() as (con, _):
+            _, caminho = contexto.caminho(con, pasta_dados, foto_id)
+        return FileResponse(caminho, media_type="image/jpeg")
+
+    @r.patch("/fotos/{foto_id}")
+    def editar_foto(foto_id: str, dados: dict):
+        with bancos() as (con, _):
+            return fotos.atualizar(con, foto_id, dados)
 
     # ---- planilhas e outros arquivos da obra
     @r.get("/obras/{obra_id}/arquivos")

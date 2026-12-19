@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Activity, CalendarClock, FileText, GraduationCap, Receipt, RotateCcw, Trash2 } from "lucide-react";
-import { acompApi, aprendizadoApi, brl, diaBR, hojeISO, pct, type Acompanhamento as AcompT, type EstadoAcomp, type Obra, type PreviaReprogramacao, type SugestaoProdutividade } from "../api";
+import { Activity, CalendarClock, Camera, FileText, GraduationCap, Receipt, RotateCcw, Trash2 } from "lucide-react";
+import { acompApi, aprendizadoApi, brl, fotosApi, type Foto, diaBR, hojeISO, pct, type Acompanhamento as AcompT, type EstadoAcomp, type Obra, type PreviaReprogramacao, type SugestaoProdutividade } from "../api";
 import Estado from "../Estado";
 
 const COR: Record<EstadoAcomp, "ok" | "atencao" | "erro"> = { ok: "ok", atencao: "atencao", problema: "erro" };
@@ -125,8 +125,9 @@ export default function Acompanhamento({ obra, versao, irPara }: { obra: Obra; v
         <div className="cartao-titulo"><FileText size={16} /> Relatório para o cliente</div>
         <label className="form">Observações que vão no relatório (opcional)
           <textarea rows={3} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: fundação liberada pela fiscalização; chuva parou a obra 3 dias." /></label>
-        <p className="mudo pequeno">O PDF sai no padrão HN com o avanço previsto × realizado, a curva S, o término previsto, a situação de cada serviço e o que começa nos próximos 30 dias.
-          Não mostra custos internos (meta e gastos).</p>
+        <p className="mudo pequeno">O PDF sai no padrão HN com o avanço previsto × realizado, a curva S, o término previsto, a situação de cada serviço, o que começa nos próximos 30 dias
+          e as fotos dos 31 dias até a data da medição. Não mostra custos internos (meta e gastos).</p>
+        <Fotos obra={obra} corte={corte} />
       </section>
     </div>
   );
@@ -235,5 +236,49 @@ function Aprender({ obra, versao }: { obra: Obra; versao: unknown }) {
         <button className="btn" onClick={() => { location.hash = "base-hn"; }}>Ver produtividades na Base HN</button>
       </div>
     </section>
+  );
+}
+
+/** Fotos da obra: o relatório do cliente leva as dos 31 dias até a data da medição. */
+function Fotos({ obra, corte }: { obra: Obra; corte: string }) {
+  const [lista, setLista] = useState<Foto[]>([]);
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(0);
+  const carregar = () => fotosApi.listar(obra.id).then(setLista).catch((e: Error) => setErro(e.message));
+  useEffect(() => { carregar(); }, [obra.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const enviar = async (arquivos: FileList | null) => {
+    if (!arquivos?.length) return;
+    setEnviando(arquivos.length); setErro(null);
+    for (const a of Array.from(arquivos)) {
+      try { await fotosApi.enviar(obra.id, a, corte); } catch (e) { setErro(`${a.name}: ${(e as Error).message}`); }
+      setEnviando((n) => n - 1);
+    }
+    carregar();
+  };
+  const inicio = new Date(Date.parse(corte) - 30 * 86400000).toISOString().slice(0, 10);
+  const noRelatorio = lista.filter((f) => f.data >= inicio && f.data <= corte).length;
+  return (
+    <div className="fotos-obra">
+      <div className="fotos-cab"><Camera size={15} /> <b>Fotos da obra</b>
+        <span className="mudo pequeno">{noRelatorio} entram no relatório de {diaBR(corte)} · {lista.length} no total</span>
+        <label className="btn pequeno">{enviando ? `Enviando ${enviando}…` : "Adicionar fotos"}
+          <input type="file" accept="image/jpeg,image/png" multiple hidden onChange={(e) => { enviar(e.target.files); e.target.value = ""; }} /></label>
+      </div>
+      {erro && <div className="faixa erro">■ {erro}</div>}
+      {lista.length === 0 ? <p className="mudo pequeno">Adicione fotos tiradas na obra: elas recebem a data da medição (dá para mudar) e uma legenda.</p> : (
+        <div className="fotos-grade">{[...lista].reverse().map((f) => {
+          const entra = f.data >= inicio && f.data <= corte;
+          return (
+            <figure key={f.id} className={entra ? "entra" : ""}>
+              <img src={fotosApi.url(f.id)} alt={f.legenda || f.nome} loading="lazy" />
+              <figcaption>
+                <input type="date" value={f.data} onChange={(e) => fotosApi.editar(f.id, { data: e.target.value }).then(carregar)} aria-label="Data da foto" />
+                <input defaultValue={f.legenda} placeholder="Legenda" onBlur={(e) => e.target.value !== f.legenda && fotosApi.editar(f.id, { legenda: e.target.value }).then(carregar)} />
+                <span className="fotos-acoes">{entra ? <Estado tipo="ok">no relatório</Estado> : <span className="mudo pequeno">fora do período</span>}
+                  <button className="btn-icone" title="Excluir a foto" onClick={() => window.confirm("Excluir esta foto?") && fotosApi.excluir(f.id).then(carregar)}><Trash2 size={13} /></button></span>
+              </figcaption>
+            </figure>);
+        })}</div>)}
+    </div>
   );
 }

@@ -672,6 +672,17 @@ export type SugestaoProdutividade = {
   dias_previstos: string; dias_reais: string; rendimento: string;
   servicos: { codigo: number; codigo_texto: string; descricao: string; atual: string; sugerida: string; base_hn: string | null; levada: boolean }[];
 };
+export type Foto = { id: string; obra_id: string; nome: string; data: string; legenda: string; tamanho: number };
+export const fotosApi = {
+  listar: (obra: string) => pedir<Foto[]>(`/api/obras/${obra}/fotos`),
+  enviar: (obra: string, arquivo: File, data: string, legenda = "") => {
+    const f = new FormData(); f.append("arquivo", arquivo); f.append("data", data); f.append("legenda", legenda);
+    return pedir<Foto>(`/api/obras/${obra}/fotos`, { method: "POST", body: f });
+  },
+  editar: (id: string, dados: Partial<Pick<Foto, "data" | "legenda">>) => pedir<Foto>(`/api/fotos/${id}`, json("PATCH", dados)),
+  excluir: (id: string) => pedir<unknown>(`/api/anexos/${id}`, { method: "DELETE" }),
+  url: (id: string) => `/api/fotos/${id}`,
+};
 export const aprendizadoApi = {
   sugestoes: (obra: string) => pedir<{ base: string; fator_obra: string; sugestoes: SugestaoProdutividade[]; aviso?: string }>(`/api/obras/${obra}/aprendizado`),
   levar: (obra: string, servicos: { tarefa_id: string; codigo: number }[]) => pedir<unknown[]>(`/api/obras/${obra}/aprendizado`, json("POST", { servicos })),

@@ -642,3 +642,14 @@ ul.restricoes li.resolvida button { text-decoration: none; }
 .lb-rolagem { overflow-x: auto; border: 1px solid var(--linha); border-radius: 8px; background: #fff; padding: 6px 0; }
 .lb-grade { stroke: #e3e7e5; } .lb-mes { font-size: 11px; fill: var(--mudo); } .lb-local { font-size: 12px; fill: var(--texto); }
 .obra-linha-texto { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; }
+
+/* fotos da obra (acompanhamento) */
+.fotos-obra { margin-top: 12px; border-top: 1px solid var(--linha); padding-top: 12px; }
+.fotos-cab { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; } .fotos-cab label { margin-left: auto; }
+.fotos-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.fotos-grade figure { margin: 0; border: 1px solid var(--linha); border-radius: 8px; overflow: hidden; background: #fff; }
+.fotos-grade figure.entra { border-color: var(--acento); }
+.fotos-grade img { width: 100%; height: 140px; object-fit: cover; display: block; background: var(--fundo); }
+.fotos-grade figcaption { display: grid; gap: 4px; padding: 6px 8px 8px; }
+.fotos-grade figcaption input { font-size: 12px; padding: 3px 6px; width: 100%; min-width: 0; box-sizing: border-box; }
+.fotos-acoes { display: flex; align-items: center; justify-content: space-between; }

@@ -184,7 +184,9 @@ _COLUNAS_NOVAS = (("item_eap", "venda_id", "TEXT"), ("item_orcamento", "composic
                   # `planilha`: JSON com a aba, a linha de início e o mapa de colunas escolhidos para ler a planilha
                   ("anexo", "tipo", "TEXT NOT NULL DEFAULT 'projeto'"), ("anexo", "planilha", "TEXT"),
                   # data de status da última reprogramação: o plano conta o avanço lançado até ela
-                  ("calendario", "status_em", "TEXT"))
+                  ("calendario", "status_em", "TEXT"),
+                  # foto da obra (anexo tipo "foto"): data em que foi tirada e legenda para o relatório do cliente
+                  ("anexo", "data_foto", "TEXT"), ("anexo", "legenda", "TEXT"))
 
 
 def criar_esquema(con: sqlite3.Connection) -> None:

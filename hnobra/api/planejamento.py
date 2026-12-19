@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, FastAPI, File, Form, UploadFile
 from fastapi.responses import Response
 
-from hnobra.dados import acompanhamento, aprendizado, bases, curto_prazo, linha_balanco, modelos, msproject, obras, painel, planejamento
+from hnobra.dados import acompanhamento, aprendizado, fotos, bases, curto_prazo, linha_balanco, modelos, msproject, obras, painel, planejamento
 from hnobra.dados.banco import abrir
 from hnobra.relatorios import excel, pdf
 
@@ -294,7 +294,8 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
             orcamento, obra, _, _ = _relatorio(con, obra_id, "mensal")
             # próximos 30 dias pelo cronograma refeito a partir da medição, como o término previsto
             plano = planejamento.plano(con, obra_id, corte=dia or date.fromisoformat(sit["corte"]))
-            conteudo = pdf.andamento(orcamento, obra, sit, plano, observacoes)
+            lista = fotos.do_periodo(con, pasta_dados, obra_id, dia or date.fromisoformat(sit["corte"]))
+            conteudo = pdf.andamento(orcamento, obra, sit, plano, observacoes, lista)
         return Response(conteudo, media_type="application/pdf",
                         headers={"Content-Disposition": 'attachment; filename="HN-OBRA_andamento.pdf"'})
 

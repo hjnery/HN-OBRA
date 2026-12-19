@@ -647,7 +647,8 @@ def _curva_s(r: Relatorio, sit: dict) -> None:
     r.ln(6)
 
 
-def andamento(orcamento: dict, obra: dict, sit: dict, plano: dict, observacoes: str = "") -> bytes:
+def andamento(orcamento: dict, obra: dict, sit: dict, plano: dict, observacoes: str = "",
+              fotos: list | None = None) -> bytes:
     """Relatório de andamento para o cliente: avanço previsto × realizado, prazo, curva S, situação de cada serviço
     e o que vem a seguir. Mostra só percentuais e datas — nenhum custo interno."""
     corte = sit["corte"]
@@ -682,7 +683,40 @@ def andamento(orcamento: dict, obra: dict, sit: dict, plano: dict, observacoes: 
         r.nota("Nenhum serviço novo começa nos próximos 30 dias.")
     r.nota("Avanço em % do serviço de cada etapa, ponderado pelo valor da etapa. Previsto: linha de base aprovada. "
            "Término previsto: cronograma refeito a partir do avanço medido.")
+    if fotos:
+        _fotos(r, fotos)
     return r.bytes()
+
+
+def _fotos(r: "Relatorio", fotos: list) -> None:
+    """Fotos do período, duas por linha, cada uma com a data e a legenda embaixo."""
+    from PIL import Image
+
+    r.secao("Fotos da obra")
+    gap, legenda = 6.0, 8.0
+    largura = (r.util - gap) / 2
+    for i in range(0, len(fotos), 2):
+        par = fotos[i:i + 2]
+        alturas = []
+        for _, caminho in par:
+            with Image.open(caminho) as img:
+                w, h = img.size
+            alturas.append(min(largura * h / w, 70.0))
+        altura = max(alturas)
+        r._garantir(altura + legenda + 4)
+        y = r.get_y()
+        for n, ((f, caminho), a) in enumerate(zip(par, alturas)):
+            x = MARGEM + n * (largura + gap)
+            with Image.open(caminho) as img:
+                w, h = img.size
+            larg = min(largura, a * w / h)
+            r.image(str(caminho), x=x + (largura - larg) / 2, y=y + (altura - a), w=larg, h=a)
+            r.set_xy(x, y + altura + 1)
+            r.set_font("texto", "", 7)
+            r.set_text_color(*MUTED)
+            texto = _dia(f["data"]) + (f" — {f['legenda']}" if f["legenda"] else "")
+            r.multi_cell(largura, 3.4, r._cabe(texto, largura * 2 - 4))
+        r.set_y(y + altura + legenda + 4)
 
 
 _PRAZO = {"atrasado": ("erro", "atrasado"), "7dias": ("atencao", "em 7 dias"), "14dias": ("ok", "em 14 dias"),
