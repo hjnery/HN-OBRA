@@ -99,6 +99,12 @@ CREATE TABLE IF NOT EXISTS dependencia ({_P}, obra_id TEXT NOT NULL REFERENCES o
     sucessora_id TEXT NOT NULL, tipo TEXT NOT NULL, defasagem INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS linha_base ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), nome TEXT NOT NULL, data TEXT NOT NULL,
     copia TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS avanco ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), tarefa_id TEXT NOT NULL,
+    data TEXT NOT NULL, percentual TEXT NOT NULL, inicio_real TEXT, observacao TEXT);
+CREATE INDEX IF NOT EXISTS ix_avanco_obra ON avanco (obra_id, tarefa_id, data);
+CREATE TABLE IF NOT EXISTS gasto_real ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), data TEXT NOT NULL,
+    descricao TEXT NOT NULL, categoria TEXT NOT NULL, valor TEXT NOT NULL, tarefa_id TEXT, fornecedor TEXT,
+    documento TEXT);
 CREATE INDEX IF NOT EXISTS ix_tarefa_obra ON tarefa (obra_id);
 CREATE INDEX IF NOT EXISTS ix_pm_insumo ON preco_mercado (insumo);
 CREATE INDEX IF NOT EXISTS ix_eap_orc ON item_eap (orcamento_id);
@@ -170,7 +176,9 @@ _COLUNAS_NOVAS = (("item_eap", "venda_id", "TEXT"), ("item_orcamento", "composic
                   ("calendario", "produtividade", "TEXT NOT NULL DEFAULT '1'"),
                   # anexo da obra: "projeto" (PDF lido pela IA) ou "arquivo" (planilha, memorial, qualquer outro);
                   # `planilha`: JSON com a aba, a linha de início e o mapa de colunas escolhidos para ler a planilha
-                  ("anexo", "tipo", "TEXT NOT NULL DEFAULT 'projeto'"), ("anexo", "planilha", "TEXT"))
+                  ("anexo", "tipo", "TEXT NOT NULL DEFAULT 'projeto'"), ("anexo", "planilha", "TEXT"),
+                  # data de status da última reprogramação: o plano conta o avanço lançado até ela
+                  ("calendario", "status_em", "TEXT"))
 
 
 def criar_esquema(con: sqlite3.Connection) -> None:

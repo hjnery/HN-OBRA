@@ -598,6 +598,93 @@ def cronograma(orcamento: dict, obra: dict, plano: dict, fisico: dict) -> bytes:
     return r.bytes()
 
 
+_SITUACAO_TAREFA = {"ok": ("ok", "em dia"), "atencao": ("atencao", "atenção"), "problema": ("erro", "atrasada")}
+
+
+def _curva_s(r: Relatorio, sit: dict) -> None:
+    """Curva S: previsto (linha de base, semana a semana) e realizado (nas medições), em % do total."""
+    prevista, real = sit["curva_prevista"], sit["curva"]
+    if not prevista:
+        return
+    datas = [date.fromisoformat(p["data"]) for p in prevista] + [date.fromisoformat(p["data"]) for p in real]
+    inicio, fim = min(datas), max(datas)
+    dias = max((fim - inicio).days, 1)
+    altura, x0, y0 = 62.0, MARGEM + 10, r.get_y() + 2
+    largura = r.util - 12
+    r._garantir(altura + 14)
+    y0 = r.get_y() + 2
+
+    def ponto(iso: str, v: str) -> tuple[float, float]:
+        return (x0 + largura * (date.fromisoformat(iso) - inicio).days / dias,
+                y0 + altura - altura * float(Decimal(v)) / 100)
+
+    r.set_draw_color(*LINE)
+    r.set_line_width(0.15)
+    r.set_font("num", "", 6)
+    r.set_text_color(*MUTED)
+    for v in (0, 25, 50, 75, 100):
+        y = y0 + altura - altura * v / 100
+        r.line(x0, y, x0 + largura, y)
+        r.set_xy(MARGEM, y - 2)
+        r.cell(9, 4, f"{v}%", align="R")
+    for serie, cor, espessura in ((prevista, MUTED, 0.5), (real, PETROLEO, 0.9)):
+        r.set_draw_color(*cor)
+        r.set_line_width(espessura)
+        pts = [ponto(p["data"], p["previsto" if serie is prevista else "real"]) for p in serie]
+        for a, b in zip(pts, pts[1:]):
+            r.line(*a, *b)
+        if serie is real:
+            r.set_fill_color(*PETROLEO)
+            for x, y in pts:
+                r.ellipse(x - 0.8, y - 0.8, 1.6, 1.6, style="F")
+    r.set_xy(x0, y0 + altura + 1.5)
+    r.cell(largura / 2, 4, _dia(inicio.isoformat()))
+    r.cell(largura / 2, 4, _dia(fim.isoformat()), align="R")
+    r.set_y(y0 + altura + 7)
+    r.set_font("texto", "", 7.5)
+    r.set_text_color(*INK2)
+    r.cell(0, 4, "Linha cinza: previsto (linha de base).  Linha verde: realizado, nas datas de medição.")
+    r.ln(6)
+
+
+def andamento(orcamento: dict, obra: dict, sit: dict, plano: dict, observacoes: str = "") -> bytes:
+    """Relatório de andamento para o cliente: avanço previsto × realizado, prazo, curva S, situação de cada serviço
+    e o que vem a seguir. Mostra só percentuais e datas — nenhum custo interno."""
+    corte = sit["corte"]
+    r = Relatorio("Relatório de andamento", f"situação em {_dia(corte)}", orcamento, obra)
+    r.ficha()
+    ind, proj = sit["indicadores"], sit["projecao"]
+    estado_prazo = {"ok": "ok", "atencao": "atencao", "problema": "erro"}[sit["estados"]["prazo"]]
+    r.indicadores([("Avanço previsto", pct(ind["fisico_previsto"]), None),
+                   ("Avanço realizado", pct(ind["fisico_real"]), estado_prazo),
+                   ("Término contratado", _dia(proj["termino_base"]) if proj else "—", None),
+                   ("Término previsto", _dia(proj["termino_projetado"]) if proj else "—",
+                    None if not proj or proj["atraso_dias"] <= 0 else estado_prazo)])
+    if observacoes.strip():
+        r.secao("Observações")
+        r.nota(observacoes.strip())
+    r.secao("Curva S — previsto × realizado")
+    _curva_s(r, sit)
+    r.secao("Andamento por serviço")
+    colunas = [Coluna("Item", 12, fonte="num"), Coluna("Serviço", 92), Coluna("Previsto", 22, "R", "num"),
+               Coluna("Realizado", 22, "R", "num"), Coluna("Situação", 34)]
+    r.tabela(colunas, [{"celulas": [t["numero"], t["nome"], pct(t["previsto"]), pct(t["real"]),
+                                    _SITUACAO_TAREFA[t["estado"]][1]],
+                        "estados": {4: _SITUACAO_TAREFA[t["estado"]][0]}} for t in sit["tarefas"]])
+    limite = (date.fromisoformat(corte) + timedelta(days=30)).isoformat()
+    proximas = [t for t in plano["tarefas"] if t["tipo"] != "resumo" and t["inicio"] and corte < t["inicio"] <= limite]
+    r.secao("Próximos 30 dias")
+    if proximas:
+        r.tabela([Coluna("Item", 12, fonte="num"), Coluna("Serviço", 118), Coluna("Início", 26, "R", "num"),
+                  Coluna("Término", 26, "R", "num")],
+                 [{"celulas": [t["numero"], t["nome"], _dia(t["inicio"]), _dia(t["termino"])]} for t in proximas])
+    else:
+        r.nota("Nenhum serviço novo começa nos próximos 30 dias.")
+    r.nota("Avanço em % do serviço de cada etapa, ponderado pelo valor da etapa. Previsto: linha de base aprovada. "
+           "Término previsto: cronograma refeito a partir do avanço medido.")
+    return r.bytes()
+
+
 _PRAZO = {"atrasado": ("erro", "atrasado"), "7dias": ("atencao", "em 7 dias"), "14dias": ("ok", "em 14 dias"),
           "adiante": (None, "")}
 

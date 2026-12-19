@@ -580,3 +580,31 @@ export type CalendarioCidade = { uf: string; municipio: string; chuva_meses: num
   feriados: { data: string; nome: string; ambito: string }[]; cidades: string[] };
 export const calendarioCidade = (uf: string, municipio: string) =>
   pedir<CalendarioCidade>(`/api/calendario/cidade?uf=${encodeURIComponent(uf)}&municipio=${encodeURIComponent(municipio)}`);
+
+// ---------------------------------------------------------------- acompanhamento da obra
+export type EstadoAcomp = "ok" | "atencao" | "problema";
+export type TarefaAcomp = { id: string; numero: string; nome: string; custo_meta: string; previsto: string; real: string;
+  estado: EstadoAcomp; inicio_base: string | null; termino_base: string | null; inicio: string | null; termino: string | null; medido_em: string | null };
+export type GastoReal = { id: string; data: string; descricao: string; categoria: string; rotulo: string; valor: string;
+  tarefa_id: string | null; fornecedor: string | null; documento: string | null };
+export type Acompanhamento = {
+  obra_id: string; corte: string; base: { id: string; nome: string } | null; status_em: string | null;
+  indicadores: { meta: string; planejado: string; agregado: string; real: string; idp: string | null; idc: string | null;
+    fisico_previsto: string; fisico_real: string; variacao_prazo: string; variacao_custo: string; custo_final: string | null };
+  estados: { prazo: EstadoAcomp; custo: EstadoAcomp };
+  tarefas: TarefaAcomp[]; curva: { data: string; previsto: string; real: string }[]; curva_prevista: { data: string; previsto: string }[];
+  gastos: GastoReal[]; gastos_por_categoria: Record<string, string>; categorias: Record<string, string>;
+  projecao: { termino_base: string; termino_atual: string; termino_projetado: string; atraso_dias: number } | null;
+};
+export type PreviaReprogramacao = { corte: string; termino_antes: string; termino_depois: string; atraso_dias: number };
+export const acompApi = {
+  obter: (obra: string, corte: string) => pedir<Acompanhamento>(`/api/obras/${obra}/acompanhamento?corte=${corte}`),
+  avancar: (obra: string, data: string, avancos: { tarefa_id: string; percentual: string }[]) =>
+    pedir<Acompanhamento>(`/api/obras/${obra}/avancos`, json("POST", { data, avancos })),
+  gasto: (obra: string, dados: Record<string, unknown>) => pedir<Acompanhamento>(`/api/obras/${obra}/gastos`, json("POST", dados)),
+  excluirGasto: (id: string) => pedir<Acompanhamento>(`/api/gastos/${id}`, { method: "DELETE" }),
+  previaReprogramar: (obra: string, data: string) => pedir<PreviaReprogramacao>(`/api/obras/${obra}/reprogramar`, json("POST", { data, aplicar: false })),
+  reprogramar: (obra: string, data: string) => pedir<Plano>(`/api/obras/${obra}/reprogramar`, json("POST", { data, aplicar: true })),
+  pdf: (obra: string, corte: string, observacoes: string) =>
+    `/api/obras/${obra}/pdf/andamento?corte=${corte}&observacoes=${encodeURIComponent(observacoes)}`,
+};

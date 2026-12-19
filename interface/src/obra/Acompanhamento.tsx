@@ -1,0 +1,189 @@
+import { useEffect, useMemo, useState } from "react";
+import { Activity, CalendarClock, FileText, Receipt, RotateCcw, Trash2 } from "lucide-react";
+import { acompApi, brl, diaBR, hojeISO, pct, type Acompanhamento as AcompT, type EstadoAcomp, type Obra, type PreviaReprogramacao } from "../api";
+import Estado from "../Estado";
+
+const COR: Record<EstadoAcomp, "ok" | "atencao" | "erro"> = { ok: "ok", atencao: "atencao", problema: "erro" };
+const ROTULO: Record<EstadoAcomp, string> = { ok: "em dia", atencao: "atenção", problema: "atrasada" };
+const indice = (v: string | null) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2 }));
+
+/** Acompanhamento da obra: medição do avanço, gastos reais, previsto × real, projeção e reprogramação. */
+export default function Acompanhamento({ obra, versao, irPara }: { obra: Obra; versao: unknown; irPara: (aba: string) => void }) {
+  const [corte, setCorte] = useState(hojeISO());
+  const [a, setA] = useState<AcompT | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [novos, setNovos] = useState<Record<string, string>>({});
+  const [previa, setPrevia] = useState<PreviaReprogramacao | null>(null);
+  const [obs, setObs] = useState("");
+  useEffect(() => {
+    acompApi.obter(obra.id, corte).then((x) => { setA(x); setErro(null); }).catch((x: Error) => setErro(x.message));
+  }, [obra.id, corte, versao]);
+
+  async function executar(op: () => Promise<AcompT>, ok: string) {
+    try { setA(await op()); setErro(null); setAviso(ok); setNovos({}); } catch (x) { setErro((x as Error).message); setAviso(null); }
+  }
+
+  if (!a) return <div className="pagina-aba">{erro ? <div className="faixa erro">{erro}</div> : <span className="mudo">Calculando…</span>}</div>;
+  if (a.tarefas.length === 0) {
+    return (
+      <div className="pagina-aba">
+        <section className="cartao intro">
+          <div className="cartao-titulo"><Activity size={16} /> O acompanhamento parte do cronograma</div>
+          <p>Gere o cronograma e salve a linha de base quando o cliente aprovar. Depois, toda semana, lance aqui quanto de cada serviço
+            ficou pronto e os gastos da obra: o programa compara com o previsto, projeta o término e o custo final.</p>
+          <div className="acoes"><button className="btn primario" onClick={() => irPara("planejamento")}>Ir para o cronograma</button></div>
+        </section>
+      </div>
+    );
+  }
+  const ind = a.indicadores, proj = a.projecao;
+  const mudou = Object.entries(novos).filter(([id, v]) => v !== "" && v !== a.tarefas.find((t) => t.id === id)?.real);
+
+  return (
+    <div className="pagina-aba ff">
+      <div className="ff-barra">
+        <label className="linha-rotulo"><CalendarClock size={14} /> Data da medição
+          <input type="date" value={corte} onChange={(e) => e.target.value && setCorte(e.target.value)} /></label>
+        <span className="mudo pequeno">Previsto pela {a.base ? <>linha de base <b>{a.base.nome}</b></> : "programação atual (salve uma linha de base para comparar)"}
+          {a.status_em && <> · reprogramado em {diaBR(a.status_em)}</>}</span>
+        <div className="direita acoes">
+          <button className="btn" onClick={() => acompApi.previaReprogramar(obra.id, corte).then(setPrevia).catch((x: Error) => setErro(x.message))}
+            title="Refaz o cronograma a partir desta data com o avanço lançado"><RotateCcw size={14} /> Reprogramar</button>
+          <a className="btn primario" href={acompApi.pdf(obra.id, corte, obs)} download><FileText size={14} /> Relatório para o cliente</a>
+        </div>
+      </div>
+      {erro && <div className="faixa erro">{erro}</div>}
+      {aviso && !erro && <div className="faixa ok">{aviso}</div>}
+
+      {previa && (
+        <section className="cartao">
+          <div className="cartao-titulo"><RotateCcw size={16} /> Reprogramar a partir de {diaBR(previa.corte)}</div>
+          <p>Término hoje: <b>{diaBR(previa.termino_antes)}</b> → com o avanço medido: <b>{diaBR(previa.termino_depois)}</b>
+            {previa.atraso_dias > 0 ? ` (${previa.atraso_dias} dias depois)` : previa.atraso_dias < 0 ? ` (${-previa.atraso_dias} dias antes)` : " (sem mudança)"}.</p>
+          <p className="mudo pequeno">Serviços concluídos ficam nas datas reais; os em andamento fazem só o que falta a partir desta data; os não iniciados não começam antes dela.
+            O cronograma de agora fica guardado como linha de base “Antes da reprogramação”.</p>
+          <div className="acoes">
+            <button className="btn primario" onClick={async () => {
+              try { await acompApi.reprogramar(obra.id, previa.corte); setPrevia(null); setAviso("Cronograma reprogramado."); setA(await acompApi.obter(obra.id, corte)); }
+              catch (x) { setErro((x as Error).message); }
+            }}>Reprogramar</button>
+            <button className="btn fantasma" onClick={() => setPrevia(null)}>Cancelar</button>
+          </div>
+        </section>
+      )}
+
+      <div className="indicadores">
+        <div><span>Avanço físico</span><b>{pct(ind.fisico_real)}</b>
+          <small><Estado tipo={COR[a.estados.prazo]}>previsto {pct(ind.fisico_previsto)}</Estado></small></div>
+        <div><span>Ritmo (IDP)</span><b>{indice(ind.idp)}</b>
+          <small className="mudo">{ind.idp ? `fez ${Math.round(Number(ind.idp) * 100)}% do que devia até aqui` : "sem previsto até esta data"}</small></div>
+        <div><span>Término</span><b>{proj ? diaBR(proj.termino_projetado) : "—"}</b>
+          <small>{proj && (proj.atraso_dias > 0 ? <Estado tipo={proj.atraso_dias > 7 ? "erro" : "atencao"}>{proj.atraso_dias} dias após {diaBR(proj.termino_base)}</Estado>
+            : <Estado tipo="ok">no prazo ({diaBR(proj.termino_base)})</Estado>)}</small></div>
+        <div><span>Custo (IDC)</span><b>{indice(ind.idc)}</b>
+          <small>{ind.custo_final ? <Estado tipo={COR[a.estados.custo]}>final previsto R$ {brl(ind.custo_final)}</Estado>
+            : <span className="mudo">lance os gastos para comparar com o meta</span>}</small></div>
+      </div>
+
+      <section className="cartao">
+        <div className="cartao-titulo">Curva S — previsto × realizado</div>
+        <CurvaS a={a} />
+      </section>
+
+      <section className="cartao">
+        <div className="cartao-titulo">Medição de {diaBR(corte)}
+          <span className="mudo normal">digite o % acumulado de cada serviço e clique em lançar</span></div>
+        <div className="tabela-rolagem"><table className="tabela">
+          <thead><tr><th>Item</th><th>Serviço</th><th>Período previsto</th><th className="num">Previsto</th><th className="num">Realizado</th>
+            <th className="num">Novo %</th><th>Situação</th></tr></thead>
+          <tbody>{a.tarefas.map((t) => (
+            <tr key={t.id}>
+              <td className="num">{t.numero}</td><td>{t.nome}</td>
+              <td className="mudo pequeno">{diaBR(t.inicio_base)} a {diaBR(t.termino_base)}</td>
+              <td className="num">{pct(t.previsto)}</td>
+              <td className="num">{pct(t.real)}{t.medido_em && <div className="mudo pequeno">{diaBR(t.medido_em)}</div>}</td>
+              <td className="num"><input className="pequeno-num" type="number" min={0} max={100} step={5} placeholder={t.real}
+                value={novos[t.id] ?? ""} onChange={(e) => setNovos({ ...novos, [t.id]: e.target.value })} /></td>
+              <td><Estado tipo={COR[t.estado]}>{ROTULO[t.estado]}</Estado></td>
+            </tr>))}</tbody>
+        </table></div>
+        <div className="acoes">
+          <button className="btn primario" disabled={mudou.length === 0}
+            onClick={() => executar(() => acompApi.avancar(obra.id, corte, mudou.map(([tarefa_id, percentual]) => ({ tarefa_id, percentual }))),
+              `Medição de ${diaBR(corte)} lançada (${mudou.length} serviço${mudou.length > 1 ? "s" : ""}).`)}>
+            Lançar medição{mudou.length ? ` (${mudou.length})` : ""}</button>
+          <span className="mudo pequeno">O avanço é acumulado: 60% quer dizer que 60% do serviço já está pronto. Na mesma data, um novo lançamento corrige o anterior.</span>
+        </div>
+      </section>
+
+      <Gastos a={a} obra={obra} corte={corte} executar={executar} />
+
+      <section className="cartao">
+        <div className="cartao-titulo"><FileText size={16} /> Relatório para o cliente</div>
+        <label className="form">Observações que vão no relatório (opcional)
+          <textarea rows={3} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: fundação liberada pela fiscalização; chuva parou a obra 3 dias." /></label>
+        <p className="mudo pequeno">O PDF sai no padrão HN com o avanço previsto × realizado, a curva S, o término previsto, a situação de cada serviço e o que começa nos próximos 30 dias.
+          Não mostra custos internos (meta e gastos).</p>
+      </section>
+    </div>
+  );
+}
+
+function Gastos({ a, obra, corte, executar }: { a: AcompT; obra: Obra; corte: string; executar: (op: () => Promise<AcompT>, ok: string) => void }) {
+  const vazio = { data: corte, descricao: "", categoria: "material", valor: "", fornecedor: "", documento: "", tarefa_id: "" };
+  const [g, setG] = useState(vazio);
+  useEffect(() => setG((x) => ({ ...x, data: corte })), [corte]);
+  const total = useMemo(() => a.gastos.reduce((s, x) => s + Number(x.valor), 0), [a.gastos]);
+  return (
+    <section className="cartao">
+      <div className="cartao-titulo"><Receipt size={16} /> Gastos reais
+        <span className="mudo normal">R$ {brl(a.indicadores.real)} até {diaBR(a.corte)} · serviço executado vale R$ {brl(a.indicadores.agregado)} pelo meta</span></div>
+      <form className="form-linha quebra" onSubmit={(e) => { e.preventDefault(); executar(() => acompApi.gasto(obra.id, { ...g, tarefa_id: g.tarefa_id || null }), "Gasto lançado."); setG(vazio); }}>
+        <label className="curto">Data<input type="date" required value={g.data} onChange={(e) => setG({ ...g, data: e.target.value })} /></label>
+        <label className="cresce">Descrição<input required value={g.descricao} placeholder="Ex.: concreto usinado, folha da semana" onChange={(e) => setG({ ...g, descricao: e.target.value })} /></label>
+        <label>Categoria<select value={g.categoria} onChange={(e) => setG({ ...g, categoria: e.target.value })}>
+          {Object.entries(a.categorias).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <label className="curto">Valor (R$)<input required inputMode="decimal" value={g.valor} onChange={(e) => setG({ ...g, valor: e.target.value.replace(",", ".") })} /></label>
+        <label>Fornecedor<input value={g.fornecedor} onChange={(e) => setG({ ...g, fornecedor: e.target.value })} /></label>
+        <label className="curto">Documento<input value={g.documento} placeholder="NF, recibo" onChange={(e) => setG({ ...g, documento: e.target.value })} /></label>
+        <label>Serviço (opcional)<select value={g.tarefa_id} onChange={(e) => setG({ ...g, tarefa_id: e.target.value })}>
+          <option value="">—</option>{a.tarefas.map((t) => <option key={t.id} value={t.id}>{t.numero} {t.nome.slice(0, 40)}</option>)}</select></label>
+        <button className="btn primario">Lançar gasto</button>
+      </form>
+      {a.gastos.length > 0 && (
+        <div className="tabela-rolagem"><table className="tabela">
+          <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Fornecedor</th><th>Documento</th><th className="num">Valor (R$)</th><th /></tr></thead>
+          <tbody>{a.gastos.map((x) => (
+            <tr key={x.id}><td className="num">{diaBR(x.data)}</td><td>{x.descricao}</td><td>{x.rotulo}</td><td>{x.fornecedor ?? ""}</td><td>{x.documento ?? ""}</td>
+              <td className="num">{brl(x.valor)}</td>
+              <td><button className="btn pequeno fantasma" aria-label="Excluir" title="Excluir"
+                onClick={() => { if (confirm("Excluir este gasto?")) executar(() => acompApi.excluirGasto(x.id), "Gasto excluído."); }}><Trash2 size={13} /></button></td></tr>))}
+            <tr className="total"><td colSpan={5}>Total lançado</td><td className="num">{brl(total.toFixed(2))}</td><td /></tr></tbody>
+        </table></div>)}
+    </section>
+  );
+}
+
+function CurvaS({ a }: { a: AcompT }) {
+  const L = 760, A = 220, m = { e: 40, d: 12, t: 10, b: 26 };
+  const datas = [...a.curva_prevista.map((p) => p.data), ...a.curva.map((p) => p.data)].sort();
+  if (datas.length < 2) return <p className="mudo pequeno">Salve uma linha de base e lance medições para ver a curva.</p>;
+  const t0 = Date.parse(datas[0]), t1 = Math.max(Date.parse(datas[datas.length - 1]), t0 + 86400000);
+  const x = (iso: string) => m.e + ((Date.parse(iso) - t0) / (t1 - t0)) * (L - m.e - m.d);
+  const y = (v: string) => m.t + (1 - Number(v) / 100) * (A - m.t - m.b);
+  const linha = (pts: [string, string][]) => pts.map(([d, v], i) => `${i ? "L" : "M"}${x(d).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  return (
+    <svg viewBox={`0 0 ${L} ${A}`} className="curva-s" role="img" aria-label="Curva S: avanço previsto e realizado em % do total">
+      {[0, 25, 50, 75, 100].map((v) => <g key={v}><line x1={m.e} x2={L - m.d} y1={y(String(v))} y2={y(String(v))} className="s-grade" />
+        <text x={m.e - 6} y={y(String(v)) + 4} textAnchor="end" className="s-eixo">{v}%</text></g>)}
+      <line x1={x(a.corte)} x2={x(a.corte)} y1={m.t} y2={A - m.b} className="hoje" />
+      <text x={x(a.corte)} y={A - 8} textAnchor="middle" className="s-eixo">{diaBR(a.corte)}</text>
+      <path d={linha(a.curva_prevista.map((p) => [p.data, p.previsto]))} className="serie-prevista" fill="none" />
+      <path d={linha(a.curva.map((p) => [p.data, p.real]))} className="serie-real" fill="none" />
+      {a.curva.map((p) => <circle key={p.data} cx={x(p.data)} cy={y(p.real)} r={3.5} className="ponto-real"><title>{`${diaBR(p.data)}: realizado ${pct(p.real)} · previsto ${pct(p.previsto)}`}</title></circle>)}
+      <text x={m.e} y={A - 8} className="s-eixo">{diaBR(datas[0])}</text>
+      <text x={L - m.d} y={A - 8} textAnchor="end" className="s-eixo">{diaBR(datas[datas.length - 1])}</text>
+    </svg>
+  );
+}

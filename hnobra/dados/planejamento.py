@@ -22,7 +22,7 @@ from decimal import Decimal
 from hnobra.dados import bases, configuracao, obras, precos
 from hnobra.dados.banco import agora
 from hnobra.dados.obras import Invalido, NaoEncontrado, _atualizar, _excluir, _inserir, _linha, _linhas, _texto
-from hnobra.nucleo import cpm, equipe as regra_equipe, fisico, sequencia as regra_sequencia
+from hnobra.nucleo import acompanhamento as regra_acompanhamento, cpm, equipe as regra_equipe, fisico, sequencia as regra_sequencia
 from hnobra.nucleo.calendario import (CAPITAIS, CHUVA_MESES_PADRAO, JORNADA_PADRAO, Calendario, LinhaDoTempo, feriados,
                                       periodo_chuvoso)
 from hnobra.nucleo.dinheiro import Modo, arredondar
@@ -86,7 +86,7 @@ def _config(con: sqlite3.Connection, obra_id: str) -> dict | None:
     c = linhas[0]
     return {"id": c["id"], "inicio": c["inicio"], "jornada": json.loads(c["jornada"]),
             "chuva_meses": json.loads(c["chuva_meses"]), "chuva_fator": c["chuva_fator"],
-            "produtividade": c.get("produtividade") or "1"}
+            "produtividade": c.get("produtividade") or "1", "status_em": c.get("status_em")}
 
 
 def calendario_padrao(con: sqlite3.Connection) -> dict:
@@ -190,7 +190,8 @@ def salvar_calendario(con: sqlite3.Connection, obra_id: str, dados: dict) -> dic
 
 def _gravar_config(con: sqlite3.Connection, obra_id: str, cfg: dict) -> None:
     campos = dict(inicio=cfg["inicio"], jornada=json.dumps(cfg["jornada"]), chuva_meses=json.dumps(cfg["chuva_meses"]),
-                  chuva_fator=cfg["chuva_fator"], produtividade=cfg.get("produtividade") or "1")
+                  chuva_fator=cfg["chuva_fator"], produtividade=cfg.get("produtividade") or "1",
+                  status_em=cfg.get("status_em"))
     atual = _config(con, obra_id)
     if atual:
         _atualizar(con, "calendario", atual["id"], **campos)
@@ -320,14 +321,41 @@ class _Valores:
         return sum((m for m, _ in partes), Decimal("0.00")), sum((v for _, v in partes), Decimal("0.00"))
 
 
+# ---------------------------------------------------------------- avanço lançado
+
+def avancos_ate(con: sqlite3.Connection, obra_id: str, corte: date) -> dict[str, dict]:
+    """Último avanço de cada tarefa até a data de corte, com o início real (o informado ou a 1ª medição com
+    avanço) e, se concluída, o término real (a medição que chegou a 100%)."""
+    por_tarefa: dict[str, dict] = {}
+    for a in _linhas(con, "SELECT tarefa_id, data, percentual, inicio_real FROM avanco WHERE obra_id=? AND data<=? "
+                          "AND excluido_em IS NULL ORDER BY data", obra_id, corte.isoformat()):
+        pct = Decimal(a["percentual"])
+        atual = por_tarefa.setdefault(a["tarefa_id"], {"percentual": Decimal(0), "inicio_real": None,
+                                                       "termino_real": None, "data": None})
+        if a["inicio_real"]:
+            atual["inicio_real"] = date.fromisoformat(a["inicio_real"])
+        elif pct > 0 and not atual["inicio_real"]:
+            atual["inicio_real"] = date.fromisoformat(a["data"])
+        if pct >= 100 and atual["percentual"] < 100:
+            atual["termino_real"] = date.fromisoformat(a["data"])
+        atual["percentual"], atual["data"] = pct, a["data"]
+    return por_tarefa
+
+
 # ---------------------------------------------------------------- cálculo do plano
 
 class _Plano:
     """Tudo o que o plano e o físico-financeiro precisam: tarefas em árvore, caminho crítico, datas e valores."""
 
-    def __init__(self, con: sqlite3.Connection, obra_id: str):
+    def __init__(self, con: sqlite3.Connection, obra_id: str, corte: date | None = None):
+        """`corte`: data de status — o plano parte do avanço lançado até ela (tarefa concluída fica nas datas
+        reais, em andamento faz só o que falta a partir do corte, não iniciada não começa antes do corte). Sem
+        `corte`, vale a data da última reprogramação, se houver."""
         self.obra = obras.obter_obra(con, obra_id)
         self.cfg = _config(con, obra_id) or _config_padrao(con, self.obra)
+        status = self.cfg.get("status_em")
+        self.corte = corte or (date.fromisoformat(status) if status else None)
+        self.avancos = avancos_ate(con, obra_id, self.corte) if self.corte else {}
         self.proprios = _feriados_da_obra(con, obra_id)
         self.tarefas = _em_arvore(_tarefas(con, obra_id))
         self.por_id = {t["id"]: t for t in self.tarefas}
@@ -342,16 +370,31 @@ class _Plano:
             self.linha = LinhaDoTempo(_calendario(self.obra, self.cfg, self.proprios, inicio.year), inicio)
             self._calcular()
 
+    def _entrada(self, t: dict) -> cpm.Tarefa:
+        linha = self.linha
+        duracao = 0 if t["tipo"] == "marco" else t["duracao"]
+        nao_antes = linha.indice(date.fromisoformat(t["nao_antes"])) if t["nao_antes"] else None
+        limite = linha.indice(date.fromisoformat(t["limite"]) + timedelta(days=1)) if t["limite"] else None
+        if self.corte:
+            a = self.avancos.get(t["id"])
+            pct = a["percentual"] if a else Decimal(0)
+            if pct >= 100:    # concluída: um dia no término real (as datas reais aparecem na tela)
+                duracao, nao_antes = (0 if t["tipo"] == "marco" else 1), linha.indice(a["termino_real"])
+            elif pct > 0:     # em andamento: o que falta, a partir do corte
+                duracao, nao_antes = regra_acompanhamento.restante(t["duracao"], pct), linha.indice(self.corte)
+            else:             # não iniciada: não começa antes do corte
+                nao_antes = max(nao_antes or 0, linha.indice(self.corte))
+        return cpm.Tarefa(t["id"], duracao, nao_antes, limite)
+
     def _calcular(self) -> None:
         linha = self.linha
-        externas = {t["id"]: bool(t["externa"]) for t in self.folhas}
-        entrada = [cpm.Tarefa(t["id"], 0 if t["tipo"] == "marco" else t["duracao"],
-                              linha.indice(date.fromisoformat(t["nao_antes"])) if t["nao_antes"] else None,
-                              linha.indice(date.fromisoformat(t["limite"]) + timedelta(days=1)) if t["limite"] else None)
-                   for t in self.folhas]
+        externas = {t["id"]: bool(t["externa"]) and not (self.avancos.get(t["id"], {}).get("percentual", 0) >= 100)
+                    for t in self.folhas}
+        entrada = [self._entrada(t) for t in self.folhas]
+        iniciadas = {i for i, a in self.avancos.items() if a["percentual"] > 0}
         try:
             self.cpm = cpm.calcular(entrada, [cpm.Dependencia(d["de"], d["para"], d["tipo"], d["defasagem"], d["corridos"])
-                                             for d in self.deps],
+                                             for d in self.deps if d["para"] not in iniciadas],
                                     lambda t, inicio: linha.fim(inicio, t.duracao, externas[t.id]), linha.corridos)
         except cpm.Ciclo as erro:
             def curto(t: dict) -> str:
@@ -378,6 +421,11 @@ class _Plano:
             no_fim = d.inicio_cedo > 0 and not (t["nao_antes"] and d.restricao_domina) and any(
                 x["para"] == t["id"] for x in self.deps)
             inicio = termino = linha.data(d.inicio_cedo - 1 if no_fim else d.inicio_cedo)
+        a = self.avancos.get(t["id"])
+        if a and a["percentual"] > 0:   # datas reais: começou no início real; concluída termina no término real
+            inicio = min(a["inicio_real"], termino)
+            if a["percentual"] >= 100:
+                termino = max(a["termino_real"], inicio)
         tarde_fim = linha.data(max(d.termino_tarde - 1, 0)) if d.termino_tarde > d.inicio_tarde else None
         inicio_tarde = linha.data(max(d.inicio_tarde, 0))
         return {"inicio": inicio, "termino": termino, "inicio_tarde": inicio_tarde,
@@ -423,10 +471,10 @@ def _memoria(t: dict, horas_dia: Decimal, produtividade: Decimal = Decimal(1)) -
     return texto
 
 
-def plano(con: sqlite3.Connection, obra_id: str, base_id: str | None = None) -> dict:
+def plano(con: sqlite3.Connection, obra_id: str, base_id: str | None = None, corte: date | None = None) -> dict:
     """Cronograma calculado, pronto para a tela: tarefas com datas, folgas e valores, dependências, avisos e o
     `estado` bruto (usado pelo desfazer)."""
-    p = _Plano(con, obra_id)
+    p = _Plano(con, obra_id, corte)
     v = p.valores
     base = _copia_da_base(con, obra_id, base_id) if base_id else None
     saida, calculadas = [], {}
@@ -489,7 +537,7 @@ def plano(con: sqlite3.Connection, obra_id: str, base_id: str | None = None) -> 
                  "dias_corridos": (termino - inicio).days + 1}
     chuva_cidade = periodo_chuvoso(p.obra["uf"], p.obra["municipio"] or "")
     resposta = {
-        "obra_id": obra_id, "tem_meta": v.meta is not None, "inicio": p.cfg["inicio"],
+        "obra_id": obra_id, "tem_meta": v.meta is not None, "inicio": p.cfg["inicio"], "status_em": p.cfg.get("status_em"),
         "calendario": {"jornada": p.cfg["jornada"], "chuva_meses": p.cfg["chuva_meses"], "chuva_fator": p.cfg["chuva_fator"],
                        "produtividade": p.cfg.get("produtividade") or "1",
                        "chuva_sugerida": {"meses": list(chuva_cidade[0]), "texto": chuva_cidade[1]},

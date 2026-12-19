@@ -396,6 +396,10 @@ tr.riscado td:nth-child(-n+2) { text-decoration: line-through; color: var(--mudo
 .s-ponto.venda { fill: #fff; stroke: var(--acento); stroke-width: 2; } .s-ponto.meta { fill: var(--lateral); }
 .s-guia { stroke: var(--texto-2); stroke-dasharray: 3 3; } .s-dica rect { fill: var(--lateral); } .s-dica text { font: 12px var(--mono); fill: #fff; } .s-dica .s-dica-titulo { font: 600 12px var(--fonte); fill: #c9d1ce; }
 @keyframes desenhar { to { stroke-dashoffset: 0; } }
+.curva-s .serie-prevista { stroke: var(--mudo); stroke-width: 2; stroke-dasharray: 5 4; } .curva-s .serie-real { stroke: var(--acento); stroke-width: 2.5; }
+.curva-s .ponto-real { fill: #fff; stroke: var(--acento); stroke-width: 2; } .curva-s .hoje { stroke: var(--texto-2); stroke-dasharray: 3 3; }
+.linha-rotulo { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--texto-2); }
+input.pequeno-num { width: 72px; text-align: right; }
 @media (prefers-reduced-motion: reduce) { .s-linha { animation: none; stroke-dashoffset: 0; } }
 .ff-rolagem { max-height: none; } .ff-tabela { min-width: max-content; } .ff-tabela th.num, .ff-tabela td.num { min-width: 112px; }
 .ff-fixa { position: sticky; left: 0; background: var(--painel); z-index: 1; min-width: 260px; max-width: 340px; box-shadow: 4px 0 8px -6px rgba(20,30,28,.25); }
@@ -585,3 +589,4 @@ kbd { font: 600 11px var(--mono); padding: 1px 5px; border: 1px solid var(--linh
 .busca-curta input { border: 0; outline: 0; font: inherit; width: 28ch; padding: 3px 0; }
 .caixa-qtd { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--linha); border-radius: 6px; background: #fbfaf3; justify-items: start; }
 .quantidades .faixa .btn { flex: none; white-space: nowrap; }
+.kpi small .estado, .kpi small [class*="estado"] { white-space: normal; }

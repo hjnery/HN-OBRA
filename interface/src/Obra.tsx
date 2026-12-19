@@ -5,6 +5,7 @@ import Estado from "./Estado";
 import Bdi from "./obra/Bdi";
 import Dados from "./obra/Dados";
 import Equipe from "./obra/Equipe";
+import Acompanhamento from "./obra/Acompanhamento";
 import CaminhoCritico from "./obra/CaminhoCritico";
 import FisicoFinanceiro from "./obra/FisicoFinanceiro";
 import Mercado from "./obra/Mercado";
@@ -32,6 +33,7 @@ export const ABAS: { id: string; rotulo: string; fase?: string; grupo: string; c
   { id: "fisico", rotulo: "Físico-financeiro", grupo: "Planejamento" },
   { id: "equipe", rotulo: "Equipe", grupo: "Planejamento" },
   { id: "analise", rotulo: "Análise do cronograma", curto: "Análise", grupo: "Planejamento" },
+  { id: "acompanhamento", rotulo: "Acompanhamento", grupo: "Planejamento" },
   { id: "suprimentos", rotulo: "Suprimentos", grupo: "Suprimentos" },
   { id: "relatorios", rotulo: "Relatórios", grupo: "Relatórios" },
   { id: "dados", rotulo: "Dados da obra", grupo: "Dados da obra" },
@@ -158,6 +160,7 @@ export default function ObraTela({ id, aba, ir }: { id: string; aba: string; ir:
         {aba === "planejamento" && <Planejamento obra={obra} temMeta={!!meta} irParaMeta={() => ir(`obra/${id}/meta`)} />}
         {(aba === "critico" || aba === "analise") && <CaminhoCritico obra={obra} vista={aba} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "equipe" && <Equipe obra={obra} temMeta={!!meta} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
+        {aba === "acompanhamento" && <Acompanhamento obra={obra} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "fisico" && <FisicoFinanceiro obra={obra} temMeta={!!meta} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "suprimentos" && <Suprimentos obra={obra} temMeta={!!meta} versao={meta ?? orc} irPara={(a) => ir(`obra/${id}/${a}`)} />}
         {aba === "revisoes" && <>{seletor}<Revisoes key={escolhido.id} orc={escolhido} setOrc={escolhido === orc ? setOrc : setMeta} /></>}

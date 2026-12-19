@@ -1,12 +1,13 @@
 """Rotas do planejamento. Toda edição devolve o cronograma já recalculado."""
 
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, FastAPI
 from fastapi.responses import Response
 
-from hnobra.dados import bases, obras, planejamento
+from hnobra.dados import acompanhamento, bases, obras, planejamento
 from hnobra.dados.banco import abrir
 from hnobra.relatorios import excel, pdf
 
@@ -30,6 +31,39 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
     @r.get("/calendario/cidade")
     def calendario_cidade(uf: str = "", municipio: str = ""):
         return planejamento.calendario_da_cidade(uf, municipio)
+
+    # ------------------------------------------------------------ acompanhamento da obra
+
+    @r.get("/obras/{obra_id}/acompanhamento")
+    def acompanhar(obra_id: str, corte: str | None = None, base: str | None = None):
+        with bancos() as (con, _):
+            dia = planejamento._data(corte, "data de corte") if corte else None
+            return acompanhamento.situacao(con, obra_id, dia, base)
+
+    @r.post("/obras/{obra_id}/avancos")
+    def lancar_avanco(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return acompanhamento.lancar_avanco(con, obra_id, dados)
+
+    @r.delete("/avancos/{avanco_id}")
+    def excluir_avanco(avanco_id: str):
+        with bancos() as (con, _):
+            return acompanhamento.excluir_avanco(con, avanco_id)
+
+    @r.post("/obras/{obra_id}/gastos")
+    def lancar_gasto(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return acompanhamento.lancar_gasto(con, obra_id, dados)
+
+    @r.delete("/gastos/{gasto_id}")
+    def excluir_gasto(gasto_id: str):
+        with bancos() as (con, _):
+            return acompanhamento.excluir_gasto(con, gasto_id)
+
+    @r.post("/obras/{obra_id}/reprogramar")
+    def reprogramar(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return acompanhamento.reprogramar(con, obra_id, dados)
 
     @r.get("/obras/{obra_id}/planejamento")
     def plano(obra_id: str, base: str | None = None):
@@ -140,5 +174,17 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
             conteudo = pdf.cronograma(*_relatorio(con, obra_id, periodo))
         return Response(conteudo, media_type="application/pdf",
                         headers={"Content-Disposition": 'attachment; filename="HN-OBRA_cronograma.pdf"'})
+
+    @r.get("/obras/{obra_id}/pdf/andamento")
+    def pdf_andamento(obra_id: str, corte: str | None = None, observacoes: str = ""):
+        with bancos() as (con, _):
+            dia = planejamento._data(corte, "data de corte") if corte else None
+            sit = acompanhamento.situacao(con, obra_id, dia)
+            orcamento, obra, _, _ = _relatorio(con, obra_id, "mensal")
+            # próximos 30 dias pelo cronograma refeito a partir da medição, como o término previsto
+            plano = planejamento.plano(con, obra_id, corte=dia or date.fromisoformat(sit["corte"]))
+            conteudo = pdf.andamento(orcamento, obra, sit, plano, observacoes)
+        return Response(conteudo, media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="HN-OBRA_andamento.pdf"'})
 
     app.include_router(r)

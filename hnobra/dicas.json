@@ -611,6 +611,31 @@
       "tela": "bases",
       "titulo": "Outras bases pela planilha",
       "texto": "ORSE, SEINFRA, SETOP, SBC, TCPO ou outra base entram por “Outra base (planilha)”. Baixe o modelo, cole insumos, composições e itens nas abas e importe. Título de coluna diferente, código repetido ou item que não existe dá erro claro e nada é gravado."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Meça toda semana, sempre no mesmo dia",
+      "texto": "Escolha a data da medição, digite o % acumulado de cada serviço e clique em lançar. O programa compara com a linha de base e mostra o avanço físico, o ritmo (IDP) e o término previsto. Medição curta e frequente vale mais que uma grande no fim do mês."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "IDP e IDC em uma frase",
+      "texto": "IDP abaixo de 1 = a obra fez menos do que devia até aqui (está atrasando). IDC abaixo de 1 = gastou mais do que valia o que foi feito. Verde círculo de 0,95 para cima, amarelo triângulo até 0,85, vermelho quadrado abaixo."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Gastos reais entram aqui",
+      "texto": "Lance notas, folha e serviços com data e categoria. O custo (IDC) e o custo final previsto saem desses gastos comparados com o que foi medido, sempre pelo orçamento meta."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Reprogramar sem perder o contrato",
+      "texto": "Reprogramar recalcula o resto da obra a partir da data da medição, respeitando o que já foi feito. Antes, o programa guarda a linha de base atual com a data no nome, para você sempre comparar com o combinado."
+    },
+    {
+      "tela": "obra-acompanhamento",
+      "titulo": "Relatório para o cliente",
+      "texto": "O PDF mensal mostra avanço previsto × realizado, curva S, situação de cada serviço e os próximos 30 dias, no padrão HN. Não mostra custos internos nem o meta. Escreva as observações do mês antes de gerar."
     }
   ]
 }
