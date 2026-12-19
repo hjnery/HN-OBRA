@@ -566,6 +566,10 @@ function PainelCalendario({ plano, obra, fechar, aplicar }: { plano: Plano; obra
       <div className="meses">{MESES.map((m, i) => (
         <button key={m} className={c.chuva_meses.includes(i + 1) ? "ativo" : ""}
           onClick={() => salvar({ chuva_meses: c.chuva_meses.includes(i + 1) ? c.chuva_meses.filter((x) => x !== i + 1) : [...c.chuva_meses, i + 1] })}>{m}</button>))}</div>
+      {c.chuva_sugerida && (
+        <p className="mudo pequeno">Para {obra.municipio || obra.uf}/{obra.uf}: {c.chuva_sugerida.texto}.
+          {[...c.chuva_meses].sort((a, b) => a - b).join() !== c.chuva_sugerida.meses.join() && (
+            <> <button className="btn pequeno" onClick={() => salvar({ chuva_meses: c.chuva_sugerida!.meses })}>Usar o da cidade</button></>)}</p>)}
       <div className="form"><label>Rendimento das tarefas a céu aberto nesses meses (%)
         <input type="number" min={1} max={100} defaultValue={Math.round(Number(c.chuva_fator) * 100)} key={c.chuva_fator}
           onBlur={(e) => { const f = String(Number(e.target.value) / 100); if (f !== c.chuva_fator) salvar({ chuva_fator: f }); }}
@@ -593,7 +597,7 @@ function PainelCalendario({ plano, obra, fechar, aplicar }: { plano: Plano; obra
         <input className="dep-nome" required placeholder="Carnaval, Corpus Christi, recesso…" value={nome} onChange={(e) => setNome(e.target.value)} />
         <button className="btn pequeno">Adicionar</button>
       </form>
-      <p className="mudo pequeno">Vêm pré-carregados os feriados nacionais, o Dia do Piauí e o aniversário de Teresina, do início ao fim do cronograma.
+      <p className="mudo pequeno">Vêm pré-carregados os feriados nacionais, os do estado e, nas capitais, os do município, do início ao fim do cronograma.
         Pontos facultativos (Carnaval, Corpus Christi) e recessos você cadastra aqui.</p>
     </aside>
   );

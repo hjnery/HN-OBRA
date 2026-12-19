@@ -23,7 +23,8 @@ from hnobra.dados import bases, configuracao, obras, precos
 from hnobra.dados.banco import agora
 from hnobra.dados.obras import Invalido, NaoEncontrado, _atualizar, _excluir, _inserir, _linha, _linhas, _texto
 from hnobra.nucleo import cpm, equipe as regra_equipe, fisico, sequencia as regra_sequencia
-from hnobra.nucleo.calendario import CHUVA_MESES_PADRAO, JORNADA_PADRAO, Calendario, LinhaDoTempo, feriados
+from hnobra.nucleo.calendario import (CAPITAIS, CHUVA_MESES_PADRAO, JORNADA_PADRAO, Calendario, LinhaDoTempo, feriados,
+                                      periodo_chuvoso)
 from hnobra.nucleo.dinheiro import Modo, arredondar
 
 TIPOS_TAREFA = ("tarefa", "marco", "resumo")
@@ -111,8 +112,21 @@ def salvar_calendario_padrao(con: sqlite3.Connection, dados: dict) -> dict:
     return novo
 
 
-def _config_padrao(con: sqlite3.Connection) -> dict:
-    return {"id": None, "inicio": None, "produtividade": "1"} | calendario_padrao(con)
+def _config_padrao(con: sqlite3.Connection, obra: dict) -> dict:
+    """Calendário de obra nova: jornada e fator de chuva das Configurações; meses chuvosos da região da obra."""
+    meses, _ = periodo_chuvoso(obra["uf"], obra["municipio"] or "")
+    return {"id": None, "inicio": None, "produtividade": "1"} | calendario_padrao(con) | {"chuva_meses": list(meses)}
+
+
+def calendario_da_cidade(uf: str, municipio: str) -> dict:
+    """O que a cidade traz para o calendário: feriados do ano corrente e do seguinte e o período chuvoso."""
+    meses, texto = periodo_chuvoso(uf, municipio)
+    ano = date.today().year
+    lista = [{"data": d.isoformat(), "nome": nome, "ambito": ambito}
+             for a in (ano, ano + 1) for d, nome, ambito in feriados(a, uf, municipio) if ambito != "nacional"]
+    uf = (uf or "").strip().upper()
+    return {"uf": uf, "municipio": municipio, "chuva_meses": list(meses), "chuva_texto": texto, "feriados": lista,
+            "cidades": [CAPITAIS[uf]] if uf in CAPITAIS else []}
 
 
 def _feriados_da_obra(con: sqlite3.Connection, obra_id: str) -> list[dict]:
@@ -147,7 +161,7 @@ def _lista_feriados(obra: dict, proprios: list[dict], de: date, ate: date) -> li
 
 def salvar_calendario(con: sqlite3.Connection, obra_id: str, dados: dict) -> dict:
     obra = obras.obter_obra(con, obra_id)
-    cfg = _config(con, obra_id) or _config_padrao(con)
+    cfg = _config(con, obra_id) or _config_padrao(con, obra)
     if "inicio" in dados:
         cfg["inicio"] = _data(dados["inicio"], "início da obra").isoformat()
     if not cfg["inicio"]:
@@ -313,7 +327,7 @@ class _Plano:
 
     def __init__(self, con: sqlite3.Connection, obra_id: str):
         self.obra = obras.obter_obra(con, obra_id)
-        self.cfg = _config(con, obra_id) or _config_padrao(con)
+        self.cfg = _config(con, obra_id) or _config_padrao(con, self.obra)
         self.proprios = _feriados_da_obra(con, obra_id)
         self.tarefas = _em_arvore(_tarefas(con, obra_id))
         self.por_id = {t["id"]: t for t in self.tarefas}
@@ -473,10 +487,12 @@ def plano(con: sqlite3.Connection, obra_id: str, base_id: str | None = None) -> 
         termino = date.fromisoformat(max(c["termino"] for c in folhas))
         prazo = {"inicio": inicio.isoformat(), "termino": termino.isoformat(), "dias_uteis": p.cpm.prazo,
                  "dias_corridos": (termino - inicio).days + 1}
+    chuva_cidade = periodo_chuvoso(p.obra["uf"], p.obra["municipio"] or "")
     resposta = {
         "obra_id": obra_id, "tem_meta": v.meta is not None, "inicio": p.cfg["inicio"],
         "calendario": {"jornada": p.cfg["jornada"], "chuva_meses": p.cfg["chuva_meses"], "chuva_fator": p.cfg["chuva_fator"],
                        "produtividade": p.cfg.get("produtividade") or "1",
+                       "chuva_sugerida": {"meses": list(chuva_cidade[0]), "texto": chuva_cidade[1]},
                        "feriados": _lista_feriados(p.obra, p.proprios, date.fromisoformat(prazo["inicio"]),
                                                    date.fromisoformat(prazo["termino"])) if prazo else []},
         "tarefas": saida,
@@ -605,7 +621,7 @@ def gerar(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str, 
     agrupamento = obras._escolha(dados.get("agrupamento", "etapa"), AGRUPAMENTOS, "agrupamento")
     sequencia = obras._escolha(dados.get("sequencia", "construtiva"), SEQUENCIAS, "sequência")
     equipe = _inteiro(dados.get("equipe", 1), "equipe", 1)
-    cfg = _config(con, obra_id) or _config_padrao(con)
+    cfg = _config(con, obra_id) or _config_padrao(con, obra)
     if dados.get("inicio"):
         cfg["inicio"] = _data(dados["inicio"], "início da obra").isoformat()
     if not cfg["inicio"]:
@@ -854,12 +870,12 @@ def _campos_editaveis(dados: dict, atual: dict) -> dict:
 
 
 def criar_tarefa(con: sqlite3.Connection, obra_id: str, dados: dict) -> dict:
-    obras.obter_obra(con, obra_id)
+    obra = obras.obter_obra(con, obra_id)
     cfg = _config(con, obra_id)
     if not cfg:
         if not dados.get("inicio"):
             raise Invalido("informe a data de início da obra")
-        cfg = _config_padrao(con) | {"inicio": _data(dados["inicio"], "início da obra").isoformat()}
+        cfg = _config_padrao(con, obra) | {"inicio": _data(dados["inicio"], "início da obra").isoformat()}
     tipo = obras._escolha(dados.get("tipo", "tarefa"), TIPOS_TAREFA, "tipo")
     base = {"tipo": tipo}
     campos = {"duracao": 0 if tipo != "tarefa" else 1, "equipe": 1, "externa": 0, "curva": "linear"} | _campos_editaveis(
@@ -884,7 +900,7 @@ def atualizar_tarefa(con: sqlite3.Connection, tarefa_id: str, dados: dict) -> di
     obra_id = atual["obra_id"]
     campos = _campos_editaveis(dados, atual)
     if "equipe" in campos and "duracao" not in dados and atual["horas"] and Decimal(atual["horas"]) > 0:
-        cfg = _config(con, obra_id) or _config_padrao(con)
+        cfg = _config(con, obra_id) or _config_padrao(con, obras.obter_obra(con, obra_id))
         campos["duracao"] = _duracao(Decimal(atual["horas"]), campos["equipe"],
                                      max(Decimal(h) for h in cfg["jornada"]), _produtividade(cfg))
 
@@ -1481,7 +1497,7 @@ def analise(con: sqlite3.Connection, con_bases: sqlite3.Connection, obra_id: str
         return {"obra_id": obra_id, "resumo": None, "cadeia": [], "tarefas": [], "checagens": []}
     prazo = pl["prazo"]
     brutas = {t["id"]: t for t in _tarefas(con, obra_id)}
-    cfg = _config(con, obra_id) or _config_padrao(con)
+    cfg = _config(con, obra_id) or _config_padrao(con, obras.obter_obra(con, obra_id))
     horas_dia = max(Decimal(h) for h in cfg["jornada"])
     numero = {t["id"]: t["numero"] for t in pl["tarefas"]}
     linha_obra = con.execute("SELECT modo FROM obra WHERE id=?", (obra_id,)).fetchone()

@@ -27,6 +27,10 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
 
     r = APIRouter(prefix="/api")
 
+    @r.get("/calendario/cidade")
+    def calendario_cidade(uf: str = "", municipio: str = ""):
+        return planejamento.calendario_da_cidade(uf, municipio)
+
     @r.get("/obras/{obra_id}/planejamento")
     def plano(obra_id: str, base: str | None = None):
         with bancos() as (con, _):

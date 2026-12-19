@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { HardHat, Plus, X } from "lucide-react";
-import { api, BASES, brl, dataBR, mesBR, MODOS, obrasApi, OPCOES_CONTEXTO, projetoApi, REGIMES, SITUACOES, TIPOLOGIAS, type Obra, type Referencia } from "./api";
+import { api, BASES, brl, calendarioCidade, type CalendarioCidade, dataBR, mesBR, MODOS, obrasApi, OPCOES_CONTEXTO, projetoApi, REGIMES, SITUACOES, TIPOLOGIAS, type Obra, type Referencia } from "./api";
 import Estado from "./Estado";
 
 export default function Obras({ abrir }: { abrir: (id: string, aba?: string) => void }) {
@@ -77,6 +77,11 @@ function NovaObra({ refs, fechar, criada }: { refs: Referencia[]; fechar: () => 
   };
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [cal, setCal] = useState<CalendarioCidade | null>(null);
+  useEffect(() => {   // calendário que a cidade traz: feriados e chuva
+    const t = setTimeout(() => { if (uf) calendarioCidade(uf, f.municipio).then(setCal).catch(() => setCal(null)); }, 300);
+    return () => clearTimeout(t);
+  }, [uf, f.municipio]);
   const [ctx, setCtx] = useState({ servico: "", fornecimento: "", padrao: "", prazo_desejado: "", descricao: "" });
   const [pdfs, setPdfs] = useState<File[]>([]);
   const campoCtx = (k: keyof typeof ctx) => ({ value: ctx[k], onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setCtx({ ...ctx, [k]: e.target.value }) });
@@ -107,9 +112,13 @@ function NovaObra({ refs, fechar, criada }: { refs: Referencia[]; fechar: () => 
         <label>Nome da obra<input autoFocus required {...campo("nome")} placeholder="Ex.: Residência Silva" /></label>
         <label>Cliente<input {...campo("cliente")} /></label>
         <div className="form-linha">
-          <label>Município<input {...campo("municipio")} /></label>
+          <label>Município<input {...campo("municipio")} list="cidades-obra" /></label>
+          <datalist id="cidades-obra">{(cal?.cidades ?? []).map((c) => <option key={c} value={c} />)}</datalist>
           <label className="curto">UF<select value={uf} onChange={(e) => setF({ ...f, uf: e.target.value })}>{ufs.map((u) => <option key={u}>{u}</option>)}</select></label>
         </div>
+        {cal && (
+          <p className="mudo pequeno">Calendário: {cal.chuva_texto}; feriados {cal.feriados.length
+            ? [...new Set(cal.feriados.map((x) => x.nome))].join(", ") : "nacionais (cadastre os municipais na obra)"}.</p>)}
         <div className="form-linha">
           <label>Tipologia<select value={f.tipologia} onChange={(e) => tipologia(e.target.value)}>{Object.entries(TIPOLOGIAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           <label>Modo<select {...campo("modo")}>{Object.entries(MODOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>

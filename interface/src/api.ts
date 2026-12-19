@@ -330,7 +330,8 @@ export type LinhaBase = { id: string; nome: string; data: string; inicio: string
 export type NaoProgramado = { venda: string; meta: string; itens: number };
 export type Plano = {
   obra_id: string; tem_meta: boolean; inicio: string | null;
-  calendario: { jornada: string[]; chuva_meses: number[]; chuva_fator: string; produtividade?: string; feriados: Feriado[] };
+  calendario: { jornada: string[]; chuva_meses: number[]; chuva_fator: string; produtividade?: string; feriados: Feriado[];
+    chuva_sugerida?: { meses: number[]; texto: string } };
   tarefas: Tarefa[]; dependencias: Dependencia[];
   prazo: { inicio: string; termino: string; dias_uteis: number; dias_corridos: number } | null;
   criticas: number; totais: { venda: string; meta: string }; nao_programado: NaoProgramado; itens_livres: ItemLigado[];
@@ -574,3 +575,8 @@ export const projetoApi = {
   apagarChave: () => pedir<SituacaoChave>("/api/ia/chave", { method: "DELETE" }),
   testarChave: () => pedir<{ ok: boolean; mensagem: string }>("/api/ia/chave/testar", { method: "POST" }),
 };
+
+export type CalendarioCidade = { uf: string; municipio: string; chuva_meses: number[]; chuva_texto: string;
+  feriados: { data: string; nome: string; ambito: string }[]; cidades: string[] };
+export const calendarioCidade = (uf: string, municipio: string) =>
+  pedir<CalendarioCidade>(`/api/calendario/cidade?uf=${encodeURIComponent(uf)}&municipio=${encodeURIComponent(municipio)}`);

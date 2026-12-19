@@ -4,7 +4,6 @@ import { projetoApi, sistemaApi, supApi, TIPOLOGIAS, type CalendarioPadrao, type
 import Estado from "./Estado";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
-const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const dataHora = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)} ${iso.slice(11, 16)}`;
 const tamanho = (bytes: number) => (bytes > 1048576 ? `${(bytes / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1024))} kB`);
 
@@ -211,16 +210,13 @@ function Calendario({ tentar }: { tentar: Tentar }) {
   return (
     <section className="cartao">
       <div className="cartao-titulo"><CalendarDays size={16} /> Calendário padrão das obras novas</div>
-      <p className="mudo">Jornada e período chuvoso com que cada obra começa; depois, cada obra tem o seu calendário (aba Planejamento). Os feriados nacionais, do Piauí e de Teresina já vêm no programa.</p>
+      <p className="mudo">Jornada e rendimento na chuva com que cada obra começa; os meses chuvosos e os feriados vêm da cidade da obra (feriados nacionais, de todos os estados e das capitais). Depois, cada obra tem o seu calendário (aba Planejamento).</p>
       <div className="jornada">{DIAS.map((d, i) => (
         <label key={d}><span>{d}</span>
           <input type="number" min={0} max={24} step={0.5} defaultValue={c.jornada[i]} key={c.jornada[i]}
             onBlur={(e) => { if (e.target.value !== c.jornada[i]) salvar({ jornada: c.jornada.map((h, n) => (n === i ? e.target.value || "0" : h)) }); }} /></label>))}</div>
-      <h3 className="secao">Período chuvoso</h3>
-      <div className="meses">{MESES.map((m, i) => (
-        <button key={m} className={c.chuva_meses.includes(i + 1) ? "ativo" : ""}
-          onClick={() => salvar({ chuva_meses: c.chuva_meses.includes(i + 1) ? c.chuva_meses.filter((x) => x !== i + 1) : [...c.chuva_meses, i + 1] })}>{m}</button>))}</div>
-      <div className="form curto"><label>Rendimento das tarefas a céu aberto nesses meses (%)
+      <h3 className="secao">Chuva</h3>
+      <div className="form curto"><label>Rendimento das tarefas a céu aberto nos meses chuvosos da cidade (%)
         <input type="number" min={1} max={100} defaultValue={Math.round(Number(c.chuva_fator) * 100)} key={c.chuva_fator}
           onBlur={(e) => { const f = String(Number(e.target.value) / 100); if (f !== c.chuva_fator) salvar({ chuva_fator: f }); }} /></label></div>
     </section>
