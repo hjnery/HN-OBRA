@@ -105,6 +105,12 @@ CREATE INDEX IF NOT EXISTS ix_avanco_obra ON avanco (obra_id, tarefa_id, data);
 CREATE TABLE IF NOT EXISTS gasto_real ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), data TEXT NOT NULL,
     descricao TEXT NOT NULL, categoria TEXT NOT NULL, valor TEXT NOT NULL, tarefa_id TEXT, fornecedor TEXT,
     documento TEXT);
+CREATE TABLE IF NOT EXISTS restricao ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), tarefa_id TEXT NOT NULL,
+    tipo TEXT NOT NULL, descricao TEXT NOT NULL, responsavel TEXT, prazo TEXT, resolvida_em TEXT);
+CREATE TABLE IF NOT EXISTS compromisso ({_P}, obra_id TEXT NOT NULL REFERENCES obra(id), semana TEXT NOT NULL,
+    tarefa_id TEXT NOT NULL, meta TEXT NOT NULL, descricao TEXT, responsavel TEXT, concluido INTEGER, motivo TEXT,
+    observacao TEXT);
+CREATE INDEX IF NOT EXISTS ix_compromisso_obra ON compromisso (obra_id, semana);
 CREATE INDEX IF NOT EXISTS ix_tarefa_obra ON tarefa (obra_id);
 CREATE INDEX IF NOT EXISTS ix_pm_insumo ON preco_mercado (insumo);
 CREATE INDEX IF NOT EXISTS ix_eap_orc ON item_eap (orcamento_id);

@@ -608,3 +608,41 @@ export const acompApi = {
   pdf: (obra: string, corte: string, observacoes: string) =>
     `/api/obras/${obra}/pdf/andamento?corte=${corte}&observacoes=${encodeURIComponent(observacoes)}`,
 };
+
+// ---------------------------------------------------------------- curto prazo: 6 semanas, plano da semana e PPC
+export type Prontidao = "pronta" | "restricao" | "vencida";
+export type Restricao = { id: string | null; tipo: string; tipo_nome: string; descricao: string; responsavel: string | null;
+  prazo: string | null; resolvida_em: string | null; automatica: boolean };
+export type TarefaCurto = { id: string; numero: string; nome: string; inicio: string; termino: string; critica: boolean; real: string;
+  ativa: boolean[]; restricoes: Restricao[]; prontidao: Prontidao };
+export type CompraCurto = { data: string; prazo: string; na_obra: string; descricao: string; quantidade: string; unidade: string; valor: string };
+export type CurtoPrazo = { obra_id: string; hoje: string; semanas: { inicio: string; fim: string }[]; tarefas: TarefaCurto[];
+  compras: CompraCurto[]; tipos: Record<string, string>;
+  resumo: { tarefas: number; prontas: number; restricoes_abertas: number; vencidas: number; compras_atrasadas: number } };
+export type Compromisso = { id: string; tarefa_id: string; numero: string; nome: string; descricao: string | null; responsavel: string | null;
+  meta: string; real: string; concluido: boolean | null; motivo: string | null; motivo_nome: string | null; observacao: string | null };
+export type EstadoPPC = "ok" | "atencao" | "problema";
+export type Semana = { obra_id: string; semana: string; fim: string; compromissos: Compromisso[]; ppc: string | null; estado: EstadoPPC;
+  sugestoes: { tarefa_id: string; numero: string; nome: string; meta: string; real: string }[]; motivos: Record<string, string> };
+export type HistoricoPPC = { semanas: { semana: string; compromissos: number; fechados: number; ppc: string | null; estado: EstadoPPC }[];
+  ppc_geral: string | null; estado: EstadoPPC; motivos: { motivo: string; nome: string; vezes: number }[] };
+
+export const curtoApi = {
+  obter: (obra: string, inicio: string, semanas: number) =>
+    pedir<CurtoPrazo>(`/api/obras/${obra}/curto-prazo?${new URLSearchParams({ inicio, semanas: String(semanas) })}`),
+  restricao: (obra: string, dados: Record<string, unknown>) => pedir<{ id: string }>(`/api/obras/${obra}/restricoes`, json("POST", dados)),
+  alterarRestricao: (id: string, dados: Record<string, unknown>) => pedir<{ id: string }>(`/api/restricoes/${id}`, json("PATCH", dados)),
+  excluirRestricao: (id: string) => pedir<{ obra_id: string }>(`/api/restricoes/${id}`, { method: "DELETE" }),
+  semana: (obra: string, semana: string) => pedir<Semana>(`/api/obras/${obra}/semana?semana=${semana}`),
+  planejar: (obra: string, semana: string, compromissos: { tarefa_id: string; meta: string; descricao?: string; responsavel?: string }[]) =>
+    pedir<Semana>(`/api/obras/${obra}/semana`, json("POST", { semana, compromissos })),
+  fechar: (id: string, dados: Record<string, unknown>) => pedir<Semana>(`/api/compromissos/${id}`, json("PATCH", dados)),
+  excluir: (id: string) => pedir<Semana>(`/api/compromissos/${id}`, { method: "DELETE" }),
+  historico: (obra: string) => pedir<HistoricoPPC>(`/api/obras/${obra}/ppc`),
+  planilha: (obra: string, semana: string) => `/api/obras/${obra}/semana/planilha?semana=${semana}`,
+  importar: (obra: string, arquivo: File) => {
+    const f = new FormData();
+    f.append("arquivo", arquivo);
+    return pedir<Semana>(`/api/obras/${obra}/semana/planilha`, { method: "POST", body: f });
+  },
+};

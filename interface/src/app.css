@@ -590,3 +590,29 @@ kbd { font: 600 11px var(--mono); padding: 1px 5px; border: 1px solid var(--linh
 .caixa-qtd { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--linha); border-radius: 6px; background: #fbfaf3; justify-items: start; }
 .quantidades .faixa .btn { flex: none; white-space: nowrap; }
 .kpi small .estado, .kpi small [class*="estado"] { white-space: normal; }
+
+/* curto prazo */
+.tabela.curto th.sem, .tabela.curto td.sem { width: 44px; min-width: 44px; text-align: center; padding-left: 2px; padding-right: 2px; font-size: 11px; }
+.tabela.curto td.sem { border-left: 1px solid var(--linha); }
+.tabela.curto td.sem.ativa { background: var(--acento-suave); box-shadow: inset 0 -3px 0 var(--acento); }
+.tabela.curto tr.critica td:nth-child(2) { border-left: 3px solid #c0392b; }
+.tabela tr.detalhe > td { background: var(--fundo); padding: 10px 14px; }
+ul.restricoes { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+ul.restricoes li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+ul.restricoes li.resolvida { opacity: .6; text-decoration: line-through; }
+ul.restricoes li.resolvida button { text-decoration: none; }
+.seletor-semana { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; margin: 0 8px; }
+.acoes-linha { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.acoes-linha select { font-size: 12px; padding: 2px 4px; }
+.subtitulo { font-weight: 600; margin: 14px 0 6px; display: flex; align-items: center; gap: 8px; }
+.ppc-linha { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.ppc-grafico { width: 100%; max-width: 520px; height: auto; }
+.ppc-grafico .s-meta { stroke: var(--acento); stroke-dasharray: 4 3; }
+.ppc-grafico .barra-ok { fill: #2e8b57; } .ppc-grafico .barra-atencao { fill: #d9a21b; } .ppc-grafico .barra-problema { fill: #c0392b; }
+.motivos ol { margin: 4px 0 0; padding-left: 18px; }
+.sem-quebra { white-space: nowrap; }
+.form-restricao { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(220px, 3fr) minmax(130px, 1.2fr) 150px auto; gap: 8px; align-items: end; }
+.form-restricao label { display: grid; gap: 3px; font-size: 12px; color: var(--texto-2); }
+.form-restricao input, .form-restricao select { width: 100%; }
+@media (max-width: 1100px) { .form-restricao { grid-template-columns: 1fr 1fr; } }
+.tabela.curto tr.critica td:nth-child(2) { border-left-width: 2px; }

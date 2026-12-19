@@ -4,10 +4,10 @@ from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, File, UploadFile
 from fastapi.responses import Response
 
-from hnobra.dados import acompanhamento, bases, obras, planejamento
+from hnobra.dados import acompanhamento, bases, curto_prazo, obras, planejamento
 from hnobra.dados.banco import abrir
 from hnobra.relatorios import excel, pdf
 
@@ -31,6 +31,68 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
     @r.get("/calendario/cidade")
     def calendario_cidade(uf: str = "", municipio: str = ""):
         return planejamento.calendario_da_cidade(uf, municipio)
+
+    # ------------------------------------------------------------ curto prazo: 6 semanas, plano da semana e PPC
+
+    @r.get("/obras/{obra_id}/curto-prazo")
+    def curto(obra_id: str, inicio: str | None = None, semanas: int = curto_prazo.SEMANAS_PADRAO):
+        with bancos() as (con, con_bases):
+            dia = planejamento._data(inicio, "início") if inicio else None
+            return curto_prazo.lookahead(con, con_bases, obra_id, dia, semanas)
+
+    @r.post("/obras/{obra_id}/restricoes")
+    def criar_restricao(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return curto_prazo.criar_restricao(con, obra_id, dados)
+
+    @r.patch("/restricoes/{id}")
+    def atualizar_restricao(id: str, dados: dict):
+        with bancos() as (con, _):
+            return curto_prazo.atualizar_restricao(con, id, dados)
+
+    @r.delete("/restricoes/{id}")
+    def excluir_restricao(id: str):
+        with bancos() as (con, _):
+            return {"obra_id": curto_prazo.excluir_restricao(con, id)}
+
+    @r.get("/obras/{obra_id}/semana")
+    def ver_semana(obra_id: str, semana: str):
+        with bancos() as (con, _):
+            return curto_prazo.semana(con, obra_id, semana)
+
+    @r.post("/obras/{obra_id}/semana")
+    def planejar_semana(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return curto_prazo.adicionar_compromissos(con, obra_id, dados)
+
+    @r.patch("/compromissos/{id}")
+    def fechar_compromisso(id: str, dados: dict):
+        with bancos() as (con, _):
+            return curto_prazo.fechar_compromisso(con, id, dados)
+
+    @r.delete("/compromissos/{id}")
+    def excluir_compromisso(id: str):
+        with bancos() as (con, _):
+            return curto_prazo.excluir_compromisso(con, id)
+
+    @r.get("/obras/{obra_id}/ppc")
+    def ppc(obra_id: str):
+        with bancos() as (con, _):
+            return curto_prazo.historico(con, obra_id)
+
+    @r.get("/obras/{obra_id}/semana/planilha")
+    def planilha_semana(obra_id: str, semana: str):
+        with bancos() as (con, _):
+            conteudo = curto_prazo.planilha(con, obra_id, semana)
+        nome = f"HN-OBRA_semana_{semana}.xlsx"
+        return Response(conteudo, headers={"Content-Disposition": f'attachment; filename="{nome}"'},
+                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+    @r.post("/obras/{obra_id}/semana/planilha")
+    def importar_semana(obra_id: str, arquivo: UploadFile = File(...)):
+        conteudo = arquivo.file.read()
+        with bancos() as (con, _):
+            return curto_prazo.importar_planilha(con, obra_id, conteudo)
 
     # ------------------------------------------------------------ acompanhamento da obra
 

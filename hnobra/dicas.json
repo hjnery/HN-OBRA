@@ -636,6 +636,26 @@
       "tela": "obra-acompanhamento",
       "titulo": "Relatório para o cliente",
       "texto": "O PDF mensal mostra avanço previsto × realizado, curva S, situação de cada serviço e os próximos 30 dias, no padrão HN. Não mostra custos internos nem o meta. Escreva as observações do mês antes de gerar."
+    },
+    {
+      "tela": "obra-curto-prazo",
+      "titulo": "Só começa o que está pronto",
+      "texto": "Olhe as próximas 6 semanas toda segunda. Para cada serviço que vem, pergunte: tem material, gente, equipamento, projeto e liberação? O que faltar vira restrição com responsável e prazo. Serviço com restrição vencida vai atrasar se nada for feito hoje."
+    },
+    {
+      "tela": "obra-curto-prazo",
+      "titulo": "Contratação pendente vira restrição sozinha",
+      "texto": "As contratações previstas em Suprimentos ligadas a um serviço aparecem como restrição automática dele. Marque a contratação como feita em Suprimentos e a restrição some."
+    },
+    {
+      "tela": "obra-curto-prazo",
+      "titulo": "PPC: o termômetro do planejamento",
+      "texto": "PPC é o percentual do que foi combinado na semana e ficou pronto. Acima de 80%, a obra está bem planejada; abaixo de 60%, o plano não está sendo cumprido. Os motivos mais frequentes mostram onde agir: compra, equipe, chuva, projeto."
+    },
+    {
+      "tela": "obra-curto-prazo",
+      "titulo": "Planilha do encarregado",
+      "texto": "Monte o plano da semana, baixe a planilha e mande ao encarregado. Ele preenche só as colunas amarelas (feito, cumpriu S/N e motivo). Ao devolver, a semana fecha e o avanço entra no Acompanhamento. Planilha alterada ou com motivo fora da lista é recusada inteira, sem gravar nada."
     }
   ]
 }
