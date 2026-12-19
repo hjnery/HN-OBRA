@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRightLeft, Calculator, PieChart, Ruler } from "lucide-react";
-import { brl, diaBR, mesBR, pct, projetoApi, REGIMES, type NumerosResumo, type Obra, type PreviaVendaMeta, type Resumo, type SimulacaoLucro } from "../api";
+import { brl, diaBR, mesBR, pct, projetoApi, REGIMES, painelApi, type NumerosResumo, type Obra, type Painel, type PreviaVendaMeta, type Resumo, type SimulacaoLucro } from "../api";
+import Sinais from "../Sinais";
 
 /** Números macro da obra, sem conta à mão, e o ajuste do preço de venda pelo lucro desejado. */
 export default function ResumoObra({ obra, recarregar, irPara }: { obra: Obra; recarregar: () => void; irPara: (aba: string) => void }) {
   const [r, setR] = useState<Resumo | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [painel, setPainel] = useState<Painel | null>(null);
+  useEffect(() => { painelApi.obra(obra.id).then(setPainel).catch(() => setPainel(null)); }, [obra.id]);
   const carregar = useCallback(() => projetoApi.resumo(obra.id).then((x) => { setR(x); setErro(null); }).catch((e) => setErro(e.message)), [obra.id]);
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -15,6 +18,7 @@ export default function ResumoObra({ obra, recarregar, irPara }: { obra: Obra; r
 
   return (
     <div className="pagina-aba resumo-obra">
+      {painel && <Sinais p={painel} irPara={irPara} />}
       {r.meta_estimado && (
         <div className="faixa atencao">▲ Ainda não há orçamento meta: o custo real foi estimado pelo custo direto da venda.
           <button className="link" onClick={() => irPara("meta")}>Criar o orçamento meta</button></div>)}

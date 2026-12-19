@@ -646,3 +646,28 @@ export const curtoApi = {
     return pedir<Semana>(`/api/obras/${obra}/semana/planilha`, { method: "POST", body: f });
   },
 };
+
+// ---------------------------------------------------------------- painel: três sinais por obra
+export type Sinal = { estado: "ok" | "atencao" | "problema" | null; valor: string; texto: string; aba: string };
+export type Painel = { obra_id: string; nome: string; fase: "orcamento" | "planejada" | "em_obra"; prazo: Sinal; custo: Sinal; compras: Sinal };
+export type LinhaBalanco = {
+  locais: { id: string; nome: string }[];
+  servicos: { nome: string; trechos: { tarefa_id: string; numero: string; local_id: string; inicio: string; termino: string; critica: boolean }[] }[];
+  inicio: string | null; termino: string | null;
+};
+
+export const cronoExtraApi = {
+  msprojectUrl: (obra: string) => `/api/obras/${obra}/msproject`,
+  importarMsproject: (obra: string, arquivo: File, substituir: boolean) => {
+    const f = new FormData(); f.append("arquivo", arquivo); f.append("substituir", substituir ? "true" : "false");
+    return pedir<Plano>(`/api/obras/${obra}/msproject`, { method: "POST", body: f });
+  },
+  salvarModelo: (obra: string, nome: string, tipologia?: string) =>
+    pedir<ModeloSequencia>(`/api/obras/${obra}/modelo-sequencia`, json("POST", { nome, ...(tipologia ? { tipologia } : {}) })),
+  linhaBalanco: (obra: string) => pedir<LinhaBalanco>(`/api/obras/${obra}/linha-balanco`),
+};
+
+export const painelApi = {
+  obra: (obra: string) => pedir<Painel>(`/api/obras/${obra}/painel`),
+  todas: () => pedir<Painel[]>("/api/painel"),
+};

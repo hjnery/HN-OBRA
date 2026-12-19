@@ -656,6 +656,46 @@
       "tela": "obra-curto-prazo",
       "titulo": "Planilha do encarregado",
       "texto": "Monte o plano da semana, baixe a planilha e mande ao encarregado. Ele preenche só as colunas amarelas (feito, cumpriu S/N e motivo). Ao devolver, a semana fecha e o avanço entra no Acompanhamento. Planilha alterada ou com motivo fora da lista é recusada inteira, sem gravar nada."
+    },
+    {
+      "tela": "obra-linha-balanco",
+      "titulo": "Para que serve",
+      "texto": "A linha de balanço mostra o ritmo de obras que repetem serviços por local (pavimentos, blocos, casas, baias). Cada cor é um serviço andando de local em local."
+    },
+    {
+      "tela": "obra-linha-balanco",
+      "titulo": "Como ler",
+      "texto": "Faixas paralelas = ritmo constante. Faixas que se aproximam = a equipe de trás vai alcançar a da frente; ajuste durações ou equipes no cronograma."
+    },
+    {
+      "tela": "obra-linha-balanco",
+      "titulo": "Sem locais",
+      "texto": "Cadastre os locais em Dados da obra, distribua as quantidades por local e gere o cronograma de novo: o programa cria uma tarefa por serviço e local."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Modo simples",
+      "texto": "O botão Simples esconde as colunas Depende de e Folga e os botões avançados. Bom para quem só quer ver e ajustar prazos. A escolha fica guardada."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "MS Project",
+      "texto": "MS Project exporta o cronograma em XML, que o Project abre com tarefas, durações e ligações. Importar traz um cronograma do Project e liga as tarefas aos itens do orçamento pelo nome."
+    },
+    {
+      "tela": "obra-planejamento",
+      "titulo": "Salvar como modelo",
+      "texto": "Guarda as etapas e as ligações deste cronograma como modelo. Na próxima obra parecida, use Gerar de novo › Sequência pelo modelo."
+    },
+    {
+      "tela": "obra-resumo",
+      "titulo": "Sinais da obra",
+      "texto": "No topo do Resumo, três sinais: prazo, custo e compras. Verde ● em dia, amarelo ▲ atenção, vermelho ■ problema. Clique num sinal para ir à aba que explica."
+    },
+    {
+      "tela": "inicio",
+      "titulo": "Sinais por obra",
+      "texto": "Cada obra recente mostra a fase (orçamento, planejada, em obra) e os três sinais de prazo, custo e compras, para ver de longe onde agir."
     }
   ]
 }

@@ -616,3 +616,25 @@ ul.restricoes li.resolvida button { text-decoration: none; }
 .form-restricao input, .form-restricao select { width: 100%; }
 @media (max-width: 1100px) { .form-restricao { grid-template-columns: 1fr 1fr; } }
 .tabela.curto tr.critica td:nth-child(2) { border-left-width: 2px; }
+
+/* painel: três sinais */
+.sinais { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.sinal { text-align: left; display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--linha); border-left-width: 4px; border-radius: 8px; background: var(--painel); cursor: pointer; font: inherit; color: inherit; }
+.sinal:hover { border-color: var(--acento); }
+.sinal.ok { border-left-color: #2e8b57; } .sinal.atencao { border-left-color: #d9a21b; } .sinal.problema { border-left-color: #c0392b; } .sinal.nenhum { border-left-color: var(--linha-2); }
+.sinal-rotulo { display: flex; align-items: center; gap: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--mudo); }
+.sinal small { color: var(--texto-2); font-size: 12px; }
+.sinais-compactos { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.obra-linha .fase { font-size: 11px; color: var(--mudo); text-transform: uppercase; letter-spacing: .05em; }
+
+/* cronograma no modo simples: sem as colunas de ligação e folga */
+.gantt-tabela.simples .g-pred, .gantt-tabela.simples .g-folga { display: none; }
+
+/* linha de balanço */
+.lb-legenda { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.lb-chave { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--linha); background: #fff; border-radius: 14px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.lb-chave.ativo { border-color: var(--acento); box-shadow: 0 0 0 1px var(--acento); }
+.lb-chave i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.lb-rolagem { overflow-x: auto; border: 1px solid var(--linha); border-radius: 8px; background: #fff; padding: 6px 0; }
+.lb-grade { stroke: #e3e7e5; } .lb-mes { font-size: 11px; fill: var(--mudo); } .lb-local { font-size: 12px; fill: var(--texto); }
+.obra-linha-texto { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; }

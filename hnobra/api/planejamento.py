@@ -4,10 +4,10 @@ from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI, File, UploadFile
+from fastapi import APIRouter, FastAPI, File, Form, UploadFile
 from fastapi.responses import Response
 
-from hnobra.dados import acompanhamento, bases, curto_prazo, obras, planejamento
+from hnobra.dados import acompanhamento, bases, curto_prazo, linha_balanco, modelos, msproject, obras, painel, planejamento
 from hnobra.dados.banco import abrir
 from hnobra.relatorios import excel, pdf
 
@@ -31,6 +31,45 @@ def registrar(app: FastAPI, pasta_dados: Path) -> None:
     @r.get("/calendario/cidade")
     def calendario_cidade(uf: str = "", municipio: str = ""):
         return planejamento.calendario_da_cidade(uf, municipio)
+
+    # ------------------------------------------------------------ modelo de sequência a partir da obra
+
+    @r.post("/obras/{obra_id}/modelo-sequencia")
+    def salvar_modelo(obra_id: str, dados: dict):
+        with bancos() as (con, _):
+            return modelos.salvar(con, obra_id, dados)
+
+    @r.get("/obras/{obra_id}/linha-balanco")
+    def linha_de_balanco(obra_id: str):
+        with bancos() as (con, _):
+            return linha_balanco.linha_balanco(con, obra_id)
+
+    # ------------------------------------------------------------ MS Project (XML)
+
+    @r.get("/obras/{obra_id}/msproject")
+    def exportar_msproject(obra_id: str):
+        with bancos() as (con, _):
+            conteudo = msproject.exportar(con, obra_id)
+        return Response(conteudo, media_type="application/xml",
+                        headers={"Content-Disposition": 'attachment; filename="HN-OBRA_cronograma.xml"'})
+
+    @r.post("/obras/{obra_id}/msproject")
+    def importar_msproject(obra_id: str, arquivo: UploadFile = File(...), substituir: bool = Form(False)):
+        conteudo = arquivo.file.read()
+        with bancos() as (con, _):
+            return msproject.importar(con, obra_id, conteudo, substituir)
+
+    # ------------------------------------------------------------ painel: três sinais por obra
+
+    @r.get("/obras/{obra_id}/painel")
+    def painel_da_obra(obra_id: str, hoje: str | None = None):
+        with bancos() as (con, con_bases):
+            return painel.painel(con, con_bases, obra_id, planejamento._data(hoje, "hoje") if hoje else None)
+
+    @r.get("/painel")
+    def painel_geral():
+        with bancos() as (con, con_bases):
+            return painel.todas(con, con_bases)
 
     # ------------------------------------------------------------ curto prazo: 6 semanas, plano da semana e PPC
 

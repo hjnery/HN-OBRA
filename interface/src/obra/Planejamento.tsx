@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronDown, ChevronRight, ChevronUp, Diamond, FileSpreadsheet, FileText, Flag, GitBranch, Plus, Redo2, RefreshCw, Target, Trash2, Undo2, X } from "lucide-react";
-import { brl, diaBR, diaNum, diaSemana, hojeISO, numDia, planoApi, sistemaApi, TIPOS_DEPENDENCIA, TIPOLOGIAS, type ModeloSequencia, type Obra, type Plano, type Tarefa } from "../api";
+import { BookmarkPlus, CalendarDays, ChevronDown, ChevronRight, ChevronUp, Diamond, Download, FileSpreadsheet, FileText, Flag, GitBranch, Plus, Redo2, RefreshCw, Target, Trash2, Undo2, Upload, X } from "lucide-react";
+import { brl, cronoExtraApi, diaBR, diaNum, diaSemana, hojeISO, numDia, planoApi, sistemaApi, TIPOS_DEPENDENCIA, TIPOLOGIAS, type ModeloSequencia, type Obra, type Plano, type Tarefa } from "../api";
 import Estado from "../Estado";
 
 const ALTURA = 32; // altura da linha, igual na tabela e no Gantt
@@ -34,6 +34,9 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
   const [arrasto, setArrasto] = useState<Arrasto | null>(null);
   const [avisosAbertos, setAvisosAbertos] = useState(false);
   const [gerando, setGerando] = useState(false);
+  const [simples, setSimples] = useState(() => localStorage.getItem("hnobra.cronograma.simples") === "1");
+  const [aviso, setAviso] = useState<string | null>(null);
+  const arquivoMsp = useRef<HTMLInputElement>(null);
   const grade = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
 
@@ -142,8 +145,24 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
     );
   }
   if (!plano) return <div className="pagina-aba mudo">{erro ? <div className="faixa erro">{erro}</div> : "Abrindo o planejamento…"}</div>;
+  const trocarModo = () => { const v = !simples; setSimples(v); localStorage.setItem("hnobra.cronograma.simples", v ? "1" : "0"); };
+
+  const importarMsp = async (f: File | undefined) => {
+    if (!f) return;
+    const tem = (plano?.tarefas.length ?? 0) > 0;
+    if (tem && !window.confirm("Substituir o cronograma atual pelo do arquivo do MS Project? Dá para desfazer com Ctrl+Z.")) return;
+    if (await aplicar(() => cronoExtraApi.importarMsproject(obra.id, f, tem))) { setGerando(false); setAviso(`Cronograma importado de “${f.name}”. Confira as tarefas sem item do orçamento na Análise.`); }
+  };
+
+  const salvarModelo = async () => {
+    const nome = window.prompt("Nome do modelo (ex.: Residência térrea, Reforma de banheiros). As etapas e as ligações entre elas viram o modelo para as próximas obras.", obra.tipologia ?? "");
+    if (!nome?.trim()) return;
+    try { const m = await cronoExtraApi.salvarModelo(obra.id, nome.trim(), obra.tipologia ?? undefined); setAviso(`Modelo “${m.nome}” salvo. Ele aparece em “Gerar de novo” › Sequência pelo modelo.`); setErro(null); }
+    catch (e) { setErro((e as Error).message); }
+  };
+
   if (tarefas.length === 0 || gerando) {
-    return <Gerar obra={obra} erro={erro} temPlano={tarefas.length > 0} inicioAtual={plano.prazo?.inicio ?? null} cancelar={() => setGerando(false)}
+    return <Gerar obra={obra} erro={erro} temPlano={tarefas.length > 0} inicioAtual={plano.prazo?.inicio ?? null} cancelar={() => setGerando(false)} importar={importarMsp}
       gerar={async (dados) => { if (await aplicar(() => planoApi.gerar(obra.id, dados), tarefas.length > 0)) setGerando(false); }} />;
   }
   const prazo = plano.prazo!, g = geo!;
@@ -164,7 +183,18 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
           salvar={(nome) => aplicar(() => planoApi.salvarBase(obra.id, nome), false)}
           excluir={(id) => { setBaseId(null); return aplicar(() => planoApi.excluirBase(id), false); }} />
         <button className="btn pequeno" onClick={() => setGerando(true)} title="Gerar de novo a partir do orçamento meta"><RefreshCw size={13} /> Gerar de novo</button>
+        {!simples && <button className="btn pequeno" onClick={salvarModelo} title="Guardar as etapas e as ligações deste cronograma como modelo para as próximas obras"><BookmarkPlus size={13} /> Salvar como modelo</button>}
+        <span className="separador" />
+        <span className="segmentado pequeno" title="Simples esconde as colunas de ligação e folga e os botões avançados">
+          <button className={simples ? "ativo" : ""} onClick={() => !simples && trocarModo()}>Simples</button>
+          <button className={simples ? "" : "ativo"} onClick={() => simples && trocarModo()}>Completo</button>
+        </span>
         <div className="direita">
+          {!simples && <>
+            <a className="btn pequeno" href={cronoExtraApi.msprojectUrl(obra.id)} download title="Exportar para o MS Project (arquivo XML que o Project abre)"><Download size={13} /> MS Project</a>
+            <button className="btn pequeno" onClick={() => arquivoMsp.current?.click()} title="Importar um cronograma salvo no MS Project como XML"><Upload size={13} /> Importar</button>
+            <input ref={arquivoMsp} type="file" accept=".xml" hidden onChange={(e) => { importarMsp(e.target.files?.[0]); e.target.value = ""; }} />
+          </>}
           <a className="btn pequeno" href={planoApi.pdf(obra.id, "mensal")} download title="Cronograma, Gantt e físico-financeiro de venda, para o cliente"><FileText size={13} /> PDF</a>
           <a className="btn pequeno" href={planoApi.excel(obra.id, "mensal")} download title="Cronograma e físico-financeiro de venda e de meta (uso interno)"><FileSpreadsheet size={13} /> Excel</a>
         </div>
@@ -185,13 +215,14 @@ export default function Planejamento({ obra, temMeta, irParaMeta }: { obra: Obra
           {plano.base && <span><i className="lg base" /> linha de base</span>}
         </div>
       </div>
+      {aviso && <div className="faixa ok"><span>● {aviso}</span><button className="btn-icone" onClick={() => setAviso(null)} title="Fechar"><X size={14} /></button></div>}
       {erro && <div className="faixa erro"><span>{erro}</span><button className="btn-icone" onClick={() => setErro(null)} title="Fechar"><X size={14} /></button></div>}
       {avisosAbertos && plano.avisos.length > 0 && (
         <div className="faixa atencao coluna">{plano.avisos.map((a, i) => (
           <button key={i} className="aviso-linha" onClick={() => { if (a.tarefa_id) { setSel(a.tarefa_id); setPainel("tarefa"); } }}>▲ {a.texto}</button>))}</div>)}
 
       <div className="gantt" ref={grade}>
-        <table className="tabela planilha gantt-tabela">
+        <table className={`tabela planilha gantt-tabela${simples ? " simples" : ""}`}>
           <thead><tr><th className="g-item">Item</th><th className="g-nome">Tarefa</th><th className="g-dias num" title="Duração em dias de trabalho">Dias</th>
             <th className="g-data">Início</th><th className="g-data">Término</th><th className="g-pred" title="Predecessoras: número da tarefa, tipo e defasagem. Ex.: 2.1 · 2.1II+3 · 1.4TT-2">Depende de</th>
             <th className="g-folga num" title="Folga total em dias úteis">Folga</th><th className="g-abrir" /></tr></thead>
@@ -336,7 +367,7 @@ function FundoDoGantt({ plano, d0, d1, px, altura, parados, zoom }: { plano: Pla
 
 // ---------------------------------------------------------------- gerar o cronograma
 
-function Gerar({ obra, erro, temPlano, inicioAtual, gerar, cancelar }: { obra: Obra; erro: string | null; temPlano: boolean; inicioAtual: string | null; gerar: (d: Record<string, unknown>) => Promise<void>; cancelar: () => void }) {
+function Gerar({ obra, erro, temPlano, inicioAtual, gerar, cancelar, importar }: { obra: Obra; erro: string | null; temPlano: boolean; inicioAtual: string | null; gerar: (d: Record<string, unknown>) => Promise<void>; cancelar: () => void; importar: (f: File | undefined) => void }) {
   const [inicio, setInicio] = useState(inicioAtual ?? hojeISO());
   const [manter, setManter] = useState(true);
   const [agrupamento, setAgrupamento] = useState("etapa");
@@ -382,6 +413,8 @@ function Gerar({ obra, erro, temPlano, inicioAtual, gerar, cancelar }: { obra: O
           <div className="acoes">
             <button className="btn primario" disabled={ocupado}>{ocupado ? "Gerando…" : temPlano ? "Substituir o cronograma" : "Gerar cronograma"}</button>
             {temPlano && <button type="button" className="btn" onClick={cancelar}>Cancelar</button>}
+            <label className="btn" title="Usar um cronograma feito no MS Project (salvo como XML)"><Upload size={13} /> Importar do MS Project
+              <input type="file" accept=".xml" hidden onChange={(e) => { importar(e.target.files?.[0]); e.target.value = ""; }} /></label>
           </div>
         </form>
       </section>
